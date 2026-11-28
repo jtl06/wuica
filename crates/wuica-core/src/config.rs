@@ -237,6 +237,10 @@ pub struct UArchConfig {
     /// many cycles longer (the load uops of all instructions; `complexAddressLoadDelay`)
     #[serde(rename = "complexAddressLoadDelay", default)]
     pub complex_address_load_delay: i64,
+    /// (key, prefixes of instruction strings): an instruction whose string starts with one of a key's prefixes gets that key as its
+    /// `TPKey` (the last key that matches), so these instructions share one throughput limit (`sharedThroughputKeys`)
+    #[serde(rename = "sharedThroughputKeys", default)]
+    pub shared_throughput_keys: Vec<(String, Vec<String>)>,
 }
 
 impl UArchConfig {

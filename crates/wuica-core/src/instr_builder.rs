@@ -612,6 +612,12 @@ fn get_instructions(
             Some(b) => b,
             None => (unknown_instr(d), dicts.new_dict(Dict::new())),
         };
+        // MicroArchConfig.sharedThroughputKeys: `instrStr.startswith(tuple(prefixes))`; a later key replaces an earlier one
+        for (key, prefixes) in &config.shared_throughput_keys {
+            if prefixes.iter().any(|p| instruction.instr_str.starts_with(p.as_str())) {
+                instruction.tp_key = TpKey::InstrStr(key.clone());
+            }
+        }
 
         // Macro-fusion
         if let Some(prev) = instructions.len().checked_sub(1) {

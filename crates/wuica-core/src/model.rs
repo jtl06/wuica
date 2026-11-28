@@ -35,7 +35,8 @@ pub enum Operand {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum TpKey {
-    /// the instruction string
+    /// the instruction string, or the key of `sharedThroughputKeys` that the instruction string matches (a string as well, so a key
+    /// with the name of an instruction string shares that instruction's limit, as in the reference)
     InstrStr(String),
     /// a key of its own: ("narrowStore", index of the instruction)
     Own(String, usize),
