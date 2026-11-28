@@ -1423,6 +1423,21 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
                     *l = instr.mem_addr_operands.iter().filter_map(|&a| lat(a, *out_op)).max().unwrap_or(config.load_latency);
                 }
             }
+            if config.complex_address_load_delay != 0 {
+                // MicroArchConfig.complexAddressLoadDelay: `memAddr.get('index') and ((memAddr.get('scale') or 1) > 1 or
+                // (memAddr.get('base') and memAddr.get('disp')))`
+                let truthy = |s: &Option<String>| s.as_deref().is_some_and(|s| !s.is_empty());
+                if let Some(m) = mem_addr.as_ref().filter(|m| truthy(&m.index)) {
+                    if m.scale.filter(|&s| s != 0).unwrap_or(1) > 1 || (truthy(&m.base) && m.disp.is_some_and(|d| d != 0)) {
+                        // (`uopLatencies[outOp] += delay` for each output operand)
+                        for o in &output_operands {
+                            if let Some(e) = uop_latencies.iter_mut().find(|e| e.0 == *o) {
+                                e.1 += config.complex_address_load_delay;
+                            }
+                        }
+                    }
+                }
+            }
             let mut props = uop_properties(ports(pc), instr.mem_addr_operands.clone(), output_operands);
             props.latencies = uop_latencies;
             props.is_load_uop = true;

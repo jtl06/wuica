@@ -233,6 +233,10 @@ pub struct UArchConfig {
     /// this many cycles later (`fastAddBypassDelay`)
     #[serde(rename = "fastAddBypassDelay", default)]
     pub fast_add_bypass_delay: i64,
+    /// if != 0: a load whose address has an index with a scale above 1, or a base, an index and a non-zero displacement, takes this
+    /// many cycles longer (the load uops of all instructions; `complexAddressLoadDelay`)
+    #[serde(rename = "complexAddressLoadDelay", default)]
+    pub complex_address_load_delay: i64,
 }
 
 impl UArchConfig {
