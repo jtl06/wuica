@@ -23,11 +23,11 @@ less validated.
 
 | | Value | Source |
 |---|---|---|
-| Fixture cases identical to the reference | 18,791 simulation cases (+3,419 in an optional set), 12,996 instruction-builder cases, 3,948 decoder cases | Last local `scripts/check.sh full` logs (section 7.6) |
+| Fixture cases identical to the reference | 19,646 simulation cases (+3,419 in an optional set), 13,471 instruction-builder cases, 3,948 decoder cases | Last local `scripts/check.sh full` logs (section 7.6) |
 | Time per analysis (WebAssembly, warm) | 0.52 ms (BHive block), 0.63 ms (random loop), 36 ms (2,949-instruction SHA-256 block) | Commit `623a117` message, measurement machine (Ryzen 7 7735U), Node 22; before model rounds 6–9 |
 | Analyzer module | 4.31 MB raw, 630 kB brotli q11 (package), 867 kB as the live site serves it | Section 7.1 |
 | First visit in assembly mode (analyzer, assembler, SKL table, page shell) | 2.19 MB as the live site serves it; the same files weigh 1.64 MB at brotli q11 (+34 % served). After 0.1.9 the default first visit does not wait for the assembler: 1.14 MB before the first result (local host, brotli q2) | Section 7.1; `docs/PORTING.md`, "Size of the modules" |
-| Accuracy of the prototypes, held out, within 10 % | ZEN3 86.3 % / 89.1 %, ADL-P 90.8 % / 92.1 %, ICX 86.0 % / 88.6 % (random loops / BHive blocks) | `docs/ACCURACY.md`, "Round 11"; guarded by `wuica:accuracy_gate` |
+| Accuracy of the prototypes, held out, within 10 % | ZEN3 86.4 % / 89.4 %, ADL-P 90.8 % / 92.1 %, ICX 86.0 % / 88.6 % (random loops / BHive blocks) | `docs/ACCURACY.md`, "Round 12"; guarded by `wuica:accuracy_gate` |
 | Python reference, same work | 40–55 ms per analysis plus interpreter start | `README.md`, "Status" |
 
 ## 3. Hard rules
@@ -118,11 +118,11 @@ the instance, instantiates the module again and reloads the tables (`docs/WASM-A
 | `fixtures/decode_fixtures*.jsonl.gz` (in git) and `fixtures/generated/*.jsonl.gz` (not in git; 1.4 GB uncompressed for the simulation set) | What the reference computes at each boundary | `tools/export_decode_fixtures.py`, `tools/export_fixtures.py`, `tools/export_all.sh` |
 
 `data/` and `fixtures/generated/` are generated locally and not committed (`.gitignore`). CI downloads them, with the
-assembler and llvm-mca modules, from a GitHub pre-release named in `ci/data-asset.txt` (`ci-data-v9`) and checks them by
+assembler and llvm-mca modules, from a GitHub pre-release named in `ci/data-asset.txt` (`ci-data-v10`) and checks them by
 sha256. The tables are derived from uops.info data via uiCA and generated locally; the repository does not state a license
 for them.
-The reference commit whose model and data are shipped is recorded once, in `ci/data-asset.txt` (`uica_commit=5429430
-(improve-r11)`), and reported by `wuica --version -json` and `GET /api/version`.
+The reference commit whose model and data are shipped is recorded once, in `ci/data-asset.txt` (`uica_commit=aee92a7
+(improve-r12)`), and reported by `wuica --version -json` and `GET /api/version`.
 
 ### 4.5 Threads and workers
 
@@ -298,26 +298,27 @@ finished 03:16 UTC, conclusion success; `gh run list`).
 
 ### 7.6 Tests and CI
 
-Counts from the last local `scripts/check.sh full` run (development machine, 2026-11-24; `target/check/*.log`):
+Counts from the last local `scripts/check.sh full` run (development machine, 2026-11-28; `target/check/*.log`):
 
 | Boundary or area | Suite(s) | Count |
 |---|---|---|
 | Decoder vs Python `xed` records | `wuica-xed:fixtures` (native), `tests-js/decode_fixtures.mjs` (wasm) | 3,948 file × chip cases (51,312 instructions), both |
-| Instruction objects vs `getInstructions` + adjustments, every field | `wuica-core:instr_builder_fixtures`, `model_fixtures` | 8,056 + 4,940 cases (81,624 + 81,055 instructions) |
-| Simulation: throughput, uop table, `-json` trace | `wuica-core:sim_fixtures` | 18,772 cases (19 without an instruction fixture skipped here, covered end to end); 2,109 traces; optional set `more`: 3,419 cases with traces |
-| Bottleneck analysis | `wuica-core:facile_fixtures` | 8,892 + 9,880 compared |
-| End to end, bytes → complete report text | `wuica:end_to_end` (native), `tests-js/analyze_fixtures.mjs 1` in 4 shards (wasm: `tp` and `text`) | 18,791 cases each |
-| `details` changes no other field; critical path; dependency cycle | `wuica:details`, `critical_path`, `wuica-core:dependency_cycle` | 9,899; 9,899 (8,512 with a path); 38,988 (35,565 with a cycle) |
+| Instruction objects vs `getInstructions` + adjustments, every field | `wuica-core:instr_builder_fixtures`, `model_fixtures` | 8,056 + 5,415 cases (81,624 + 93,975 instructions) |
+| Simulation: throughput, uop table, `-json` trace | `wuica-core:sim_fixtures` | 19,627 cases (19 without an instruction fixture skipped here, covered end to end); 2,204 traces; optional set `more`: 3,419 cases with traces |
+| Bottleneck analysis | `wuica-core:facile_fixtures` | 9,747 + 9,880 compared |
+| End to end, bytes → complete report text | `wuica:end_to_end` (native), `tests-js/analyze_fixtures.mjs 1` in 4 shards (wasm: `tp` and `text`) | 19,646 cases each |
+| `details` changes no other field; critical path; dependency cycle | `wuica:details`, `critical_path`, `wuica-core:dependency_cycle` | 9,899; 9,899 (8,512 with a path); 40,413 (36,960 with a cycle) |
 | No panics | `wuica:fuzz_short`, `details_fuzz` (`crates/wuica/tests/fuzz/mod.rs`) | random real encodings, random options, all 15 CPUs |
 | Same result through every interface but the page | `tests-js/interfaces.mjs` (library, wasm via `engine.js`, the reference binary, npm CLI, REST, both MCP servers; random requests) | 2,644 checks |
 | Accuracy of the prototype models against measured loops | `wuica:accuracy_gate` | 7,925 loops, 22,905 predictions, per set and CPU |
 | The parameters of model round 11, one at a time, against the reference | `wuica:model_r11` | 23 cases, and 258 at the boundaries of each mechanism |
-| npm package; server | `node --test` | 134; 77 tests |
-| Page logic in Node (36 suites) | `tests-js/web_*.mjs` without a browser | 21,050 checks |
-| Page in headless Chrome (28 suites) | `tests-js/web_*_browser.mjs`, `web_browser*.mjs` via `tests-js/cdp.mjs` | 1,728 checks |
+| The parameters of model round 12, one at a time, against the reference | `wuica:model_r12` | 22 cases, and 333 at the boundaries of each mechanism |
+| npm package; server | `node --test` | 138; 79 tests |
+| Page logic in Node (36 suites) | `tests-js/web_*.mjs` without a browser | 21,129 checks |
+| Page in headless Chrome (29 suites) | `tests-js/web_*_browser.mjs`, `web_browser*.mjs` via `tests-js/cdp.mjs` | 1,870 checks |
 
 The corpus has 329 files of random loops, BHive blocks, uiCA's microbenchmarks and blocks of 10/100/1000 instructions (the
-main set, 9,899 simulation cases). Another 42 hand-written blocks (`fixtures/extra-src/x_*.s`, 7,182 cases) cover paths the
+main set, 9,899 simulation cases). Another 57 hand-written blocks (`fixtures/extra-src/x_*.s`, 9,747 cases) cover paths the
 main set misses: ZMM, stack, high-8 registers, LCP, lock, rep, fences, microcode, x87 and crash fixes. Each file is run over
 all configurations and option variants (`docs/DESIGN.md`, `docs/PORTING.md`, "Fixtures"). The fixtures come from the
 reference with its crash fixes; the inputs on which upstream uiCA raises an exception and what the fork does instead are

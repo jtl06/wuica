@@ -1,7 +1,7 @@
-# The reference in model rounds 7 to 10
+# The reference in model rounds 7 to 11
 
 What each earlier model round added to the reference and where it is ported, as written at the time. The current reference
-(round 11) is described in [DESIGN.md](DESIGN.md#reference).
+(round 12) is described in [DESIGN.md](DESIGN.md#reference).
 
 On the branch `model-r7`, the reference is the fork's branch `improve-r7`, with the model at `f4a7868`: the model changes of
 round 7 (see docs/ACCURACY.md) on top of `improve-r6` (`21b0b17`), which merged the round-6 model with `crash-fixes`. Its data
@@ -32,3 +32,23 @@ since round 9, in `uiCA.py`: `vectorDomain` and `domainBypassDelay` (ZEN3: 1). W
 written by an instruction of another domain (not a load), it gets the value `domainBypassDelay` cycles later; store-data uops are
 exempt. Ported in `sim/prep.rs` (`vector_domain`, the instruction flags `DOMAIN_*`) and `sim/scheduler.rs`
 (`get_ready_for_dispatch_cycle`).
+
+On the branch `model-r11`, the reference is the fork's branch `improve-r11` at `5429430` (the changes of round 11 on top of
+`improve-r10`; pushed). Every new behavior is a configuration parameter whose default keeps the old one; ZEN3, ICX and ADL-P switch
+them on, and the original Intel models are unchanged. New since round 10:
+- register files (`vecRegFileSize`, `gprRegFileSize`, `vecRegFreeDelay`, `gprRegFreeDelay`; `ReorderBuffer`): fused uops that write a
+  vector or general-purpose register are counted at issue and freed at retirement plus a delay; issue stops when a full group would
+  not fit. `sim/frontend.rs` (`RegFiles`, `rob_is_full`, `rob_cycle`; per uop property `pf::WRITES_VEC` / `WRITES_GPR` in `sim/prep.rs`);
+- store forwarding (`storeForwardOverlap`, `vectorStoreForwardDelay`, `storeForwardFailInterval`): a load reads from the most recent
+  store with the same base, index and scale whose bytes contain the load's first byte. Forwarding fails if the load is wider than
+  the rest of the store, and failing loads are serialized through one shared cell (`failSerial`) when their ready cycle is first
+  computed. Loads into xmm/ymm get an extra forwarding delay. `sim/renamer.rs` (`StoresByBase`), `sim/mod.rs`
+  (`compute_ready_cycle`), `instr_builder.rs` (`compute_uop_properties`);
+- branch units and AMD fusion (`branchPorts`, `fusedALUBranchPorts`, `amdBranchFusionRules`; `fusibleMemForm` in `instructions.py`):
+  `instr_builder.rs` (`known_instr`, `fusible_mem_form`, `get_instructions`);
+- `moveElimBlockedSlots` (`sim/renamer.rs`), `lsdLineDelivery` (`sim/frontend.rs`), `schedulerQueues` and `fastAddBypassDelay`
+  (`isFastAdd`; `sim/scheduler.rs`, `sim/prep.rs`);
+- in the data (`convertXML.py`): ZEN3's branch unit `q` in `allPorts` (`BR` in `portNames`), memory forms of CMP/TEST and the non-RMW ALU instructions
+  marked fusible on AMD, table corrections for ZEN3, ICX and ADL-P (also the keys `lat_SR` and `divC`), and ICX's 512-bit FP
+  instructions on ports 0 and 5. The binary tables need no new format: the keys and port strings already exist (`WUICATBL` 1).
+The parameters are checked one at a time in `crates/wuica/tests/model_r11.rs`.
