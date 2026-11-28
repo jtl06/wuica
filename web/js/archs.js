@@ -30,11 +30,11 @@ export const PROTOTYPE = 'prototype';
 // rows of "Real hot loops" in docs/ACCURACY.md (tests-js/web_details.mjs checks that they agree).
 export const ACCURACY_URL = 'https://github.com/jtl06/wuica/blob/main/docs/ACCURACY.md';
 export const ACCURACY = Object.freeze({
-  ZEN3: { real: 64.2 },
+  ZEN3: { real: 71.7 },
   'ADL-P': { real: 82.8 },
   ICX: { real: 77.1 },
 });
-// "within 10% on 64% of real loops", or '' for a model without numbers
+// "within 10% on 72% of real loops", or '' for a model without numbers
 export function accuracyNote(key) {
   const a = ACCURACY[key];
   return a ? `within 10% on ${Math.round(a.real)}% of real loops` : '';

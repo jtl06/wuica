@@ -127,7 +127,7 @@ const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
     check(held.get(k) === a.real, `accuracy ${k} as in docs/ACCURACY.md`, JSON.stringify([a, held.get(k)]));
   }
   check(held.size === Object.keys(ACCURACY).length && held.size === 3, 'accuracy: every model of the document', [...held.keys()].join());
-  check(accuracyNote('ZEN3') === `within 10% on ${Math.round(ACCURACY.ZEN3.real)}% of real loops` && accuracyNote('ZEN3') === 'within 10% on 64% of real loops' && accuracyNote('SKL') === '', 'accuracy note');
+  check(accuracyNote('ZEN3') === `within 10% on ${Math.round(ACCURACY.ZEN3.real)}% of real loops` && accuracyNote('ZEN3') === 'within 10% on 72% of real loops' && accuracyNote('SKL') === '', 'accuracy note');
 }
 
 // --- the examples on every CPU, with the details of the analyzer -----------------------------------------------------------

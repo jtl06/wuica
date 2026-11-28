@@ -15,8 +15,10 @@ These are the numbers to judge the models by. The web page quotes the held-out "
 benchmark is 1,844 hot loops from 175 open-source libraries (hashes, codecs, string functions, math kernels and more;
 hand-written intrinsics as well as auto-vectorized code), built in 11 configurations of gcc 15 and clang 22 from the x86-64
 baseline to x86-64-v4, and measured in place with performance counters on the three machines below. The libraries are split in
-two: a development part, which model round 11 worked from, and a held-out part, which was scored once, after the round was
-finished. Each share in the table is the share of loops predicted within 10 % of the measured cycles per iteration, at the
+two: a development part, which model rounds 11 and 12 worked from, and a held-out part. The held-out part was scored once for
+round 11, after that round was finished, and once again for round 12. The owner decided to reuse it with the same rule (tune on the
+development part, score the held-out part once after the model is frozen), so for round 12 it is a second use of the same loops,
+not a fresh test. Each share in the table is the share of loops predicted within 10 % of the measured cycles per iteration, at the
 loop's own alignment, averaged per library so that a library with many loops counts once.
 
 | Split | Model | Tool | Loops | ≤10% |
@@ -27,13 +29,13 @@ loop's own alignment, averaged per library so that a library with many loops cou
 | held out | ICX | wuica | 579 | 77.1% |
 | | | llvm-mca 22, `icelake-server` | 579 | 53.6% |
 | | | upstream uiCA, `ICL` | 579 | 62.4% |
-| held out | ZEN3 | wuica | 558 | 64.2% |
+| held out | ZEN3 | wuica | 558 | 71.7% |
 | | | llvm-mca 22, `znver3` | 558 | 45.2% |
 | development | ADL-P | wuica | 874 | 86.9% |
 | | | llvm-mca 22, `alderlake` | 874 | 54.6% |
 | development | ICX | wuica | 1029 | 77.1% |
 | | | llvm-mca 22, `icelake-server` | 1029 | 55.6% |
-| development | ZEN3 | wuica | 961 | 70.9% |
+| development | ZEN3 | wuica | 961 | 76.1% |
 | | | llvm-mca 22, `znver3` | 961 | 44.8% |
 
 How to read it:
@@ -47,6 +49,11 @@ How to read it:
 - **The original Intel models** are not in the table: the benchmark has only been measured on these three machines.
 - **Noise.** Re-measuring loops and swapping the accepted measurement moves a share by about 1.5 points; treat differences under
   2 points as noise.
+- **Round 12** changed only ZEN3. Its held-out share went from 64.2 to 71.7 % (per loop from 67.0 to 73.8 %), and its mean absolute
+  error per library from 9.8 to 8.7 %. A paired bootstrap over the 63 held-out libraries gives +7.6 points, with a 95 % interval of
+  +2.9 to +13.0. The development share went from 70.9 to 76.1 %. No prediction of ADL-P or ICX changed, so their rows are those of
+  round 11.
+- **The other tools' rows** (llvm-mca and upstream uiCA) were not run again for round 12: they do not depend on the fork's model.
 - **Before round 11** the held-out shares were 76.1 % (ADL-P), 68.0 % (ICX) and 50.7 % (ZEN3). The mean absolute error per library
   went from 8.7 to 7.3 %, from 8.5 to 6.2 % and from 12.8 to 9.8 %.
 - **The data.** [wuica-calibrate](https://github.com/jtl06/wuica-calibrate) publishes the loops as prebuilt binaries (1,814 of
@@ -75,10 +82,29 @@ printed loop by loop but not gated. The gate takes about 2 s (22,905 predictions
 
 ## Known errors and what was ruled out
 
-Two ZEN3 errors remain after round 10. The loop benchmarks that reproduce them are in the fork: `microbench/lb/r9a.txt`,
-`r9b.txt`, `r9c.txt` and `r10a.txt` to `r10d.txt`, built and measured with `microbench/lb/lb.py` and predicted with
-`lb/lbpred.py`. Their measurements are in `microbench/measurements/lb/`, the comparison of the policies in
+Two ZEN3 errors found in round 9 and studied in round 10 remain open; the symptoms below are given with the predictions of round
+10, and the accuracy gate prints the current prediction of each dogfood loop. The loop benchmarks that reproduce them are in the fork:
+`microbench/lb/r9a.txt`, `r9b.txt`, `r9c.txt` and `r10a.txt` to `r10d.txt`, built and measured with `microbench/lb/lb.py` and predicted
+with `lb/lbpred.py`. Their measurements are in `microbench/measurements/lb/`, the comparison of the policies in
 `microbench/measurements/lb/r10_policies.txt`, and the dogfood loops in `microbench/dogfood/`.
+
+Round 12 fixed a third error (table-lookup chains, below) and modeled part of the second (lane-crossing instructions share a unit).
+Its probe loops are in the fork's `microbench/pb` (`pbgen.py` and `pbgen2.py` write them, `pb.py` builds and measures them, `pp.py`
+predicts them), with their measurements, including the per-queue dispatch-stall counters, in `microbench/measurements/pb/`.
+
+### Table-lookup chains (fixed in round 12)
+
+**Symptom.** The table-driven CRC steps of the real loops took 8.02, 7.98 and 7.00 cycles per iteration on the Ryzen 7 7735U and were
+predicted at 7, 7 and 6. The diagnosis of the round-11 misses found 29 development loops of this kind.
+
+**Found and modeled.** The address-chain probes (sets `t_*` and `u_*`) load through an address that depends on the previous load or
+ALU operation. With `[base]`, `[base+disp]` or `[base+index]` the chain takes 4 cycles per step; with `[base+index*2]`, `*4`, `*8`,
+`[base+index+disp]` or `[base+index*2+disp]` it takes 5, whichever address register carries the dependency. The cycle is there for
+plain loads, load-op instructions (`xor` 5 -> 6, `popcnt` 5 -> 6, `imul` 7 -> 8), sign-extending loads and vector loads. Round 12
+models it as one more cycle of load latency for such addresses (`complexAddressLoadDelay`). All 34 probes of the first batch are
+within 5 % (14 before), and 31 of the 42 of the second (17 before); most of the rest are round trips through a vector register,
+measured at 9 cycles and predicted at 11 before and after. The CRC steps are now predicted at 8, 8 and 7, and all 29 table-lookup
+loops of the diagnosis are within 10 %.
 
 ### Scalar chains that share the ALUs (prefix sum, sum reduction)
 
@@ -120,6 +146,16 @@ measurements.
 (round 10: chains 4.0 -> 8.0 cycles, measured 8.0). It changes the predictions for the dogfood loops above by less than 0.15
 cycles.
 
+**Found and modeled in round 12.** The lane-crossing and ymm-widening instructions share one unit (probe set `l_*`, independent
+instances). Each kind alone runs as the instruction data says (2 `vextracti128` 2.00 cycles, 2 `vpmovzxbw` ymm 2.54, 2 `vpermq`
+2.55), but two of one kind and two of another take the sum of their times: `vextracti128` + `vinserti128` 4.00, `vextracti128` +
+`vpmovzxbw` 4.49, `vinserti128` + `vpermq` 4.58, `vpmovzxbw` + `vpermq` 5.23, three kinds 6.39 and 7.22. They were predicted at 2.0
+to 3.3 cycles before and at 4.0 to 7.0 now (`sharedThroughputKeys`: `vextracti128`/`f128`, `vinserti128`/`f128`, `vperm2i128`/`f128`,
+`vpermq`, `vpermpd`, `vpermd` and `vpermps` ymm, the ymm broadcasts, `vpmovzx*` and `vpmovsx*` ymm). 42 of the 58 probes of the set
+are within 5 % (30 before). Not reproduced: `vpmovzxbw` and `vpermq` take 1.0 cycle each, not 1.27, when other vector work lies
+between them (2 of them and 4 `vpaddw`: 2.00 cycles, predicted 2.51 before and now), and `vpermd`, which has no throughput limit in
+the data, costs 1.34 cycles beside the others.
+
 **Tested and ruled out or not supported.**
 - *A perfectly balancing unified FP scheduler* (the model): 8 `vmulps` + 6 `vpalignr` take 5.58 cycles, not 4.67 (`f_mix`).
 - *Pipe choice independent of order:* the same mix takes 5.58 grouped, 5.22 interleaved, 5.59 with the shuffles first (`m_mix_*`), so
@@ -134,58 +170,84 @@ cycles.
 
 **Unexplained.** Why lane-crossing permutes cost more in mixes than their port data says: `udiv_v` without its two `vperm2i128` takes
 5.74 instead of 7.33 cycles, and the model predicts 5.00 instead of 5.20 (`r10c`); 2 `vperm2i128` + 4 `vpshufd` take 2.41
-(model 2.00).
+(model 2.00). The shared unit of round 12 explains mixes of lane-crossing instructions with each other, not these mixes with other
+shuffles.
 
-## Round 11 (current model)
+### Measured in round 12 and not modeled
 
-"Before" is the fork's `improve-r10` at `7301b04` (branch `model-r10`), "after" is `improve-r11` at `5429430` (branch
-`model-r11`). The predictions of `5429430` are those of `7b8f800`, which only lacked the name of ZEN3's port `q`.
-The fork's round 11 worked from the development split of the real hot loops and from microbenchmarks; the fork's `CHANGES.md`
-lists the mechanisms, their sources and the development numbers. The numbers below are those of the accuracy gate (the held-out
-sets of rounds 9 and 10, the dogfood loops), which wuica reproduces exactly.
+The probes of round 12 measured several other mechanisms. They are recorded in the fork's `CHANGES.md` and are not part of the
+model:
+
+- **Fusion by operand form.** The retired macro-ops of the probes (`e_*`) and of the real loops agree: `cmp m, imm`, `test m, imm`
+  and `cmp m, r` are not fused with a following Jcc (`cmp r, m`, `test m, r`, the register forms and `add r, m` are), and a Jcc that
+  starts a 64-byte line is fused like any other. As a rule it cost 0.9 points on the development loops (1 loop in, 10 out): nine
+  one-cycle loops of the strlen, memchr and memcmp shape become 1.3 to 1.5 cycles in the model, while the hardware keeps them at 1.00
+  with the extra macro-op. The rule is right; it exposes the model's error on small loops (the scalar chains above).
+- **Fused register-writing pairs on two units.** Five `inc` + `jz` pairs per iteration take 2.50 cycles and four `add` + `jnz` 4.00
+  (the chain): two per cycle, on scheduler 0 (ALU0) or scheduler 3 (ALU3 with the branch unit). As a port set of ALU0 or ALU3 the
+  model runs five branches in two cycles (measured 2.50), and the development share drops by 0.1 points. It needs a uop that
+  occupies two units.
+- **How an operation gets its scheduler.** The schedulers receive up to six macro-ops per cycle, at most two per scheduler, and
+  each serves one ALU and one AGU or the branch unit (AMD's software optimization guide for family 19h, 2.10.1). The model assigns
+  each uop to the least-loaded port, and these probes are not reproduced: ALU mixes with an instruction that has one port (1 `imul`
+  + 4 `add`: 1.75 cycles, model 1.25; 4 `imul` + 4 `rorx` + 4 `add`: 6.50, model 4.00, though 4 + 4 without the adds take 4.00); 12
+  `imul` fillers before or after 48 `lea` fill the queue of ALU1 (77 cycles measured, 60 predicted: the model splits a run of
+  any-ALU operations evenly, also into a full queue), but spread among 72 `lea` they do not; and a second never-taken fused branch
+  beside five adds costs a full cycle. No rule was found; the probe sets `a_*`, `m_*` and `w_*` are the data for one.
+- **Memory-port throughput.** Memory operations run at 2.4 per cycle, where the model has 3, when four loads come before two stores
+  (2.50 cycles against 2.00; the order load-load-store reaches 3.0 per cycle). The real loops `defilter_up`, `xorbuf2` and `xorbuf3`
+  show the same, and the probes reproduce them. Window fillers that are loads slow the window from 48 fillers on, with load-queue
+  stalls.
+- **Not followed up:** `vpermd` beside other lane-crossing instructions, `vpmovzx*` and `vpermq` ymm between other vector work (both
+  above), and the front-end probes (`f_*`), which used a NOP with a displacement that the op-cache field rule counts, so they say
+  nothing.
+
+## Round 12 (current model)
+
+"Before" is the fork's `improve-r11` at `5429430` (branch `model-r11`), "after" is `improve-r12` at `aee92a7` (branch `model-r12`),
+whose model is that of `377cf6a`: `a42d97a` and `aee92a7` only add the probe loops and `CHANGES.md`. Round 12 changed only ZEN3. It
+worked from the development split of the real hot loops and from probe loops measured on the Ryzen 7 7735U ("Known errors" above);
+the fork's `CHANGES.md` lists the probes, the development numbers of each change and what was measured and not kept. The three
+changes:
+
+- Loads whose address has a scaled index (scale 2, 4 or 8), or a base, an index and a displacement, take one cycle more
+  (`complexAddressLoadDelay`, `f900acd`).
+- Four integer scheduler queues of 26 entries, one per ALU with its AGU or with the branch unit; issue stops when a queue has no room
+  for a full issue group (`schedulerQueues`, a parameter of round 11, `34f5a2c`). The size is the one that puts the slowdowns of the
+  window probes where they were measured (AMD documents 24 entries).
+- The lane-crossing and ymm-widening instructions share one throughput limit (`sharedThroughputKeys`, `377cf6a`).
+
+On the development split (961 loops), the share within 10 % per library went from 70.9 to 76.1 % (per loop from 68.8 to 74.6 %, MAPE
+from 8.6 to 7.6 %). The numbers below are those of the accuracy gate (the held-out sets of rounds 9 and 10, the dogfood loops), which
+wuica reproduces exactly.
 
 ### ZEN3 — measured on a Ryzen 7 7735U (Zen 3+)
 
 | Set | Loops | Tool | ≤5% | ≤10% | ≤20% | MAPE |
 |---|---:|---|---:|---:|---:|---:|
-| random loops (holdout8) | 1956 | uiCA ZEN3, before | 76.4% | 85.7% | 94.8% | 3.8% |
-|  |  | uiCA ZEN3, after | 76.9% | 86.3% | 95.2% | 3.7% |
-| real-code blocks (bhive6) | 1895 | uiCA ZEN3, before | 85.6% | 88.8% | 92.8% | 3.9% |
-|  |  | uiCA ZEN3, after | 85.9% | 89.1% | 93.0% | 3.8% |
-| random loops (holdout7) | 1960 | uiCA ZEN3, before | 75.1% | 84.6% | 93.9% | 4.2% |
-|  |  | uiCA ZEN3, after | 75.9% | 85.5% | 95.0% | 4.0% |
-| real-code blocks (bhive5) | 1941 | uiCA ZEN3, before | 85.0% | 87.7% | 93.4% | 3.9% |
-|  |  | uiCA ZEN3, after | 85.8% | 88.3% | 93.5% | 3.8% |
+| random loops (holdout8) | 1956 | uiCA ZEN3, before | 76.9% | 86.3% | 95.2% | 3.7% |
+|  |  | uiCA ZEN3, after | 77.1% | 86.4% | 94.9% | 3.7% |
+| real-code blocks (bhive6) | 1895 | uiCA ZEN3, before | 85.9% | 89.1% | 93.0% | 3.8% |
+|  |  | uiCA ZEN3, after | 85.6% | 89.4% | 93.2% | 3.8% |
+| random loops (holdout7) | 1960 | uiCA ZEN3, before | 75.9% | 85.5% | 95.0% | 4.0% |
+|  |  | uiCA ZEN3, after | 76.2% | 85.6% | 94.9% | 3.9% |
+| real-code blocks (bhive5) | 1941 | uiCA ZEN3, before | 85.8% | 88.3% | 93.5% | 3.8% |
+|  |  | uiCA ZEN3, after | 85.6% | 88.5% | 93.7% | 3.7% |
 
-### ADL-P — measured on a Core i7-12650H (P-core)
+The 21 dogfood loops (ZEN3, not gated): within 10 % 81.0 % before and after (MAPE 5.3 % before, 5.1 % after).
 
-| Set | Loops | Tool | ≤5% | ≤10% | ≤20% | MAPE |
-|---|---:|---|---:|---:|---:|---:|
-| random loops (holdout8) | 1923 | uiCA ADL-P, before | 83.8% | 90.7% | 97.0% | 2.6% |
-|  |  | uiCA ADL-P, after | 83.7% | 90.8% | 97.0% | 2.6% |
-| real-code blocks (bhive6) | 1837 | uiCA ADL-P, before | 89.2% | 91.5% | 94.1% | 3.6% |
-|  |  | uiCA ADL-P, after | 89.3% | 92.1% | 94.2% | 3.5% |
-| random loops (holdout7) | 1933 | uiCA ADL-P, before | 83.2% | 90.9% | 96.8% | 2.8% |
-|  |  | uiCA ADL-P, after | 82.9% | 90.9% | 96.8% | 2.8% |
-| real-code blocks (bhive5) | 1896 | uiCA ADL-P, before | 89.1% | 92.6% | 95.3% | 3.2% |
-|  |  | uiCA ADL-P, after | 89.2% | 93.4% | 95.3% | 3.9% |
+### ADL-P and ICX
 
-### ICX — measured on a Xeon Gold 6314U
+Round 12 changed no prediction of these models; their numbers are those of round 11.
 
-| Set | Loops | Tool | ≤5% | ≤10% | ≤20% | MAPE |
-|---|---:|---|---:|---:|---:|---:|
-| random loops (holdout8) | 1867 | uiCA ICX, before | 70.4% | 85.6% | 98.2% | 3.7% |
-|  |  | uiCA ICX, after | 70.8% | 86.0% | 98.5% | 3.6% |
-| real-code blocks (bhive6) | 1869 | uiCA ICX, before | 82.0% | 88.2% | 96.2% | 3.3% |
-|  |  | uiCA ICX, after | 81.3% | 88.6% | 96.3% | 3.3% |
-| random loops (holdout7) | 1879 | uiCA ICX, before | 70.5% | 85.8% | 97.8% | 3.9% |
-|  |  | uiCA ICX, after | 70.7% | 85.9% | 98.0% | 3.9% |
-| real-code blocks (bhive5) | 1928 | uiCA ICX, before | 82.7% | 89.7% | 96.9% | 3.0% |
-|  |  | uiCA ICX, after | 81.8% | 89.8% | 96.8% | 3.0% |
+| Set | ADL-P: loops | ≤5% | ≤10% | ≤20% | MAPE | ICX: loops | ≤5% | ≤10% | ≤20% | MAPE |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| random loops (holdout8) | 1923 | 83.7% | 90.8% | 97.0% | 2.6% | 1867 | 70.8% | 86.0% | 98.5% | 3.6% |
+| real-code blocks (bhive6) | 1837 | 89.3% | 92.1% | 94.2% | 3.5% | 1869 | 81.3% | 88.6% | 96.3% | 3.3% |
+| random loops (holdout7) | 1933 | 82.9% | 90.9% | 96.8% | 2.8% | 1879 | 70.7% | 85.9% | 98.0% | 3.9% |
+| real-code blocks (bhive5) | 1896 | 89.2% | 93.4% | 95.3% | 3.9% | 1928 | 81.8% | 89.8% | 96.8% | 3.0% |
 
-The 21 dogfood loops (ZEN3, not gated): within 10 % 57.1 % before, 81.0 % after (MAPE 5.3 %).
-
-## Rounds 6 to 10
+## Rounds 6 to 11
 
 The results, changes and method of each earlier round are in [ACCURACY-HISTORY.md](ACCURACY-HISTORY.md).
 

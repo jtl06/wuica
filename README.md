@@ -69,13 +69,13 @@ Cycles per number, without → with `restrict`:
 |---|---|---|---|
 | `ICX`, Xeon Gold 6314U | 9.04 → 3.63 | 8.91 → 3.78 | 4.18 → 3.50 |
 | `ADL-P`, Core i7-12650H | 4.00 → 3.32 | 4.04 → 3.26 | 4.69 → 4.01 |
-| `ZEN3`, Ryzen 7 7735U | 4.00 → 3.49 | 4.54 → 4.01 | 5.01 → 2.76 |
+| `ZEN3`, Ryzen 7 7735U | 4.00 → 3.41 | 4.54 → 4.01 | 5.01 → 2.76 |
 
 Without `restrict`, each load on the Xeon has to wait for the store of the previous iteration. The Core i7 and the Ryzen
 forward the stored value without that delay. So the change makes the loop 2.4 times faster on the Xeon and 13 to 24 % faster
 on the other two. wuica predicts this from the assembly alone; llvm-mca misses the slowdown on the Xeon.
 
-wuica is not exact here: it is 12 to 13 % low on the Ryzen, and on the Xeon without `restrict` its report gives the cycle
+wuica is not exact here: it is 12 to 15 % low on the Ryzen, and on the Xeon without `restrict` its report gives the cycle
 count but names no bottleneck.
 
 [Open this comparison in the browser](https://wuica.jacen.li/#v=1&m=asm&s=att&a=ICX&as=ICX,ADL-P,ZEN3&c=LkwzOgoJbW92cQkoJXJkaSksICVyY3gKCW1vdnEJOCglcmRpKSwgJXJkeAoJYWRkcQkkOCwgJXI4Cgltb3ZxCTE2KCVyZGkpLCAlcjkKCW1vdnEJMjQoJXJkaSksICVyYXgKCW1vdnEJJXJkeCwgJXIxMAoJeG9ycQklcmN4LCAlcjkKCW1vdnEJJXJheCwgJXJzaQoJYWRkcQklcmN4LCAlcmF4Cgl4b3JxCSVyOSwgJXIxMAoJeG9ycQklcmR4LCAlcnNpCglyb2xxCSQyMywgJXJheAoJbW92cQklcjEwLCA4KCVyZGkpCglzYWxxCSQxNywgJXJkeAoJbW92cQklcmN4LCAlcjEwCglhZGRxCSVyY3gsICVyYXgKCXhvcnEJJXJzaSwgJXIxMAoJeG9ycQklcjksICVyZHgKCXJvcnEJJDE5LCAlcnNpCgltb3ZxCSVyMTAsICglcmRpKQoJbW92cQklcmR4LCAxNiglcmRpKQoJbW92cQklcnNpLCAyNCglcmRpKQoJbW92cQklcmF4LCAtOCglcjgpCgljbXBxCSVyOCwgJXIxMQoJam5lCS5MMwo&ab=1&bm=asm&bs=att&bc=Lkw4OgoJbGVhcQkoJXJheCwlcmRpKSwgJXJkeAoJbW92cQklcjgsICVyOQoJeG9ycQklcmRpLCAlcmN4Cgl4b3JxCSVyOCwgJXJheAoJcm9scQkkMjMsICVyZHgKCXNhbHEJJDE3LCAlcjkKCWFkZHEJJDgsICVyc2kKCXhvcnEJJXJjeCwgJXI4CglhZGRxCSVyZGksICVyZHgKCXhvcnEJJXI5LCAlcmN4Cgl4b3JxCSVyYXgsICVyZGkKCXJvcnEJJDE5LCAlcmF4Cgltb3ZxCSVyZHgsIC04KCVyc2kpCgljbXBxCSVyc2ksICVyMTEKCWpuZQkuTDgK), or see [the source files, the method and a second case](docs/worked-example/README.md).
@@ -95,7 +95,9 @@ within 10 % of the measurement, averaged per library:
 |---|---|---:|---:|---:|
 | `ADL-P` | Core i7-12650H, P-core | 500 | 83 % | 41 % (`alderlake`) |
 | `ICX` | Xeon Gold 6314U | 579 | 77 % | 54 % (`icelake-server`) |
-| `ZEN3` | Ryzen 7 7735U, a Zen 3+ laptop chip | 558 | 64 % | 45 % (`znver3`) |
+| `ZEN3` | Ryzen 7 7735U, a Zen 3+ laptop chip | 558 | 72 % | 45 % (`znver3`) |
+
+The `ZEN3` share is from the second scoring of the held-out set, after model round 12 (the first, after round 11, gave 64 %).
 
 Treat a prediction as an estimate to reason with, not as a measurement. It says where the limit is and whether a change
 should help; check the changes that matter with `perf`. The model assumes data in the L1 cache and perfectly predicted
@@ -115,7 +117,7 @@ Runs on Zen 4, Zen 5, desktop Zen 3 and recent Intel cores would help most.
 Microarchitectures*, ICS 2022. Its official web version is [uiCA.uops.info](https://uiCA.uops.info). wuica is a separate project
 and not affiliated with it.
 
-- **The port is exact.** wuica reproduces the complete report of the Python uiCA, in the fork's version, on all 18,791 cases
+- **The port is exact.** wuica reproduces the complete report of the Python uiCA, in the fork's version, on all 19,646 cases
   of the port's test corpus, natively and as WebAssembly. It is about 40 times faster (1 ms per analysis against 40–55 ms).
   How that is checked: [docs/VERIFICATION.md](docs/VERIFICATION.md).
 - **The 12 models from Sandy Bridge to Rocket Lake are uiCA's.** The `ZEN3`, `ICX` and `ADL-P` models are prototypes of the fork
