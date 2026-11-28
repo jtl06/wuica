@@ -300,7 +300,7 @@ if (!QUICK) {
       }
       // (the binary tables come from data/ through tools/encode-tables.sh and the core's table_bin.rs)
       // (and the page's modules it copies into lib/web: web/js, web-modules.json)
-      return stamped('npm', () => hashInputs(['packages/wuica/build.sh', 'packages/wuica/copy-web.mjs', 'packages/wuica/web-modules.json', 'web/js', 'data', 'assembler/dist/wuica_asm.wasm', 'tools/encode-tables.sh', 'crates/wuica-core/src', 'crates/wuica-core/examples', ...LICENSES, WASM]), [path.join(PKG, 'dist/manifest.json')], async (log) => {
+      return stamped('npm', () => hashInputs(['packages/wuica/build.sh', 'packages/wuica/copy-web.mjs', 'packages/wuica/web-modules.json', 'web/js', 'data', 'ci/data-asset.txt', 'assembler/dist/wuica_asm.wasm', 'tools/encode-tables.sh', 'crates/wuica-core/src', 'crates/wuica-core/examples', ...LICENSES, WASM]), [path.join(PKG, 'dist/manifest.json')], async (log) => {
         const code = await exec('./build.sh', [], { cwd: PKG, env: { WUICA_WASM: WASM }, log });
         return { status: code ? 'fail' : 'pass', count: code ? `exit ${code}` : 'rebuilt' };
       })(log);
