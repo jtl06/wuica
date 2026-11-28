@@ -16,9 +16,9 @@ benchmark is 1,844 hot loops from 175 open-source libraries (hashes, codecs, str
 hand-written intrinsics as well as auto-vectorized code), built in 11 configurations of gcc 15 and clang 22 from the x86-64
 baseline to x86-64-v4, and measured in place with performance counters on the three machines below. The libraries are split in
 two: a development part, which model rounds 11 and 12 worked from, and a held-out part. The held-out part was scored once for
-round 11, after that round was finished, and once again for round 12. The owner decided to reuse it with the same rule (tune on the
-development part, score the held-out part once after the model is frozen), so for round 12 it is a second use of the same loops,
-not a fresh test. Each share in the table is the share of loops predicted within 10 % of the measured cycles per iteration, at the
+round 11, after that round was finished, and once again for round 12, under the same rule (tune on the development part, score
+the held-out part once after the model is frozen). For round 12 it is therefore a second use of the same loops, not a fresh test;
+a further round needs loops from new libraries. Each share in the table is the share of loops predicted within 10 % of the measured cycles per iteration, at the
 loop's own alignment, averaged per library so that a library with many loops counts once.
 
 | Split | Model | Tool | Loops | ≤10% |
