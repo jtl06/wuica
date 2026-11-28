@@ -190,13 +190,13 @@ Result codes everywhere: 0 ok, 1 bad request, 2 assembler error, 3 analysis fail
 The port reproduces the reference exactly, so these numbers hold for both (`docs/ACCURACY.md`). They cover only the fork's
 three models; uiCA's Intel models are unchanged by the fork's rounds and are not measured in this repository.
 
-Round 11 on the held-out sets of round 10, which were generated and measured at the start of round 10: the share of loops
-within 10 % of the measured cycles per iteration, and the MAPE. The llvm-mca and original uiCA columns are from round 10,
-since those tools did not change.
+Round 12 on the held-out sets of round 10, which were generated and measured at the start of round 10: the share of loops
+within 10 % of the measured cycles per iteration, and the MAPE. Round 12 changed only ZEN3 (round 11: 86.3 % and 89.1 %). The
+llvm-mca and original uiCA columns are from round 10, since those tools did not change.
 
 | Model (measured on) | Random loops `holdout8` | BHive blocks `bhive6` | llvm-mca, same sets | Nearest original uiCA model |
 |---|---|---|---|---|
-| ZEN3 (Ryzen 7 7735U, Zen 3+) | 1956 loops: 86.3 %, 3.7 % | 1895: 89.1 %, 3.8 % | `znver3`: 56.0 % / 71.3 % | — |
+| ZEN3 (Ryzen 7 7735U, Zen 3+) | 1956 loops: 86.4 %, 3.7 % | 1895: 89.4 %, 3.8 % | `znver3`: 56.0 % / 71.3 % | — |
 | ADL-P (Core i7-12650H, P-core) | 1923: 90.8 %, 2.6 % | 1837: 92.1 %, 3.5 % | `alderlake`: 33.8 % / 66.2 % | RKL: 48.0 % / 70.4 % |
 | ICX (Xeon Gold 6314U) | 1867: 86.0 %, 3.6 % | 1869: 88.6 %, 3.3 % | `icelake-server`: 54.7 % / 70.1 % | ICL: 78.7 % / 84.8 % |
 
