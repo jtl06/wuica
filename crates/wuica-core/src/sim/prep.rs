@@ -14,6 +14,8 @@ use crate::substr::has;
 use crate::x64::{canonical_reg, is_gp_reg, mem_width, reg_size};
 
 pub(crate) const NONE: u32 = u32::MAX;
+/// index of 'div' in `blockedResources`; 'port' + p is at 1 + (index of p), the TP keys follow
+pub(crate) const RES_DIV: usize = 0;
 
 /// Key of the rename dictionaries: a canonical register, a group of flags, or `None` (key 0).
 pub(crate) type Key = u32;
@@ -343,6 +345,8 @@ pub(crate) struct Prep {
     /// `int(port, 16)` (-1 for ports that are not hex digits)
     pub port_hex: Vec<i64>,
     pub n_resources: usize,
+    /// whether the TP key of an instruction is the name of a port's resource ('port' + p), which then also blocks the port
+    pub tp_key_blocks_port: bool,
     /// templates for the uops of a new instruction instance: indices are relative to the first uop / fused uop / laminated
     /// uop of the instance; `instr_instance` is not set
     pub tmpl_uops: Vec<SUop>,
@@ -713,9 +717,24 @@ impl Prep {
         let rsp_out = idx(out_key_list.len());
         out_key_list.push(OutKey { op: NONE, is_pseudo: false, key: rsp, is_reg: true, lat: 1 });
 
+        let mut tp_key_blocks_port = false;
         for (ii, instr) in list.instrs.iter().enumerate() {
             let n = tp_res.len();
-            let res = *tp_res.entry(&instr.tp_key).or_insert(1 + ports.len() + n);
+            let res = *tp_res.entry(&instr.tp_key).or_insert_with(|| {
+                // blockedResources also holds 'div' and 'port' + p: a key of sharedThroughputKeys with one of these names is that
+                // resource (an instruction string never is)
+                if let TpKey::InstrStr(s) = &instr.tp_key {
+                    if s == "div" {
+                        return RES_DIV;
+                    }
+                    let port = s.strip_prefix("port").filter(|p| p.len() == 1).and_then(|p| ports.iter().position(|&c| c == p.as_bytes()[0]));
+                    if let Some(i) = port {
+                        tp_key_blocks_port = true;
+                        return 1 + i;
+                    }
+                }
+                1 + ports.len() + n
+            });
             n_resources = n_resources.max(res + 1);
 
             let first_prop = idx(props.len());
@@ -896,6 +915,7 @@ impl Prep {
             port_idx,
             port_hex,
             n_resources,
+            tp_key_blocks_port,
             tmpl_uops: Vec::new(),
             tmpl_fused: Vec::new(),
             tmpl_lams: Vec::new(),

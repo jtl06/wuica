@@ -1,7 +1,56 @@
-# Accuracy of the experimental models: rounds 6 to 10
+# Accuracy of the experimental models: rounds 6 to 11
 
 The results, changes and method of the model rounds before the current one, as they were written at the time. The current
 numbers, the policy and the known errors are in [ACCURACY.md](ACCURACY.md).
+
+## Round 11
+
+"Before" is the fork's `improve-r10` at `7301b04` (branch `model-r10`), "after" is `improve-r11` at `5429430` (branch
+`model-r11`). The predictions of `5429430` are those of `7b8f800`, which only lacked the name of ZEN3's port `q`.
+The fork's round 11 worked from the development split of the real hot loops and from microbenchmarks; the fork's `CHANGES.md`
+lists the mechanisms, their sources and the development numbers. The numbers below are those of the accuracy gate (the held-out
+sets of rounds 9 and 10, the dogfood loops), which wuica reproduces exactly.
+
+### ZEN3 — measured on a Ryzen 7 7735U (Zen 3+)
+
+| Set | Loops | Tool | ≤5% | ≤10% | ≤20% | MAPE |
+|---|---:|---|---:|---:|---:|---:|
+| random loops (holdout8) | 1956 | uiCA ZEN3, before | 76.4% | 85.7% | 94.8% | 3.8% |
+|  |  | uiCA ZEN3, after | 76.9% | 86.3% | 95.2% | 3.7% |
+| real-code blocks (bhive6) | 1895 | uiCA ZEN3, before | 85.6% | 88.8% | 92.8% | 3.9% |
+|  |  | uiCA ZEN3, after | 85.9% | 89.1% | 93.0% | 3.8% |
+| random loops (holdout7) | 1960 | uiCA ZEN3, before | 75.1% | 84.6% | 93.9% | 4.2% |
+|  |  | uiCA ZEN3, after | 75.9% | 85.5% | 95.0% | 4.0% |
+| real-code blocks (bhive5) | 1941 | uiCA ZEN3, before | 85.0% | 87.7% | 93.4% | 3.9% |
+|  |  | uiCA ZEN3, after | 85.8% | 88.3% | 93.5% | 3.8% |
+
+### ADL-P — measured on a Core i7-12650H (P-core)
+
+| Set | Loops | Tool | ≤5% | ≤10% | ≤20% | MAPE |
+|---|---:|---|---:|---:|---:|---:|
+| random loops (holdout8) | 1923 | uiCA ADL-P, before | 83.8% | 90.7% | 97.0% | 2.6% |
+|  |  | uiCA ADL-P, after | 83.7% | 90.8% | 97.0% | 2.6% |
+| real-code blocks (bhive6) | 1837 | uiCA ADL-P, before | 89.2% | 91.5% | 94.1% | 3.6% |
+|  |  | uiCA ADL-P, after | 89.3% | 92.1% | 94.2% | 3.5% |
+| random loops (holdout7) | 1933 | uiCA ADL-P, before | 83.2% | 90.9% | 96.8% | 2.8% |
+|  |  | uiCA ADL-P, after | 82.9% | 90.9% | 96.8% | 2.8% |
+| real-code blocks (bhive5) | 1896 | uiCA ADL-P, before | 89.1% | 92.6% | 95.3% | 3.2% |
+|  |  | uiCA ADL-P, after | 89.2% | 93.4% | 95.3% | 3.9% |
+
+### ICX — measured on a Xeon Gold 6314U
+
+| Set | Loops | Tool | ≤5% | ≤10% | ≤20% | MAPE |
+|---|---:|---|---:|---:|---:|---:|
+| random loops (holdout8) | 1867 | uiCA ICX, before | 70.4% | 85.6% | 98.2% | 3.7% |
+|  |  | uiCA ICX, after | 70.8% | 86.0% | 98.5% | 3.6% |
+| real-code blocks (bhive6) | 1869 | uiCA ICX, before | 82.0% | 88.2% | 96.2% | 3.3% |
+|  |  | uiCA ICX, after | 81.3% | 88.6% | 96.3% | 3.3% |
+| random loops (holdout7) | 1879 | uiCA ICX, before | 70.5% | 85.8% | 97.8% | 3.9% |
+|  |  | uiCA ICX, after | 70.7% | 85.9% | 98.0% | 3.9% |
+| real-code blocks (bhive5) | 1928 | uiCA ICX, before | 82.7% | 89.7% | 96.9% | 3.0% |
+|  |  | uiCA ICX, after | 81.8% | 89.8% | 96.8% | 3.0% |
+
+The 21 dogfood loops (ZEN3, not gated): within 10 % 57.1 % before, 81.0 % after (MAPE 5.3 %).
 
 ## Round 10
 

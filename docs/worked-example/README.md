@@ -16,7 +16,8 @@ the three machines that the prototype models were built on. Everything here can 
 - `loops/`: the loops as cut out, to paste into the web page or pass to `wuica`.
 
 wuica's predictions are from version 0.1.11, on the disassembly of the measured binary (`objdump -d bench | wuica -arch
-ICX,ADL-P,ZEN3`), so each loop is analyzed at the alignment it has in that binary.
+ICX,ADL-P,ZEN3`), so each loop is analyzed at the alignment it has in that binary. The `ZEN3` predictions of the two after loops are
+from model round 12, which changed them (0.1.11 gave 3.49 for gcc and 3.41 for clang); it changed no other prediction here.
 
 ## xoshiro256++ filling an array
 
@@ -30,7 +31,7 @@ gcc 15 (25 and 15 instructions per iteration; the counters give 25.01 and 15.03 
 |---|---|---|---|
 | `ICX`, Xeon Gold 6314U | 9.04 → 3.63 | 8.91 (0.0 %) → 3.78 (0.1 %) | 4.18 → 3.50 |
 | `ADL-P`, Core i7-12650H, P-core | 4.00 → 3.32 | 4.04 (1.2 %) → 3.26 (0.0 %) | 4.69 → 4.01 |
-| `ZEN3`, Ryzen 7 7735U | 4.00 → 3.49 | 4.54 (0.6 %) → 4.01 (0.1 %) | 5.01 → 2.76 |
+| `ZEN3`, Ryzen 7 7735U | 4.00 → 3.41 | 4.54 (0.6 %) → 4.01 (0.1 %) | 5.01 → 2.76 |
 
 clang 22 (it unrolls the after loop twice; still per number):
 
@@ -38,7 +39,7 @@ clang 22 (it unrolls the after loop twice; still per number):
 |---|---|---|---|
 | `ICX` | 8.81 → 3.82 | 8.98 (0.0 %) → 3.90 (0.0 %) | 3.84 → 3.13 |
 | `ADL-P` | 3.65 → 3.56 | 3.72 (3.6 %) → 3.52 (0.0 %) | 5.02 → 4.01 |
-| `ZEN3` | 4.00 → 3.41 | 4.87 (0.1 %) → 3.04 (0.1 %) | 5.01 → 2.50 |
+| `ZEN3` | 4.00 → 3.39 | 4.87 (0.1 %) → 3.04 (0.1 %) | 5.01 → 2.50 |
 
 What holds and what does not:
 
@@ -50,7 +51,7 @@ What holds and what does not:
   much less there.
 - **llvm-mca** assumes by default that loads and stores do not alias, and predicts 4.18 for the Xeon's before loop. With
   `-noalias=false` it is no closer.
-- **wuica is 12 to 13 % low on `ZEN3`** with gcc, on both loops, and 18 % low on clang's before loop. In an earlier build with
+- **wuica is 12 and 15 % low on `ZEN3`** with gcc (before and after), and 18 % low on clang's before loop. In an earlier build with
   that loop at another offset in its cache line, the Ryzen measured 5.01 instead of 4.87; wuica gives 4.00 at both offsets.
 - **The gain depends on the compiler:** with clang the Core i7 gains 5 %.
 

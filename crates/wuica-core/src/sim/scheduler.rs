@@ -1,14 +1,11 @@
 //! `Scheduler`: port assignment, dispatch, and the tracking of when uops become ready and finish.
 
-use super::prep::{inf, pf, PortList, Prep, NONE};
+use super::prep::{inf, pf, PortList, Prep, NONE, RES_DIV};
 use super::idx;
 use super::{crash, opt, Sim, SimError, NO_PORT};
 use crate::config::UArchConfig;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
-
-/// index of 'div' in `blockedResources`; 'port' + p is at 1 + (index of p)
-const RES_DIV: usize = 0;
 
 /// the rule of `addNewUops` for uops with more than one port
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -414,8 +411,10 @@ impl<'a> Sim<'a> {
                     }
                 }
             }
-            // (a port is only blocked with slow256BitMemAcc or splitLoadCycles)
-            if (cfg.slow_256bit_mem_acc || cfg.split_load_cycles != 0) && s.blocked_resources[1 + port] != 0.0 {
+            // (a port is only blocked with slow256BitMemAcc, splitLoadCycles or a TP key named after it)
+            if (cfg.slow_256bit_mem_acc || cfg.split_load_cycles != 0 || self.prep.tp_key_blocks_port)
+                && s.blocked_resources[1 + port] != 0.0
+            {
                 continue;
             }
             let queue = if use_div_queue { &mut s.ready_div_uops } else { &mut s.ready_queue[port] };

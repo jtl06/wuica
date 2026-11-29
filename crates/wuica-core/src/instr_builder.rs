@@ -612,6 +612,12 @@ fn get_instructions(
             Some(b) => b,
             None => (unknown_instr(d), dicts.new_dict(Dict::new())),
         };
+        // MicroArchConfig.sharedThroughputKeys: `instrStr.startswith(tuple(prefixes))`; a later key replaces an earlier one
+        for (key, prefixes) in &config.shared_throughput_keys {
+            if prefixes.iter().any(|p| instruction.instr_str.starts_with(p.as_str())) {
+                instruction.tp_key = TpKey::InstrStr(key.clone());
+            }
+        }
 
         // Macro-fusion
         if let Some(prev) = instructions.len().checked_sub(1) {
@@ -1421,6 +1427,21 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
                 for (out_op, l) in uop_latencies.iter_mut() {
                     // max(...) of the latencies from the address registers; the first of equal elements, which are equal numbers
                     *l = instr.mem_addr_operands.iter().filter_map(|&a| lat(a, *out_op)).max().unwrap_or(config.load_latency);
+                }
+            }
+            if config.complex_address_load_delay != 0 {
+                // MicroArchConfig.complexAddressLoadDelay: `memAddr.get('index') and ((memAddr.get('scale') or 1) > 1 or
+                // (memAddr.get('base') and memAddr.get('disp')))`
+                let truthy = |s: &Option<String>| s.as_deref().is_some_and(|s| !s.is_empty());
+                if let Some(m) = mem_addr.as_ref().filter(|m| truthy(&m.index)) {
+                    if m.scale.filter(|&s| s != 0).unwrap_or(1) > 1 || (truthy(&m.base) && m.disp.is_some_and(|d| d != 0)) {
+                        // (`uopLatencies[outOp] += delay` for each output operand)
+                        for o in &output_operands {
+                            if let Some(e) = uop_latencies.iter_mut().find(|e| e.0 == *o) {
+                                e.1 += config.complex_address_load_delay;
+                            }
+                        }
+                    }
                 }
             }
             let mut props = uop_properties(ports(pc), instr.mem_addr_operands.clone(), output_operands);
