@@ -1570,8 +1570,10 @@ function bind() {
   });
   el.copy.addEventListener('click', copyLink);
   el.reload.addEventListener('click', () => location.reload());
-  window.addEventListener('hashchange', () => {
-    const frag = location.hash.replace(/^#/, '');
+  window.addEventListener('hashchange', (e) => {
+    // (the address the navigation went to, not location.hash: an analysis that finished between the navigation and this
+    // event has written the old state there with syncUrl, which would make the new link look like our own update)
+    const frag = new URL(e.newURL).hash.replace(/^#/, '');
     if (frag === lastFragment) return; // our own update
     if (!frag.startsWith('v=')) { syncUrl(true); return; } // an in-page anchor: keep the state in the address bar
 
