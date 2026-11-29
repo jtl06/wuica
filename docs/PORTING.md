@@ -20,8 +20,11 @@ of the failed logs and exits with 1. `--list` shows the suites. `--only PATTERN`
 and the builds they need. `--chrome-jobs N` sets how many browser suites run at a time (default `$WUICA_CHROME_JOBS`, else 2;
 `auto`: a quarter of the CPUs, 2 to 16).
 
-The suites whose checks bound wall-clock or frame time are *serial*: each runs alone, after every other suite has finished
-(`--list` marks them). A browser suite is serial if it imports one of the timing bounds of `tests-js/cdp.mjs` (`FRAME_MS`,
+The suites whose checks bound wall-clock or frame time are *serial*: they run after every other suite has finished, 3 at a
+time with nothing else beside them (`--serial-jobs N`, `WUICA_SERIAL_JOBS`; at most `--chrome-jobs` browser suites; `--list`
+marks them). All 12 passed 20 runs in a row 3 at a time, in the gate's environment (`CI=true WUICA_TEST_SCROLLBARS=15`) and
+in the strict one (neither): 93 to 105 s for the 12, against 266 s one at a time. A suite that fails beside the others goes
+into `SERIAL_ALONE` (`scripts/check.mjs`), which runs it alone. A browser suite is serial if it imports one of the timing bounds of `tests-js/cdp.mjs` (`FRAME_MS`,
 `LONG_TASK_MS`, `TIMING_SLACK`), which the "under a frame" and "no long task" checks of autorun, lag, layout, qa2, trace,
 trace_range and views use. Any suite is also serial if `SERIAL` in `scripts/check.mjs` lists it, with its reason. The list holds
 `web_robust_browser` (bounds of its own in ms), `web_host_browser` (it types every 200 ms against the page's 1.2 s quiet time
@@ -93,9 +96,12 @@ it changes what the suite reads. `WUICA_CHECK_TRACE=0` turns records and tracing
 - `scripts/check-remote.sh [COMMIT] [check arguments]`: the check of a commit on the check runner (diomedea, 64 cores; see
   "Check runner" below).
 - `scripts/check.sh full --remote aethia`: the check of the working tree (not a commit) on aethia, under a shared perfq lease
-  taken from the Mac. The tree is copied to `~/wuica-check/` with rsync (`data/` and `fixtures/generated/` are linked to
-  `~/wuica/`), and the WebAssembly module is built on the Mac, because aethia has no wasm32 target. aethia has no Chrome
-  either, so the browser suites are skipped there.
+  taken from the Mac. The tree is copied to `/data/projects/wuica-remote/` with rsync, and this tree's `data/` and
+  `fixtures/generated/` to `/data/projects/wuica-data/` (the tree there links to them; `WUICA_REMOTE_DIR` and
+  `WUICA_REMOTE_DATA` choose other folders; not `/data/projects/wuica-check/`, which is the check runner's). The
+  WebAssembly module is built on the Mac, because aethia has no wasm32 target. `CHROME`, `CI`, `WUICA_CHROME_JOBS` and
+  `WUICA_TEST_*` are passed on; without `CHROME` a host without a Chrome of its own skips the browser suites (aethia has
+  none; on diomedea: `CHROME=/data/projects/wuica-check/chrome/chrome`).
 
 The browser suites serve `web/dist` with `tests-js/static-host.mjs`, which behaves like the host (Cloudflare): `/index.html`
 redirects to `/` and `/404.html` to `/404` (307), `/404` and missing files get `404.html` with status 404, and `_headers` is

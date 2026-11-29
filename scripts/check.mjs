@@ -10,8 +10,9 @@
 //   tests-js/decode_fixtures.mjs, every tests-js/web_*.mjs (found by glob; those that start Chrome are "browser" suites, at
 //   most --chrome-jobs of them at a time), the npm package's and the API server's tests, tests-js/interfaces.mjs, and the
 //   type check (scripts/typecheck.mjs).
-// - Serial suites: the suites whose checks bound wall-clock or frame time (see SERIAL below) run one at a time, after every
-//   other suite has finished, with nothing beside them; the other browser suites run --chrome-jobs at a time.
+// - Serial suites: the suites whose checks bound wall-clock or frame time (see SERIAL below) run after every other suite has
+//   finished, --serial-jobs at a time (default 3; within --chrome-jobs) with nothing else beside them; those of SERIAL_ALONE
+//   (none now) alone. The other browser suites run --chrome-jobs at a time.
 // --chrome-jobs N: default $WUICA_CHROME_JOBS, else 2; 'auto' is a quarter of the CPUs, 2 to 16 (scripts/check-remote.sh
 //   sets it on the check runner).
 // - quick: the simulation fixtures only for a few configurations, analyze_fixtures on every 7th case, web_trace on every 16th
@@ -52,7 +53,7 @@ const MORE_SIM = path.join(ROOT, 'fixtures/generated/more_sim_fixtures.jsonl.gz'
 
 // ---- options
 const argv = process.argv.slice(2);
-const opts = { mode: 'quick', only: null, part: null, jobs: 0, chromeJobs: null, noWasmBuild: false, wasmOnly: false, all: false, noSkip: false, list: false };
+const opts = { mode: 'quick', only: null, part: null, jobs: 0, chromeJobs: null, serialJobs: null, noWasmBuild: false, wasmOnly: false, all: false, noSkip: false, list: false };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === 'quick' || a === 'full') opts.mode = a;
@@ -60,6 +61,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--part') opts.part = argv[++i];
   else if (a === '--jobs' || a === '-j') opts.jobs = Number(argv[++i]);
   else if (a === '--chrome-jobs') opts.chromeJobs = argv[++i];
+  else if (a === '--serial-jobs') opts.serialJobs = argv[++i];
   else if (a === '--no-wasm-build') opts.noWasmBuild = true;
   else if (a === '--wasm-only') opts.wasmOnly = true;
   else if (a === '--all') opts.all = true;
@@ -75,6 +77,10 @@ const JOBS = opts.jobs > 0 ? opts.jobs : CPUS;
 const chromeJobsArg = String(opts.chromeJobs ?? process.env.WUICA_CHROME_JOBS ?? 2);
 const CHROME_JOBS = chromeJobsArg === 'auto' ? Math.max(2, Math.min(16, Math.floor(CPUS / 4))) : Number(chromeJobsArg);
 if (!(Number.isInteger(CHROME_JOBS) && CHROME_JOBS >= 1)) { console.error(`check: --chrome-jobs (or WUICA_CHROME_JOBS) must be a number from 1 or auto, not ${chromeJobsArg}`); process.exit(2); }
+// --serial-jobs N: how many serial suites run at a time, with nothing else beside them (the suites of SERIAL_ALONE always alone)
+// (3: all 12 passed 20 runs in a row 3 at a time, in the gate's environment and in the strict one, docs/PORTING.md)
+const SERIAL_JOBS = Number(opts.serialJobs ?? process.env.WUICA_SERIAL_JOBS ?? 3);
+if (!(Number.isInteger(SERIAL_JOBS) && SERIAL_JOBS >= 1)) { console.error(`check: --serial-jobs (or WUICA_SERIAL_JOBS) must be a number from 1, not ${opts.serialJobs ?? process.env.WUICA_SERIAL_JOBS}`); process.exit(2); }
 
 // ---- per-suite settings for the two modes
 // A suite can run as several variants (each a row in the table) with different environments:
@@ -98,7 +104,7 @@ const ARGS = {
 };
 const QUICK_BROWSER_MAX_S = 10; // quick runs a browser suite only if its last run took at most this long
 // Serial suites: those whose checks bound wall-clock or frame time, which other suites running beside them would make fail
-// without a fault of the code. Each runs alone, after all other suites. A browser suite is serial if it imports one of
+// without a fault of the code. They run after all other suites, SERIAL_JOBS at a time. A browser suite is serial if it imports one of
 // tests-js/cdp.mjs's timing bounds (FRAME_MS, LONG_TASK_MS, TIMING_SLACK: the "under a frame" and "no long task" checks);
 // any suite is if it is listed here, with the reason.
 const SERIAL = {
@@ -109,6 +115,8 @@ const SERIAL = {
   web_sw_update_browser: "its race needs a page held 6 s at its start while another tab's update check lands, sampled every 250 ms: beside other suites the race did not happen, or its states were missed (4 of 48 runs, 8 at a time)",
 };
 const TIMING_BOUND = /\b(FRAME_MS|LONG_TASK_MS|TIMING_SLACK)\b/;
+// The serial suites that run alone even with --serial-jobs above 1: one that fails beside other serial suites goes here
+const SERIAL_ALONE = new Set([]);
 
 // ---- helpers
 const rel = (p) => path.relative(ROOT, p) || '.';
@@ -410,7 +418,7 @@ for (const name of jsSuites) {
       // (analyze_fixtures: on the site's binary tables, web/dist/data/arch/*.bin)
       // (web_pkg_copies: after build:npm, which refreshes the copies)
       // (est: a new shard's first estimate, from the whole suite's last time)
-      name: full, kind: 'js', browser, serial, weight: browser ? 2 : 1, est: v.tag && previous[name] ? previous[name] / vs.length : undefined, deps: name === 'web_pkg_copies' && !QUICK ? ['build:npm'] : name.startsWith('web_') || name === 'analyze_fixtures' ? ['build:web'] : ['build:wasm'],
+      name: full, kind: 'js', browser, serial, alone: serial && SERIAL_ALONE.has(name), weight: browser ? 2 : 1, est: v.tag && previous[name] ? previous[name] / vs.length : undefined, deps: name === 'web_pkg_copies' && !QUICK ? ['build:npm'] : name.startsWith('web_') || name === 'analyze_fixtures' ? ['build:web'] : ['build:wasm'],
       skip: browser && !chrome ? 'no Chrome' : browser && QUICK && previous[full] > QUICK_BROWSER_MAX_S ? `slow (${previous[full].toFixed(0)} s): full only` : null,
       stamp: { traced: true, settings: () => ({ args, env: v.env }) },
       run: async (log, ctx) => {
@@ -471,10 +479,10 @@ for (const f of fs.readdirSync(OUT)) if (f.endsWith('.log')) fs.rmSync(path.join
 const t0 = Date.now();
 const state = new Map(plan.map((t) => [t.name, 'waiting']));
 const results = new Map();
-let slots = 0, chromes = 0, active = 0, serialRunning = false;
+let slots = 0, chromes = 0, active = 0, serialActive = 0, aloneRunning = false;
 const estimate = (t) => previous[t.name] ?? t.est ?? (t.kind === 'build' ? 1000 : t.kind === 'rust' ? 10 : 5);
 const nSerial = plan.filter((t) => t.serial && !t.skip).length;
-console.log(`check ${opts.mode}: ${plan.filter((t) => t.kind !== 'build').length} suites, ${JOBS} jobs, ${CHROME_JOBS} browser suite${CHROME_JOBS > 1 ? 's' : ''} at a time${nSerial ? ` (${nSerial} serial: alone, at the end)` : ''}${process.env.RUSTC_WRAPPER ? `, RUSTC_WRAPPER=${path.basename(process.env.RUSTC_WRAPPER)}` : ''}; logs in ${rel(OUT)}/`);
+console.log(`check ${opts.mode}: ${plan.filter((t) => t.kind !== 'build').length} suites, ${JOBS} jobs, ${CHROME_JOBS} browser suite${CHROME_JOBS > 1 ? 's' : ''} at a time${nSerial ? ` (${nSerial} serial: at the end, ${SERIAL_JOBS > 1 ? `${SERIAL_JOBS} at a time` : 'alone'})` : ''}${process.env.RUSTC_WRAPPER ? `, RUSTC_WRAPPER=${path.basename(process.env.RUSTC_WRAPPER)}` : ''}; logs in ${rel(OUT)}/`);
 
 // Affected only: a suite with a record is decided as soon as its builds are done; one found up to date before every build
 // of the run had finished is decided again then (it may read what another build writes), and runs if that finds a change.
@@ -518,13 +526,13 @@ await new Promise((finish) => {
     }
     const ready = plan.filter((t) => state.get(t.name) === 'waiting' && t.deps.every((d) => results.get(d)?.status === 'pass')).sort((a, b) => estimate(b) - estimate(a));
     for (const t of ready) {
-      if (serialRunning) break;
-      if (t.serial && (active > 0 || plan.some((u) => !u.serial && state.get(u.name) !== 'done'))) continue;
+      if (aloneRunning) break;
+      if (t.serial && (plan.some((u) => !u.serial && state.get(u.name) !== 'done') || serialActive >= SERIAL_JOBS || (t.alone && active > 0))) continue;
       const w = Math.min(t.weight, JOBS);
       if (slots + w > JOBS && slots > 0) continue;
       if (t.browser && chromes >= CHROME_JOBS) continue;
       slots += w; if (t.browser) chromes++;
-      active++; if (t.serial) serialRunning = true;
+      active++; if (t.serial) serialActive++; if (t.alone) aloneRunning = true;
       state.set(t.name, 'running');
       const start = Date.now();
       const log = path.join(OUT, `${logName(t.name)}.log`);
@@ -535,7 +543,7 @@ await new Promise((finish) => {
       if (traceDir) { fs.mkdirSync(traceDir, { recursive: true }); ctx.env = traceEnv(traceDir); }
       t.run(log, ctx).catch((e) => ({ status: 'fail', count: `check: ${e.stack || e}` })).then((r) => {
         slots -= w; if (t.browser) chromes--;
-        active--; if (t.serial) serialRunning = false;
+        active--; if (t.serial) serialActive--; if (t.alone) aloneRunning = false;
         r.time = (Date.now() - start) / 1000;
         r.log = log;
         r.reason = t.reason;
