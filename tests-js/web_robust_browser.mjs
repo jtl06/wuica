@@ -128,7 +128,9 @@ try {
       const out = { tp: tp() };
       // the CPU table's other row (HSW) comes from the pool
       await until(() => [...document.querySelectorAll('#cmp-cpus-body tr')].some((r) => /HSW/.test(r.textContent) && /\\d\\.\\d\\d/.test(r.textContent)), 120000);
-      await wait(1500);
+      // the pool replaces its grown worker once that job is over, which can be later than the row: wait for its count
+      // (up to 30 s, as for the memory below) rather than a fixed 1.5 s
+      await until(() => (window.__wuicaPool?.counts.memoryRecycles ?? 0) >= 1, 30000).catch(() => {});
       out.poolRecycles = window.__wuicaPool?.counts.memoryRecycles;
       return out;`, { timeout: 300000 });
     // the replacement waits until nothing else uses the worker: poll (a busy machine can take a while)
