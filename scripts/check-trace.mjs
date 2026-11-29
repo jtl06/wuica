@@ -12,8 +12,9 @@
 //   list      a directory listing (readdir, opendir; 'tree-list' if recursive, or the files `node --test` would find)
 //   tree      a directory copied as a whole (fs.cp): every file below it is an input
 //   write     a path this process wrote, made or removed ('write-tree': everything below it): not an input
-//   exec      a child process: the executable, its arguments and working directory, whether it is Node (then it was
-//             given this preload) or a shell command, and its pid when known
+//   exec      a child process (or a program this process replaced itself with, process.execve): the executable, its
+//             arguments and working directory, whether it is Node (then it was given this preload) or a shell command, and
+//             its pid when known
 //   worker    a worker thread that came online (its thread id: its own trace file must exist)
 //   untraceable  something the tracer cannot follow (the suite then always runs)
 // Node 22.15 and later (module.registerHooks, for the module loads that bypass the public fs functions); on an older Node
@@ -194,6 +195,20 @@ if (DIR) {
       const r = orig.apply(this, a);
       if (info) record(info, sync ? (typeof r === 'object' && r && 'pid' in r ? r.pid : null) : r?.pid);
       return r;
+    };
+  }
+  // process.execve (Node 23.11+) replaces this process with another program, whose reads this preload no longer sees
+  // (TypeScript 7's tsc.js runs its native compiler that way): recorded like a child process
+  if (typeof process.execve === 'function') {
+    const origExecve = process.execve;
+    process.execve = function (file, args = [], env = process.env) {
+      try {
+        const exe = which(String(file), env);
+        const node = isNode(exe);
+        record({ exe, args: args.slice(1).map(String), cwd: process.cwd(), node, shell: false }, node ? process.pid : null);
+        if (node) env = withTrace(env);
+      } catch (e) { put(['untraceable', `process.execve: ${e.message}`]); }
+      return origExecve.call(this, file, args, env);
     };
   }
   const origFork = childProcess.fork;

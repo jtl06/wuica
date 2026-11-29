@@ -68,7 +68,8 @@ it changes what the suite reads. `WUICA_CHECK_TRACE=0` turns records and tracing
   that `build:rust` built by its executable and `data/`; `web/build.sh` (run by `web_upgrade_browser`) by the inputs of
   `build:web`; a shell command (`bash -c`) by the paths it names, if it runs only Node and plain utilities (`echo`,
   `printf`, `head`, `cat`, ...); any argument that is a path in the repository is an input too. A suite that starts anything
-  else (git, cargo, an unknown program), or that the tracer cannot follow (a worker or Node child without a trace, an import
+  else (git, cargo, an unknown program; also through `process.execve`, as TypeScript 7's `tsc` starts its native compiler,
+  so `typecheck` always runs), or that the tracer cannot follow (a worker or Node child without a trace, an import
   that is not found), gets no record and always runs; its log ends with the reason.
 - Rust suites are not traced: their inputs are declared in `scripts/check.mjs` (`RUST_INPUTS`, `RUST_EXTRA`): the test
   executable, `data/`, `fixtures/` and the crate's `tests/` folder (`rust:unit`: also `crates/`; `rust:doc`, which cargo
