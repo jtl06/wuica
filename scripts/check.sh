@@ -3,7 +3,7 @@
 # "Checks"). The work is done by scripts/check.mjs; this wrapper sets up PATH and sccache, and runs the check on another
 # host with --remote.
 #
-#   scripts/check.sh [quick|full] [--only PATTERN] [--jobs N] [--chrome-jobs N] [--all] [--no-skip] [--list] [--remote HOST]
+#   scripts/check.sh [quick|full] [--only PATTERN] [--jobs N] [--chrome-jobs N] [--serial-jobs N] [--all] [--no-skip] [--list] [--remote HOST]
 #
 #   quick (default)  subsets, about a minute: before every commit of work in progress
 #   full             everything

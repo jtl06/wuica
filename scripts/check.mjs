@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the test suites of the repository in parallel; called by scripts/check.sh (which sets up PATH, sccache and --remote).
 //
-//   node scripts/check.mjs [quick|full] [--only PATTERN] [--part PART] [--jobs N] [--chrome-jobs N|auto] [--no-wasm-build] [--wasm-only] [--all] [--no-skip] [--list]
+//   node scripts/check.mjs [quick|full] [--only PATTERN] [--part PART] [--jobs N] [--chrome-jobs N|auto] [--serial-jobs N] [--no-wasm-build] [--wasm-only] [--all] [--no-skip] [--list]
 //
 // - Builds first, each skipped while its inputs are unchanged (content hash stamps in target/check/stamps/): the Rust test
 //   binaries (profile check-fast, cargo decides), the WebAssembly module (./build-wasm.sh, release profile), the site
@@ -67,7 +67,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--all') opts.all = true;
   else if (a === '--no-skip') opts.noSkip = true;
   else if (a === '--list') opts.list = true;
-  else { console.error(`check: unknown argument ${a}\nusage: scripts/check.sh [quick|full] [--only PATTERN] [--part PART] [--jobs N] [--chrome-jobs N|auto] [--all] [--no-skip] [--remote HOST] [--list]`); process.exit(2); }
+  else { console.error(`check: unknown argument ${a}\nusage: scripts/check.sh [quick|full] [--only PATTERN] [--part PART] [--jobs N] [--chrome-jobs N|auto] [--serial-jobs N] [--all] [--no-skip] [--remote HOST] [--list]`); process.exit(2); }
 }
 const part = opts.part === null ? null : /^(main|serial)$|^browser:(\d+)\/(\d+)$/.exec(opts.part);
 if (opts.part !== null && !(part && (!part[2] || (+part[2] >= 1 && +part[2] <= +part[3])))) { console.error(`check: --part main, serial or browser:K/N (1 <= K <= N), not ${opts.part}`); process.exit(2); }
