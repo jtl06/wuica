@@ -13,8 +13,11 @@
 #   --all            every suite, whether its inputs changed or not
 #   --no-skip        every suite, untraced, and a skipped suite (no Chrome, or one that skipped itself) counts as failed:
 #                    `full --no-skip` is the gate before a commit to main or a deploy (CI uses it)
-#   --remote HOST    copy the tree to ~/wuica-check on HOST (rsync), and run the check there under a perfq lease (shared);
-#                    the WebAssembly module is built here and copied (the host needs no wasm32 target)
+#   --remote HOST    copy the tree to /data/projects/wuica-remote on HOST and data/ and fixtures/generated/ to
+#                    /data/projects/wuica-data (rsync; WUICA_REMOTE_DIR, WUICA_REMOTE_DATA for other folders), and run the
+#                    check there under a perfq lease (shared); the WebAssembly module is built here and copied (the host
+#                    needs no wasm32 target). CHROME, CI, WUICA_CHROME_JOBS and WUICA_TEST_* are passed on (on the check
+#                    runner: CHROME=/data/projects/wuica-check/chrome/chrome)
 #
 # Logs: target/check/<suite>.log. Exit status 1 if a suite failed.
 set -euo pipefail
@@ -46,20 +49,30 @@ if [ -z "$remote" ]; then
   exec node scripts/check.mjs ${args[@]+"${args[@]}"}
 fi
 
-# ---- remote: build the WebAssembly module here (if out of date), copy the tree, run the check there under a lease
-dir="wuica-check"
+# ---- remote: build the WebAssembly module here (if out of date), copy the tree and the generated files, run the check
+# there under a lease. Project files on the lab machines live under /data (not /data/projects/wuica-check: that is the
+# check runner's, scripts/check-remote.sh, and a copy with --delete there would remove it).
+dir="${WUICA_REMOTE_DIR:-/data/projects/wuica-remote}"
+data="${WUICA_REMOTE_DATA:-/data/projects/wuica-data}"
 node scripts/check.mjs --wasm-only >/dev/null || { echo "check: building the WebAssembly module failed (target/check/build_wasm.log)" >&2; exit 1; }
-echo "check: copying the tree to $remote:~/$dir"
-ssh "$remote" "mkdir -p ~/$dir/target/wasm32-unknown-unknown/release ~/$dir/fixtures"
-# data/ and fixtures/generated/ are symlinks to the host's own copies; target dirs, dist/ and node_modules/ stay on the host
+echo "check: copying the tree to $remote:$dir and the generated files to $remote:$data"
+ssh "$remote" "mkdir -p $(printf %q "$dir")/target/wasm32-unknown-unknown/release $(printf %q "$dir")/fixtures $(printf %q "$data")/fixtures"
+# target dirs, dist/ and node_modules/ stay on the host; data/ and fixtures/generated/ are links to the copies in $data,
+# which are made the same as this tree's (data/ and fixtures/generated/ here, followed through links)
 rsync -a --delete \
   --exclude '/target*' --exclude 'node_modules' --exclude '.claude' --exclude '.git' --exclude '.DS_Store' \
   --exclude '/data' --exclude '/fixtures/generated' --exclude '/web/dist' --exclude '/packages/wuica/dist' \
   ./ "$remote:$dir/"
+rsync -aL --delete --exclude '.DS_Store' data/ "$remote:$data/data/"
+rsync -aL --delete --exclude '.DS_Store' fixtures/generated/ "$remote:$data/fixtures/generated/"
 rsync -a target/wasm32-unknown-unknown/release/wuica_wasm.wasm "$remote:$dir/target/wasm32-unknown-unknown/release/"
-ssh "$remote" "cd ~/$dir && ln -sfn ~/wuica/data data && ln -sfn ~/wuica/fixtures/generated fixtures/generated"
+ssh "$remote" "cd $(printf %q "$dir") && ln -sfn $(printf %q "$data/data") data && ln -sfn $(printf %q "$data/fixtures/generated") fixtures/generated"
 
 quoted=""
 for a in ${args[@]+"${args[@]}"}; do quoted+=" $(printf '%q' "$a")"; done
-echo "check: running on $remote under a perfq lease (waits while the host is busy)"
-exec "$HOME/perfq/perfq" ssh "$remote" --est 10m --mode shared -- "cd ~/$dir && bash scripts/check.sh --no-wasm-build$quoted"
+envs=""
+for v in CHROME CI WUICA_CHROME_JOBS $(compgen -e | grep -E '^WUICA_TEST_[A-Z_]+$' || true); do
+  if [ -n "${!v+x}" ]; then envs+=" $v=$(printf %q "${!v}")"; fi
+done
+echo "check: running on $remote under a perfq lease (waits while the host is busy)${envs:+, with$envs}"
+exec "$HOME/perfq/perfq" ssh "$remote" --est 10m --mode shared -- "cd $(printf %q "$dir") && env$envs bash scripts/check.sh --no-wasm-build$quoted"
