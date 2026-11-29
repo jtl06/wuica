@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the test suites of the repository in parallel; called by scripts/check.sh (which sets up PATH, sccache and --remote).
 //
-//   node scripts/check.mjs [quick|full] [--only PATTERN] [--part PART] [--jobs N] [--chrome-jobs N|auto] [--no-wasm-build] [--wasm-only] [--no-skip] [--list]
+//   node scripts/check.mjs [quick|full] [--only PATTERN] [--part PART] [--jobs N] [--chrome-jobs N|auto] [--no-wasm-build] [--wasm-only] [--all] [--no-skip] [--list]
 //
 // - Builds first, each skipped while its inputs are unchanged (content hash stamps in target/check/stamps/): the Rust test
 //   binaries (profile check-fast, cargo decides), the WebAssembly module (./build-wasm.sh, release profile), the site
@@ -23,7 +23,13 @@
 // --part PART: one part of the suites, for running them on several machines (together the parts are every suite once):
 //   main (every suite that is not a browser suite; its serial ones at its end), serial (the serial browser suites),
 //   browser:K/N (the K-th of N groups of the other browser suites: every N-th by name).
-// --no-skip: a skipped suite (e.g. no Chrome, or a suite that skipped itself) counts as a failure (CI).
+// - Affected only: a suite whose inputs are all unchanged since its last pass (in the same mode, with the same arguments
+//   and environment) is not run; it is reported as passed, "up to date". A Node suite's inputs are traced while it runs
+//   (scripts/check-trace.mjs, a preload), a Rust suite's are declared below (RUST_INPUTS); scripts/check-stamps.mjs keeps
+//   the records (target/check/manifests/). A suite without a record, or one whose inputs could not all be traced, runs.
+// --all: every suite runs (their passes are still recorded); with --only, every matching suite.
+// --no-skip: every suite runs, untraced, as before records existed; and a skipped suite (e.g. no Chrome, or a suite that
+//   skipped itself) counts as a failure (CI; the gate before a push). WUICA_CHECK_TRACE=0: no tracing and no records.
 // With $GITHUB_STEP_SUMMARY set (GitHub Actions), the table is also appended to that file as Markdown.
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -32,6 +38,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findChrome } from '../tests-js/chrome.mjs';
+import { Stamps, traceEnv } from './check-stamps.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TARGET = path.join(ROOT, 'target');
@@ -45,7 +52,7 @@ const MORE_SIM = path.join(ROOT, 'fixtures/generated/more_sim_fixtures.jsonl.gz'
 
 // ---- options
 const argv = process.argv.slice(2);
-const opts = { mode: 'quick', only: null, part: null, jobs: 0, chromeJobs: null, noWasmBuild: false, wasmOnly: false, noSkip: false, list: false };
+const opts = { mode: 'quick', only: null, part: null, jobs: 0, chromeJobs: null, noWasmBuild: false, wasmOnly: false, all: false, noSkip: false, list: false };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === 'quick' || a === 'full') opts.mode = a;
@@ -55,9 +62,10 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--chrome-jobs') opts.chromeJobs = argv[++i];
   else if (a === '--no-wasm-build') opts.noWasmBuild = true;
   else if (a === '--wasm-only') opts.wasmOnly = true;
+  else if (a === '--all') opts.all = true;
   else if (a === '--no-skip') opts.noSkip = true;
   else if (a === '--list') opts.list = true;
-  else { console.error(`check: unknown argument ${a}\nusage: scripts/check.sh [quick|full] [--only PATTERN] [--part PART] [--jobs N] [--chrome-jobs N|auto] [--no-skip] [--remote HOST] [--list]`); process.exit(2); }
+  else { console.error(`check: unknown argument ${a}\nusage: scripts/check.sh [quick|full] [--only PATTERN] [--part PART] [--jobs N] [--chrome-jobs N|auto] [--all] [--no-skip] [--remote HOST] [--list]`); process.exit(2); }
 }
 const part = opts.part === null ? null : /^(main|serial)$|^browser:(\d+)\/(\d+)$/.exec(opts.part);
 if (opts.part !== null && !(part && (!part[2] || (+part[2] >= 1 && +part[2] <= +part[3])))) { console.error(`check: --part main, serial or browser:K/N (1 <= K <= N), not ${opts.part}`); process.exit(2); }
@@ -129,6 +137,23 @@ function hashInputs(paths, extra = []) {
 
 let previous = {};
 try { previous = JSON.parse(fs.readFileSync(path.join(OUT, 'times.json'), 'utf8')); } catch {}
+
+// ---- records of passes: affected-only runs (scripts/check-stamps.mjs)
+const TRACE = !opts.noSkip && process.env.WUICA_CHECK_TRACE !== '0';
+const AFFECTED = TRACE && !opts.all;
+const stamps = TRACE ? new Stamps({ root: ROOT, out: OUT }) : null;
+// Every record's key: the mode, the runner's own files, the Node version and the environment the suites may read
+// (with the suite's name, arguments and variant environment added by each suite)
+const RUNNER = hashInputs(['scripts/check.mjs', 'scripts/check-trace.mjs', 'scripts/check-stamps.mjs', 'scripts/check.sh', 'tests-js/chrome.mjs']);
+const ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(WUICA_|CI$|CHROME$|TZ$|LANG$|LC_|NODE_)/.test(k) && !/^(WUICA_CHROME_JOBS|WUICA_SCCACHE|WUICA_CHECK_TRACE|WUICA_TRACE_\w+)$/.test(k)).sort());
+const settings = (name, extra = {}) => ({ v: 1, mode: opts.mode, name, runner: RUNNER, node: `${process.version} ${process.execPath}`, environment: ENV, ...extra });
+// The files the Rust tests open (they are not traced; see docs/PORTING.md, "Checks", when a test reads a new one): every
+// test may read data/ and fixtures/ (wuica-testkit's decompressed copies in target/fixture-cache are made from those), an
+// integration test also its crate's tests/ folder (model_r12's cases, accuracy_expected.json, fuzz/); extras by suite.
+const RUST_INPUTS = ['data', 'fixtures'];
+const RUST_EXTRA = { 'wuica:details_fuzz': ['web/js/showcase.js'] };
+// What stands for a child process that is not Node (the tracer does not see what it reads): see execs() below
+const WEB_BUILD_INPUTS = ['web', 'data', 'assembler/dist', 'mca/dist', 'tools', 'crates/wuica-core', 'Cargo.toml', 'Cargo.lock', 'LICENSE', 'third_party/xed/LICENSE', 'assembler/LICENSE-LLVM.txt'];
 
 // ---- running a command into a log file
 const running = new Set();
@@ -228,11 +253,16 @@ for (const p of meta.packages) {
   for (const t of p.targets) {
     if (t.kind[0] !== 'test') continue;
     const base = `${p.name}:${t.name}`;
+    const exeOf = () => executables.get(`${p.manifest_path}|${t.name}|test`);
     for (const v of variants(base)) {
       task({
         name: v.tag ? `${base}[${v.tag}]` : base, kind: 'rust', deps: ['build:rust'], weight: Math.min(4, JOBS),
+        stamp: {
+          settings: () => ({ exe: exeOf() ? rel(exeOf()) : null, env: v.env }),
+          inputs: () => [['file', exeOf()], ...[...RUST_INPUTS, path.join(path.dirname(p.manifest_path), 'tests'), ...(RUST_EXTRA[base] ?? [])].map((d) => ['tree', d])],
+        },
         run: async (log) => {
-          const exe = executables.get(`${p.manifest_path}|${t.name}|test`);
+          const exe = exeOf();
           if (!exe) return { status: 'fail', count: 'no executable from the build' };
           const code = await exec(exe, ['--show-output'], { cwd: path.dirname(p.manifest_path), env: v.env, log });
           return { status: code ? 'fail' : 'pass', count: rustCount(fs.readFileSync(log, 'utf8')) };
@@ -241,8 +271,11 @@ for (const p of meta.packages) {
     }
   }
 }
+const unitExes = () => [...executables].filter(([key]) => key.split('|')[2] !== 'test').map(([, exe]) => exe).sort();
 task({
-  name: 'rust:unit', kind: 'rust', deps: ['build:rust'], run: async (log) => {
+  name: 'rust:unit', kind: 'rust', deps: ['build:rust'],
+  stamp: { settings: () => ({ exes: unitExes().map(rel) }), inputs: () => [...unitExes().map((e) => ['file', e]), ...[...RUST_INPUTS, 'crates'].map((d) => ['tree', d])] },
+  run: async (log) => {
     // every test executable of the build that is not an integration test: the unit tests of libraries (lib, cdylib, ...) and binaries
     let worst = 0;
     for (const [key, exe] of executables) {
@@ -254,7 +287,10 @@ task({
 });
 if (!QUICK) {
   task({
-    name: 'rust:doc', kind: 'rust', deps: ['build:rust'], weight: rustHalf, run: async (log) => {
+    name: 'rust:doc', kind: 'rust', deps: ['build:rust'], weight: rustHalf,
+    // (compiled and run by cargo here: the sources are the inputs)
+    stamp: { settings: () => ({ rustc: rustcVersion }), inputs: () => ['crates', 'third_party', 'Cargo.toml', 'Cargo.lock', ...RUST_INPUTS].map((d) => ['tree', d]) },
+    run: async (log) => {
       const code = await exec('cargo', ['test', '--profile', PROFILE, '--workspace', '--doc'], { env: { CARGO_TARGET_DIR: RUST_TARGET }, log });
       return { status: code ? 'fail' : 'pass', count: rustCount(fs.readFileSync(log, 'utf8')) };
     },
@@ -309,13 +345,15 @@ if (!QUICK) {
   });
   task({
     name: 'npm:wuica', kind: 'js', deps: ['build:npm', 'build:rust'], weight: 2,
-    run: async (log) => {
-      const code = await exec('node', ['--test'], { cwd: PKG, env: cliBinary ? { WUICA_CLI: cliBinary } : {}, log });
+    stamp: { traced: true, settings: () => ({ args: ['--test'], env: cliBinary ? { WUICA_CLI: rel(cliBinary) } : {} }) },
+    run: async (log, ctx) => {
+      const code = await exec('node', ['--test'], { cwd: PKG, env: { ...ctx.env, ...(cliBinary ? { WUICA_CLI: cliBinary } : {}) }, log });
       return { status: code ? 'fail' : 'pass', count: nodeTestCount(fs.readFileSync(log, 'utf8')) };
     },
   });
   // the API server (server/): its dependencies (the package is a file: dependency, so after build:npm)
   const SERVER = path.join(ROOT, 'server');
+  const serverTests = () => fs.readdirSync(path.join(SERVER, 'test')).filter((f) => f.endsWith('.test.mjs')).sort().map((f) => `test/${f}`);
   task({
     name: 'build:server', kind: 'build', deps: ['build:npm'],
     run: async (log) => {
@@ -326,8 +364,9 @@ if (!QUICK) {
   });
   task({
     name: 'npm:server', kind: 'js', deps: ['build:server'], weight: 2,
-    run: async (log) => {
-      const code = await exec('node', ['--test', '--test-concurrency=1', ...fs.readdirSync(path.join(SERVER, 'test')).filter((f) => f.endsWith('.test.mjs')).sort().map((f) => `test/${f}`)], { cwd: SERVER, log });
+    stamp: { traced: true, settings: () => ({ args: serverTests() }) },
+    run: async (log, ctx) => {
+      const code = await exec('node', ['--test', '--test-concurrency=1', ...serverTests()], { cwd: SERVER, env: ctx.env, log });
       return { status: code ? 'fail' : 'pass', count: nodeTestCount(fs.readFileSync(log, 'utf8')) };
     },
   });
@@ -335,8 +374,9 @@ if (!QUICK) {
   // dependency of the package; build:server for the server's imports)
   task({
     name: 'typecheck', kind: 'js', deps: ['build:npm', 'build:server'],
-    run: async (log) => {
-      const code = await exec('node', ['scripts/typecheck.mjs'], { log });
+    stamp: { traced: true, settings: () => ({}) },
+    run: async (log, ctx) => {
+      const code = await exec('node', ['scripts/typecheck.mjs'], { env: ctx.env, log });
       const m = /(\d+ files type-checked, \d+ errors)/.exec(fs.readFileSync(log, 'utf8'));
       return { status: code ? 'fail' : 'pass', count: m ? m[1] : `exit ${code}` };
     },
@@ -345,8 +385,9 @@ if (!QUICK) {
   task({
     // (build:web: it reads web/dist/manifest.json)
     name: 'interfaces', kind: 'js', deps: ['build:server', 'build:rust', 'build:wasm', 'build:web'], weight: 2,
-    run: async (log) => {
-      const code = await exec('node', ['tests-js/interfaces.mjs', '300'], { env: cliBinary ? { WUICA_CLI: cliBinary } : {}, log });
+    stamp: { traced: true, settings: () => ({ args: ['300'], env: cliBinary ? { WUICA_CLI: rel(cliBinary) } : {} }) },
+    run: async (log, ctx) => {
+      const code = await exec('node', ['tests-js/interfaces.mjs', '300'], { env: { ...ctx.env, ...(cliBinary ? { WUICA_CLI: cliBinary } : {}) }, log });
       return { status: code ? 'fail' : 'pass', count: jsCount(fs.readFileSync(log, 'utf8')) };
     },
   });
@@ -371,8 +412,9 @@ for (const name of jsSuites) {
       // (est: a new shard's first estimate, from the whole suite's last time)
       name: full, kind: 'js', browser, serial, weight: browser ? 2 : 1, est: v.tag && previous[name] ? previous[name] / vs.length : undefined, deps: name === 'web_pkg_copies' && !QUICK ? ['build:npm'] : name.startsWith('web_') || name === 'analyze_fixtures' ? ['build:web'] : ['build:wasm'],
       skip: browser && !chrome ? 'no Chrome' : browser && QUICK && previous[full] > QUICK_BROWSER_MAX_S ? `slow (${previous[full].toFixed(0)} s): full only` : null,
-      run: async (log) => {
-        const code = await exec('node', [rel(file), ...args], { env: v.env, log });
+      stamp: { traced: true, settings: () => ({ args, env: v.env }) },
+      run: async (log, ctx) => {
+        const code = await exec('node', [rel(file), ...args], { env: { ...ctx.env, ...v.env }, log });
         const out = fs.readFileSync(log, 'utf8');
         const last = out.trim().split('\n').at(-1);
         if (!code && /\bskipped\b/i.test(last) && !/\b\d+ [\w ]*(cases|checks|tests)\b/i.test(last)) return { status: 'skip', count: last };
@@ -380,6 +422,29 @@ for (const name of jsSuites) {
       },
     });
   }
+}
+
+// ---- what stands for a traced suite's child process that is not Node: Chrome, its version (it loads pages only from the
+// suite's own server, which is traced); the CLI that build:rust made, its executable and data/ (its default data
+// directory); web/build.sh (web_upgrade_browser builds sites of its own), the inputs of build:web. Any argument that is a
+// path in the repository is an input too. A shell command may run only Node and plain utilities (check-stamps.mjs).
+// Anything else makes the suite untraceable: it has no record and always runs.
+const known = (exe) => {
+  const declared = exe === cliBinary ? [['file', exe], ['tree', path.join(ROOT, 'data')]]
+    : exe === path.join(ROOT, 'web/build.sh') ? [...WEB_BUILD_INPUTS.map((d) => ['tree', path.join(ROOT, d)]), ['file', WASM]]
+    : null;
+  return declared;
+};
+function execs(x) {
+  if (x.shell) return stamps.shell(x.command, x.cwd, known);
+  if (/^(ba|z|da)?sh$/.test(path.basename(x.exe)) && x.args?.[0] === '-c') return stamps.shell(x.args[1] ?? '', x.cwd, known);
+  const inputs = x.exe === chrome || /chrom/i.test(path.basename(x.exe)) ? [['chrome', x.exe]] : known(x.exe);
+  if (!inputs) return { untraceable: `runs ${x.exe}` };
+  for (const a of x.args ?? []) {
+    const p = path.resolve(x.cwd, a);
+    if (stamps.inRepo(p) && exists(p)) inputs.push([fs.statSync(p).isDirectory() ? 'tree' : 'file', p]);
+  }
+  return { inputs };
 }
 
 // ---- selection
@@ -411,13 +476,45 @@ const estimate = (t) => previous[t.name] ?? t.est ?? (t.kind === 'build' ? 1000 
 const nSerial = plan.filter((t) => t.serial && !t.skip).length;
 console.log(`check ${opts.mode}: ${plan.filter((t) => t.kind !== 'build').length} suites, ${JOBS} jobs, ${CHROME_JOBS} browser suite${CHROME_JOBS > 1 ? 's' : ''} at a time${nSerial ? ` (${nSerial} serial: alone, at the end)` : ''}${process.env.RUSTC_WRAPPER ? `, RUSTC_WRAPPER=${path.basename(process.env.RUSTC_WRAPPER)}` : ''}; logs in ${rel(OUT)}/`);
 
+// Affected only: a suite with a record is decided as soon as its builds are done; one found up to date before every build
+// of the run had finished is decided again then (it may read what another build writes), and runs if that finds a change.
+const builds = plan.filter((t) => t.kind === 'build');
+const early = [];
+let rechecked = false;
+const decide = (t) => { const f = stamps.fresh(t.name, stamps.key(settings(t.name, t.stamp.settings()))); t.reason = f.reason; return f.fresh; };
+fs.rmSync(path.join(OUT, 'trace'), { recursive: true, force: true });
+
 await new Promise((finish) => {
   const pump = () => {
-    for (const t of plan) {
-      if (state.get(t.name) !== 'waiting') continue;
-      const deps = t.deps.map((d) => results.get(d));
-      if (deps.some((r) => r && r.status !== 'pass')) { state.set(t.name, 'done'); results.set(t.name, { status: 'not run', count: `${t.deps.find((d) => results.get(d)?.status !== 'pass')} failed`, time: 0 }); continue; }
-      if (t.skip) { state.set(t.name, 'done'); results.set(t.name, { status: 'skip', count: t.skip, time: 0 }); }
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const t of plan) {
+        if (state.get(t.name) !== 'waiting') continue;
+        const deps = t.deps.map((d) => results.get(d));
+        if (deps.some((r) => r && r.status !== 'pass')) { state.set(t.name, 'done'); results.set(t.name, { status: 'not run', count: `${t.deps.find((d) => results.get(d)?.status !== 'pass')} failed`, time: 0 }); continue; }
+        if (t.skip) { state.set(t.name, 'done'); results.set(t.name, { status: 'skip', count: t.skip, time: 0 }); }
+      }
+      if (!AFFECTED) break;
+      const buildsDone = builds.every((b) => state.get(b.name) === 'done');
+      if (buildsDone && !rechecked) {
+        rechecked = true;
+        for (const t of early) {
+          if (decide(t)) continue;
+          state.set(t.name, 'waiting'); results.delete(t.name); changed = true;
+          console.log(`  check: ${t.name} runs after all: ${t.reason}`);
+        }
+      }
+      for (const t of plan) {
+        if (!t.stamp || t.decided || state.get(t.name) !== 'waiting' || !t.deps.every((d) => results.get(d)?.status === 'pass')) continue;
+        t.decided = true;
+        if (!decide(t)) continue;
+        const log = path.join(OUT, `${logName(t.name)}.log`);
+        fs.writeFileSync(log, `up to date: ${t.reason}\n`);
+        state.set(t.name, 'done');
+        results.set(t.name, { status: 'pass', count: 'up to date', time: 0, upToDate: true, reason: t.reason, log });
+        if (!buildsDone) early.push(t);
+        changed = true;
+      }
     }
     const ready = plan.filter((t) => state.get(t.name) === 'waiting' && t.deps.every((d) => results.get(d)?.status === 'pass')).sort((a, b) => estimate(b) - estimate(a));
     for (const t of ready) {
@@ -431,17 +528,32 @@ await new Promise((finish) => {
       state.set(t.name, 'running');
       const start = Date.now();
       const log = path.join(OUT, `${logName(t.name)}.log`);
-      fs.writeFileSync(log, '');
-      t.run(log).catch((e) => ({ status: 'fail', count: `check: ${e.stack || e}` })).then((r) => {
+      fs.writeFileSync(log, t.reason ? `check: runs: ${t.reason}\n` : '');
+      // a traced suite: its processes record what they read into target/check/trace/<suite>/
+      const ctx = { env: {} };
+      const traceDir = TRACE && t.stamp?.traced ? path.join(OUT, 'trace', logName(t.name)) : null;
+      if (traceDir) { fs.mkdirSync(traceDir, { recursive: true }); ctx.env = traceEnv(traceDir); }
+      t.run(log, ctx).catch((e) => ({ status: 'fail', count: `check: ${e.stack || e}` })).then((r) => {
         slots -= w; if (t.browser) chromes--;
         active--; if (t.serial) serialRunning = false;
         r.time = (Date.now() - start) / 1000;
         r.log = log;
+        r.reason = t.reason;
+        // the record of a pass (an earlier record stays when the suite failed: restoring the files makes it up to date again)
+        if (TRACE && t.stamp && r.status === 'pass') {
+          try {
+            const collected = traceDir ? stamps.collect(traceDir, execs) : { inputs: t.stamp.inputs().map(([k, p]) => [k, path.isAbsolute(p) ? rel(p) : p]), untraceable: [], written: () => false };
+            const s = settings(t.name, t.stamp.settings());
+            r.record = stamps.save(t.name, stamps.key(s), s, collected, start, r.time);
+          } catch (e) { r.record = { saved: false, reason: `check: ${e.stack || e}` }; }
+          fs.appendFileSync(log, `\ncheck: the record of this pass ${r.record.saved ? 'is saved' : 'is not saved'}: ${r.record.reason}\n`);
+          fs.rmSync(traceDir ?? path.join(OUT, 'trace', '-'), { recursive: true, force: true });
+        }
         results.set(t.name, r);
         state.set(t.name, 'done');
         const n = { running: 0, waiting: 0 };
         for (const s of state.values()) if (s in n) n[s]++;
-        console.log(`  ${r.status.toUpperCase().padEnd(5)} ${t.name.padEnd(34)} ${fmtTime(r.time).padStart(7)}   ${String(r.count).slice(0, 70)}${n.running + n.waiting ? `   [${n.running} running, ${n.waiting} waiting]` : ''}`);
+        console.log(`  ${r.status.toUpperCase().padEnd(5)} ${t.name.padEnd(34)} ${fmtTime(r.time).padStart(7)}   ${String(r.count).slice(0, 70)}${r.record && !r.record.saved ? '   (no record)' : ''}${n.running + n.waiting ? `   [${n.running} running, ${n.waiting} waiting]` : ''}`);
         pump();
       });
     }
@@ -449,6 +561,7 @@ await new Promise((finish) => {
   };
   pump();
 });
+stamps?.saveCache();
 
 // ---- summary
 const total = (Date.now() - t0) / 1000;
@@ -469,12 +582,14 @@ console.log(`\n${'suite'.padEnd(w)}  result   time     count`);
 console.log(`${'-'.repeat(w)}  -------  -------  ${'-'.repeat(40)}`);
 for (const [name, r] of rows) console.log(`${name.padEnd(w)}  ${r.status.toUpperCase().padEnd(7)}  ${(r.time ? fmtTime(r.time) : '-').padStart(7)}  ${String(r.count).slice(0, 110)}`);
 const count = (s) => rows.filter(([, r]) => r.status === s).length;
-const verdict = `check ${opts.mode}: ${failed.length ? 'FAILED' : 'ok'}: ${count('pass')} passed, ${count('fail')} failed, ${count('not run')} not run, ${count('skip')} skipped${opts.noSkip && count('skip') ? ' (--no-skip: skips fail)' : ''}; ${fmtTime(total)} with ${JOBS} jobs`;
+const fresh = rows.filter(([, r]) => r.upToDate).length;
+const verdict = `check ${opts.mode}: ${failed.length ? 'FAILED' : 'ok'}: ${count('pass')} passed${fresh ? ` (${fresh} up to date, not run)` : ''}, ${count('fail')} failed, ${count('not run')} not run, ${count('skip')} skipped${opts.noSkip && count('skip') ? ' (--no-skip: skips fail)' : ''}; ${fmtTime(total)} with ${JOBS} jobs`;
 console.log(`\n${verdict}`);
 // the table for programs (scripts/check-remote.sh, comparisons of runs)
 fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({
   mode: opts.mode, ok: !failed.length, verdict, seconds: total, jobs: JOBS, chromeJobs: CHROME_JOBS, cpus: CPUS, host: os.hostname(),
-  suites: rows.map(([name, r]) => ({ name, status: r.status, seconds: r.time, count: String(r.count), serial: tasks.get(name).serial, log: r.log ? rel(r.log) : null })),
+  suites: rows.map(([name, r]) => ({ name, status: r.status, seconds: r.time, count: String(r.count), serial: tasks.get(name).serial, log: r.log ? rel(r.log) : null,
+    ...(r.upToDate ? { upToDate: true } : {}), ...(r.reason ? { reason: r.reason } : {}), ...(r.record ? { record: r.record.saved ? 'saved' : `not saved: ${r.record.reason}` } : {}) })),
 }, null, 1) + '\n');
 if (process.env.GITHUB_STEP_SUMMARY) {
   const cell = (x) => String(x).replace(/\|/g, '\\|');

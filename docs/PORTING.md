@@ -13,8 +13,8 @@ Read `docs/DESIGN.md` first: the architecture, the fixtures and, above all, the 
 
 ## Checks
 
-`scripts/check.sh` builds what is out of date and runs every test suite in parallel: up to one job per CPU, and at most 2
-headless Chrome suites at a time. Each suite writes its output to `target/check/<suite>.log`. At the end the script prints one
+`scripts/check.sh` builds what is out of date and runs the test suites whose inputs changed since their last pass (all of
+them with `--all` or `--no-skip`) in parallel: up to one job per CPU, and at most 2 headless Chrome suites at a time. Each suite writes its output to `target/check/<suite>.log`. At the end the script prints one
 table with each suite's result, time and count line (also written to `target/check/results.json`). On failure it prints the tail
 of the failed logs and exits with 1. `--list` shows the suites. `--only PATTERN` (a regular expression) runs the matching suites
 and the builds they need. `--chrome-jobs N` sets how many browser suites run at a time (default `$WUICA_CHROME_JOBS`, else 2;
@@ -38,8 +38,42 @@ run every suite once. `main` selects every suite that is not a browser suite, `s
 - `scripts/check.sh` (= `quick`, about a minute): the simulation fixtures only for SKL and ZEN3, `analyze_fixtures.mjs 7`,
   `web_trace.mjs 16`, browser suites only if their last run took at most 10 s; no npm package, no doc tests. Run it while
   working.
-- `scripts/check.sh full`: everything (`analyze_fixtures.mjs 1` in 4 shards). It is the gate before a commit to main or a
-  deploy.
+- `scripts/check.sh full`: everything (`analyze_fixtures.mjs 1` in 4 shards), but only the suites whose inputs changed (see
+  "Affected only" below).
+- `scripts/check.sh full --no-skip`: every suite, untraced, and a skipped suite counts as failed. It is the gate before a
+  commit to main or a deploy (and what CI runs).
+
+Affected only: after a pass, a suite is not run again until one of its inputs changes; the table shows it as passed, "up to
+date", and its log says since when. A suite's record (`target/check/manifests/<suite>.json`) holds the hash of every input
+and a key over its settings: the mode (a pass in `quick` does not count for `full`), its arguments and variant environment,
+the environment the suites read (`WUICA_*`, `CI`, `CHROME`, `NODE_*`, `TZ`, `LANG`, `LC_*`), the Node version and the
+runner's own files (`scripts/check.mjs`, `check-trace.mjs`, `check-stamps.mjs`, `check.sh`, `tests-js/chrome.mjs`: a change
+to one of them runs everything). The record is written only after a pass, and only if no input changed while the suite ran.
+A suite runs when it has no record, when its record cannot be written, or with `--all` (every suite; `--only PATTERN --all`
+for the matching ones). The builds still run first as before (each skipped by its own content hash), and a suite's inputs
+include what the builds made (`web/dist`, the WebAssembly module, the test executables), so a change reaches a suite only if
+it changes what the suite reads. `WUICA_CHECK_TRACE=0` turns records and tracing off.
+
+- Node suites (every `tests-js/*.mjs` suite, `npm:wuica`, `npm:server`, `typecheck`, `interfaces`) are traced:
+  `scripts/check-trace.mjs` is loaded into each of their processes with `node --import` (through `NODE_OPTIONS`, so child
+  Node processes load it too, and Node loads it in worker threads) and records every file in the repository that they read
+  (the `fs` functions, and the module loads through `module.registerHooks`, with the `package.json` files that decide how a
+  module loads), every directory they list, every path whose existence they check (a file that appears is a change: for
+  example `fixtures/generated/more_sim_fixtures.jsonl.gz`), and every directory they copy whole (`copyDist`: all of
+  `web/dist`). What a suite writes itself (logs, temporary folders) is not an input, nor is anything outside the repository.
+  The browser suites serve the site from their own process, so what Chrome loads is recorded; `node --test` lists its test
+  files itself, so the files below the package are an input of `npm:wuica` and `npm:server` (a new test file runs them).
+  Tracing needs Node 22.15 or later (`module.registerHooks`); on an older Node no record is written and every suite runs.
+- What a suite starts that is not Node is not traced; it is replaced by what it stands for: Chrome by its version; the CLI
+  that `build:rust` built by its executable and `data/`; `web/build.sh` (run by `web_upgrade_browser`) by the inputs of
+  `build:web`; a shell command (`bash -c`) by the paths it names, if it runs only Node and plain utilities (`echo`,
+  `printf`, `head`, `cat`, ...); any argument that is a path in the repository is an input too. A suite that starts anything
+  else (git, cargo, an unknown program), or that the tracer cannot follow (a worker or Node child without a trace, an import
+  that is not found), gets no record and always runs; its log ends with the reason.
+- Rust suites are not traced: their inputs are declared in `scripts/check.mjs` (`RUST_INPUTS`, `RUST_EXTRA`): the test
+  executable, `data/`, `fixtures/` and the crate's `tests/` folder (`rust:unit`: also `crates/`; `rust:doc`, which cargo
+  compiles: the sources, `Cargo.toml`, `Cargo.lock` and the rustc version). A Rust test that starts to read another file
+  must have it added there, or the suite may be skipped when that file changes.
 - What the WebAssembly module is compared on: `tests-js/analyze_fixtures.mjs` runs the main and extra simulation sets with the
   binary tables the site ships. For every sampled case it compares the response's `tp` and `text` (the report without terminal
   hyperlinks) and the error text of the reference's input errors. For every 10th sampled case that has a `-json` output
