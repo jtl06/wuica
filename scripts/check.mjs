@@ -282,7 +282,8 @@ task({
 });
 task({
   name: 'build:web', kind: 'build', deps: ['build:wasm'],
-  run: stamped('web', () => hashInputs(['web', 'data', 'assembler/dist/wuica_asm.wasm', ...LICENSES, WASM]), [path.join(ROOT, 'web/dist/manifest.json')], async (log) => {
+  // (web/build.sh also copies the llvm-mca module and encodes the tables with tools/ and wuica-core's example)
+  run: stamped('web', () => hashInputs(['web', 'data', 'assembler/dist/wuica_asm.wasm', 'mca/dist/wuica_mca.wasm', 'tools/encode-tables.sh', 'tools/gzip-tables.mjs', 'crates/wuica-core/examples', ...LICENSES, WASM]), [path.join(ROOT, 'web/dist/manifest.json')], async (log) => {
     const code = await exec('web/build.sh', [], { env: { WUICA_WASM: WASM }, log });
     return { status: code ? 'fail' : 'pass', count: code ? `exit ${code}` : 'rebuilt' };
   }),
@@ -342,7 +343,8 @@ if (!QUICK) {
   });
   // the same random requests through the library, the native and npm tools, the server's REST and MCP, the stdio MCP
   task({
-    name: 'interfaces', kind: 'js', deps: ['build:server', 'build:rust', 'build:wasm'], weight: 2,
+    // (build:web: it reads web/dist/manifest.json)
+    name: 'interfaces', kind: 'js', deps: ['build:server', 'build:rust', 'build:wasm', 'build:web'], weight: 2,
     run: async (log) => {
       const code = await exec('node', ['tests-js/interfaces.mjs', '300'], { env: cliBinary ? { WUICA_CLI: cliBinary } : {}, log });
       return { status: code ? 'fail' : 'pass', count: jsCount(fs.readFileSync(log, 'utf8')) };
