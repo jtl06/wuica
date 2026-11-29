@@ -86,7 +86,9 @@ export function semicolonHint(diagnostics, text) {
 // .code16gcc, .code32; LLVM accepts them in lower case only) would be analyzed as 64-bit code without a word.
 // Returns {line, column, message} for the first such directive (outside comments), or null.
 export function codeModeError(text) {
-  const plain = String(text).replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')); // block comments, lines kept
+  // block comments, lines kept (an unterminated one is matched to the end and kept: the search does not start again at
+  // each '/*' after it)
+  const plain = String(text).replace(/\/\*[\s\S]*?(\*\/|$)/g, (c, end) => (end ? c.replace(/[^\n]/g, ' ') : c));
   const lines = plain.split('\n');
   for (let i = 0; i < lines.length; i++) {
     const code = lines[i].replace(/(#|\/\/).*$/, '');

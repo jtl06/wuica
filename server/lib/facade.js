@@ -1,6 +1,6 @@
-// The library's interface (archs, analyze, compare, assemble, summarize), backed by the worker pool and this server's
-// limits. The REST handlers and the MCP tools (the package's own createServer(w)) both go through it, so the contract
-// is the package's and the limits are the same everywhere.
+// The library's interface (archs, analyze, compare, assemble, listLoops, summarize), backed by the worker pool and this
+// server's limits. The REST handlers and the MCP tools (the package's own createServer(w)) both go through it, so the
+// contract is the package's and the limits are the same everywhere.
 //
 // Methods never throw: like the library they resolve to {code, error, stderr} on failure. A failure caused by this
 // server (a limit, a full queue) carries the HTTP status in the symbol STATUS (not serialized).
@@ -242,6 +242,12 @@ export class Facade {
     return this.#check({ source }) ?? this.#run('assemble', { source, syntax }, ctx);
   }
 
+  // The loops of assembly text (the MCP tool list_loops; the library's listLoops: [loops] or {error}): like the other
+  // methods, within the size limit and in the pool, under the time limit of a job (not on the event loop).
+  async listLoops(source, { func = null } = {}, ctx = {}) {
+    return this.#check({ source }) ?? this.#run('listLoops', { source, func }, ctx);
+  }
+
   // The same methods bound to a log context (for the MCP tools, which call w.analyze(arch, request) etc.).
   forRequest(ctx) {
     return {
@@ -253,6 +259,7 @@ export class Facade {
       whatIf: (arch, request) => { ctx.tool ??= 'what_if'; return this.whatIf(arch, request, ctx).then((r) => { ctx.code = r.code; return r; }); },
       diff: (arch, request) => { ctx.tool ??= 'diff_blocks'; return this.diff(arch, request, ctx).then((/** @type {any} */ x) => { const r = x.failure ?? x.result; ctx.code = r.code; return r; }); },
       assemble: (source, syntax) => { ctx.tool ??= 'assemble'; return this.assemble(source, syntax, ctx).then((r) => { ctx.code = r.code; return r; }); },
+      listLoops: (source, opts) => { ctx.tool ??= 'list_loops'; return this.listLoops(source, opts, ctx).then((r) => { ctx.code = Array.isArray(r) ? 0 : r.code ?? 1; return r; }); },
     };
   }
 }

@@ -1,7 +1,7 @@
 // A worker thread of the pool: its own instance of the wuica library (analyzer and assembler WebAssembly instances,
 // instruction tables), so that the CPU-bound analysis never runs on the event loop.
 //
-// Messages in:  {id, op: 'analyze' | 'compare' | 'assemble', args}
+// Messages in:  {id, op: 'analyze' | 'compare' | 'assemble' | 'listLoops', args}
 // Messages out: {type: 'ready', baseline} once, then {id, result, meta: {instructions, bytes}, recycle} per job.
 // `recycle` asks the pool to replace this worker (its WebAssembly memory has grown; it never shrinks).
 
@@ -12,7 +12,7 @@ if (!parentPort) throw new Error('worker.js runs as a worker thread');
 const port = parentPort;
 const cfg = workerData;
 installWasmLimits(cfg.analyzerMemoryMb * 2 ** 20);
-const { createWuica, normalizeHex, WARM_HEX } = await import('wuica');
+const { createWuica, normalizeHex, WARM_HEX, listLoops } = await import('wuica');
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -148,6 +148,10 @@ const ops = {
   async assemble({ source, syntax }) {
     const { bytes, ...r } = await w.assemble(source, syntax);
     return { result: r, meta: r.code === 0 ? hexCount(r, null, defaultChip) : { instructions: null, bytes: null } };
+  },
+  // the loops of a text ([loops] or {error}), without analyzing it
+  async listLoops({ source, func }) {
+    return { result: listLoops(source, { func }), meta: {} };
   },
 };
 

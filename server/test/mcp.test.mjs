@@ -67,6 +67,25 @@ test('list_loops and analyze: the default loop (auto) of a vectorized function i
   assert.equal(JSON.parse(a.content[0].text).loop.name, 'loop .LBB0_8');
 });
 
+test('list_loops: subject to the source limit, and answered by the worker pool, as the other tools', async () => {
+  // over 64 KB (and under the 256 KB body limit): refused as analyze refuses it
+  const big = FN + '\n'.repeat(64 * 1024);
+  const r = await remote.callTool({ name: 'list_loops', arguments: { source: big } });
+  assert.equal(r.isError, true);
+  const refused = JSON.parse(r.content[0].text);
+  assert.equal(refused.code, 1);
+  assert.match(refused.error, /^`source` is larger than 64 KB, the limit of this server$/);
+  assert.deepEqual(refused, JSON.parse((await remote.callTool({ name: 'analyze', arguments: { source: big } })).content[0].text));
+  // within it: one job of the pool, the stdio server's result
+  const jobs = s.app.pool.stats.jobs;
+  const ok = await remote.callTool({ name: 'list_loops', arguments: { source: FN } });
+  assert.equal(s.app.pool.stats.jobs - jobs, 1);
+  assert.deepEqual(ok, await local.callTool({ name: 'list_loops', arguments: { source: FN } }));
+  // an error of the library (func names no label) as the stdio server gives it
+  const bad = { source: FN, func: 'nope' };
+  assert.deepEqual(await remote.callTool({ name: 'list_loops', arguments: bad }), await local.callTool({ name: 'list_loops', arguments: bad }));
+});
+
 for (const [name, args] of calls) {
   test(`tools/call ${name} ${JSON.stringify(args).slice(0, 60)}: same result as the stdio server`, async () => {
     const r = await remote.callTool({ name, arguments: args });

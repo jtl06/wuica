@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import { preparePaste, fromObjdump, leadingSemicolons, findLoops, scan, replacesText, detectSyntax, vectorWidth, defaultLoop, LEGACY_AUTO } from '../web/js/loop-find.js';
 import { withRegions } from '../web/js/asm-regions.js';
-import { WasmAssembler } from '../web/js/assembler.js';
+import { WasmAssembler, codeModeError } from '../web/js/assembler.js';
 import { EXAMPLES, CLASSIC_EXAMPLES } from '../web/js/examples.js';
 
 let failed = 0, count = 0;
@@ -295,6 +295,46 @@ if (!fs.existsSync(asmPath)) {
   check(!fromObjdump('a: add rax, 1\nb: dec rcx\nc: jnz a\n').objdump, 'a:/b:/c: all prefixed: steps of 1 byte do not fit "add rax, 1": not objdump');
   check(fromObjdump('  40: crc32 rax, qword ptr [rdi]\n  45: add rdi, 8\n  49: dec rcx\n  4c: jne 40\n').objdump, '40: crc32 … (every line addressed, plausible steps): objdump');
   check((await an(fx('crc_a.s'), 'whole')).loop === null && preparePaste(fx('psum.noraw'), { loop: 'whole' }).pick === null, "loop 'whole': never a pick");
+}
+
+// --- objdump continuation lines; time linear in the text -------------------------------------------------------------
+{
+  // objdump -d prints a 15-byte nop on three lines (7 + 7 + 1 bytes): the instruction is its 15 bytes, each once, in
+  // order
+  const three = ['0000000000000000 <f>:', '   0:\t48 83 c0 01          \tadd    $0x1,%rax',
+    '   4:\t66 66 66 66 66 66 2e \tdata16 data16 data16 data16 data16 cs nopw 0x0(%rax,%rax,1)', '   b:\t0f 1f 84 00 00 00 00 ', '  12:\t00 ',
+    '  13:\t48 ff c9             \tdec    %rcx', '  16:\t75 e8                \tjne    0 <f>'].join('\n');
+  const od = fromObjdump(three);
+  const nop = '   .byte 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00';
+  check(od.bytes.get(3) === nop && !od.bytes.has(4) && !od.bytes.has(5) && od.bytes.get(6) === '  .byte 0x48, 0xff, 0xc9', 'objdump: an instruction on three lines is its bytes once', j([...od.bytes]));
+  check(preparePaste(three).text.split('\n')[2] === nop, 'objdump: the three-line instruction is assembled as its 15 bytes');
+
+  // Each kind of text below is 64 KB, the time is linear in the text (milliseconds), so 2 s is a generous bound. (The
+  // texts whose cost was in the length of one line, or of a run of lines, are 128 KB or more: at 64 KB that cost was not
+  // always seconds.)
+  const KB64 = 64 * 1024;
+  const fill = (unit, size = KB64) => { let t = '', i = 0; while (t.length < size) t += unit(i++); return t; };
+  const fast = (what, f) => { const t0 = performance.now(); f(); const ms = performance.now() - t0; check(ms < 2000, `time linear in the text: ${what}`, `${ms.toFixed(0)} ms`); };
+  // the loops and their spans (findLoops)
+  fast('one-line loops in a row', () => preparePaste(fill((i) => `.L${i}: jne .L${i}\n`)));
+  fast('numeric labels and branches to them', () => preparePaste(fill(() => '1: jne 1b\n')));
+  const n = Math.floor(KB64 / 15);
+  fast('nested loops over function labels', () => preparePaste(Array.from({ length: n }, (_, i) => `f${i}:\n`).join('') + Array.from({ length: n }, (_, i) => `jmp f${n - 1 - i}\n`).join('')));
+  // (each loop is the remainder of every one before it: the list of them is quadratic, so 16 KB)
+  fast('loops in a row that continue each other\'s counter', () => preparePaste(fill((i) => `.L${i}:\n  add rax, 1\n  cmp rax, rbx\n  jb .L${i}\n`, 16 * 1024)));
+  // objdump: continuation lines, a line with many '<', a long run of white space in a line
+  fast('objdump continuation lines', () => preparePaste('0000000000000000 <f>:\n   0:\t90 \tnop\n' + fill((i) => `  ${(i + 1).toString(16)}:\t00\n`)));
+  fast("an objdump line with many '<'", () => preparePaste(`0000000000000000 <f>:\n   0:\t90 \tnop\n   1:\t90 \tnop ${'<'.repeat(4 * KB64)}\n`));
+  fast('an objdump line with a long run of white space', () => preparePaste(`0000000000000000 <f>:\n   0:\t90 \tnop\n   1:\t90 \tnop${' '.repeat(4 * KB64)}x\n`));
+  // operands (vectorWidth, the remainder loops' operandsOf): one line of many commas
+  fast('an instruction with many commas', () => preparePaste(`.L1:\n  vaddps xmm0${','.repeat(4 * KB64)}\n  jne .L1\n`));
+  // region markers: empty lines and lines of white space
+  fast('empty lines', () => preparePaste('\n'.repeat(2 * KB64) + 'nop'));
+  fast('lines of white space', () => preparePaste(' \n'.repeat(KB64) + 'nop'));
+  // clang's loop notes: many labels on one line before many note lines
+  fast('many labels on a line before note lines', () => preparePaste(fill((i) => `a${i}:`, 2 * KB64).slice(0, 2 * KB64) + '\n' + '# Loop\n'.repeat(2 * KB64 / 7)));
+  // block comments: an unterminated one, many times (512 KB)
+  fast('unterminated block comments', () => { preparePaste('/* '.repeat(8 * KB64 / 3)); codeModeError('/* '.repeat(8 * KB64 / 3)); });
 }
 
 console.log(`${count} loop-find checks, ${failed} failed`);

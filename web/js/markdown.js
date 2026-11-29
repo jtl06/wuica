@@ -44,7 +44,7 @@ export function code(s) {
 export function fence(body, lang = '') {
   const run = Math.max(2, ...(String(body).match(/`+/g) ?? ['']).map((x) => x.length));
   const f = '`'.repeat(run + 1);
-  return `${f}${lang}\n${String(body).replace(/\s+$/, '')}\n${f}`;
+  return `${f}${lang}\n${String(body).trimEnd()}\n${f}`; // (trimEnd: the white space of /\s+$/, in linear time)
 }
 
 // A GFM table, its columns padded to their widest cell. head: [names]; rows: [[cells]] (strings); align: per column
@@ -58,7 +58,7 @@ export function table(head, rows, align = []) {
     if (align[i] === 'c') return ' '.repeat(Math.floor(w / 2)) + t + ' '.repeat(Math.ceil(w / 2));
     return t + ' '.repeat(w);
   };
-  const line = (cells) => `| ${cells.map(pad).join(' | ')} |`.replace(/\s+$/, '');
+  const line = (cells) => `| ${cells.map(pad).join(' | ')} |`.trimEnd();
   const rule = `|${width.map((w, i) => (align[i] === 'r' ? `${'-'.repeat(w + 1)}:` : align[i] === 'c' ? `:${'-'.repeat(w)}:` : '-'.repeat(w + 2))).join('|')}|`;
   return [line(head), rule, ...rows.map((r) => line(Array.from({ length: n }, (_, i) => r[i] ?? '')))].join('\n');
 }

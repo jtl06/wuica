@@ -87,7 +87,8 @@ const readOnly = { readOnlyHint: true, idempotentHint: true, openWorldHint: fals
 const execution = { taskSupport: 'forbidden' };
 
 // The tools: [{name, title, description, inputSchema, annotations, execution, handler(args) -> CallToolResult}]. w: a
-// wuica instance (createWuica) or anything with its analyze, compare, whatIf, diff, assemble, archs and summarize.
+// wuica instance (createWuica) or anything with its analyze, compare, whatIf, diff, assemble, archs and summarize; with
+// a listLoops(source, {func}) of its own (the API server's), list_loops uses it instead of the library's.
 export function mcpTools(w) {
   return [
     {
@@ -202,9 +203,11 @@ export function mcpTools(w) {
         func: codeShape.func,
       }, ['source']),
       annotations: readOnly, execution,
+      // (w.listLoops: the API server's, which reads the text in its worker pool, within its limits; a failure of its
+      // own, such as a text over its size limit, comes with its code)
       handler: async ({ source, func }) => {
-        const ls = listLoops(source, { func: func ?? null });
-        if (!Array.isArray(ls)) return result({ code: 1, error: ls.error, stderr: [{ text: ls.error }] });
+        const ls = await (w.listLoops ? w.listLoops(source, { func: func ?? null }) : listLoops(source, { func: func ?? null }));
+        if (!Array.isArray(ls)) return result(ls.code ? ls : { code: 1, error: ls.error, stderr: [{ text: ls.error }] });
         return result({ code: 0, loops: ls, ...(ls.length ? {} : { note: loopsNote(source) }) });
       },
     },
@@ -224,9 +227,11 @@ export function mcpTools(w) {
   ];
 }
 
-// Why a text has no loops to list: a marked region (analyze takes the region, not a loop), or no backward branch.
+// Why a text has no loops to list: a marked region (analyze takes the region, not a loop), or no backward branch. (The
+// markers as loop-find.js finds them: the white space before them within their line, as \s would read the empty lines
+// after each line start again.)
 function loopsNote(source) {
-  if (/^\s*(?:#|\/\/|;)\s*(?:LLVM-MCA-BEGIN|wuica-begin)(?![\w-])/im.test(source) || /^\s*mov[l]?\s+(?:ebx\s*,\s*111|\$111\s*,\s*%ebx)\s*$/im.test(source)) {
+  if (/^[^\S\n\r\u2028\u2029]*(?:#|\/\/|;)\s*(?:LLVM-MCA-BEGIN|wuica-begin)(?![\w-])/im.test(source) || /^[^\S\n\r\u2028\u2029]*mov[l]?\s+(?:ebx\s*,\s*111|\$111\s*,\s*%ebx)\s*$/im.test(source)) {
     return 'the text has a marked region (LLVM-MCA-BEGIN, wuica-begin or IACA markers): analyze takes the region, not a loop';
   }
   return 'no backward branch to a label of the text: analyze takes the whole text (or a function\'s body)';

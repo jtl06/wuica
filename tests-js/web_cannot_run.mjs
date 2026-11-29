@@ -204,5 +204,14 @@ if (!fs.existsSync(asmPath) || !fs.existsSync(wasmPath)) {
   }
 }
 
+// time linear in the text: the analyzed text without comments (256 KB of empty lines, 512 KB of unterminated block
+// comments; milliseconds, so 2 s is a generous bound)
+for (const [what, code] of [['empty lines', '\n'.repeat(256 * 1024) + 'vaddps zmm0, zmm1, zmm2'], ['unterminated block comments', '/* '.repeat(512 * 1024 / 3)]]) {
+  const t0 = performance.now();
+  const c = cannotRun({ decodeErrors: 1, rows: [] }, { arch: 'SKL', code });
+  const ms = performance.now() - t0;
+  check(ms < 2000 && c.decodeErrors === 1 && (what !== 'empty lines' || c.needs.join() === 'AVX-512'), `time linear in the text: ${what}`, `${ms.toFixed(0)} ms ${JSON.stringify(c)}`);
+}
+
 console.log(`${count} cannot-run checks, ${failed} failed`);
 process.exit(failed ? 1 : 0);

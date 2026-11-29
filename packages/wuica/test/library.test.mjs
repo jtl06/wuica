@@ -503,6 +503,16 @@ test('.code16 / .code32: an error (only 64-bit code is analyzed), not 16- or 32-
   assert.equal((await w.assemble('.code32\ninc eax')).hex, '40');
 });
 
+test('.code16 / .code32: time linear in the text (512 KB of unterminated block comments)', async () => {
+  // (an unterminated comment is not a comment: the directive after it counts; milliseconds, so 2 s is a generous bound)
+  const { codeModeError } = await import('../lib/wasm.js');
+  const t0 = performance.now();
+  const e = codeModeError('/* '.repeat(512 * 1024 / 3) + '\n.code32\n');
+  const ms = performance.now() - t0;
+  assert.ok(ms < 2000, `${ms.toFixed(0)} ms`);
+  assert.equal(e?.line, 2);
+});
+
 test('summarize', async () => {
   const s = w.summarize(await w.analyze('ZEN3', { source: ASM }));
   assert.equal(s.tp, 2);

@@ -77,5 +77,17 @@ check(tiny[0].verdict === 'better' && Math.abs(tiny[0].pct + 20) < 1e-9 && Math.
 const same = abCpuRows(items.slice(0, 1), new Map([['a:SKL', { tp: 2 }], ['b:SKL', { tp: 2.001 }]]));
 check(same[0].delta === 0 && same[0].verdict === 'same', 'abCpuRows: the same at two decimals', j(same[0]));
 
+// time linear in the rows: each branch finds the nearest label before its target by a binary search (40,000 rows:
+// 20,000 labelled instructions, then 20,000 jumps to a target without a label; milliseconds, so 2 s is a generous bound)
+{
+  const N = 20000;
+  const rows = [...Array.from({ length: N }, () => ({ kind: 'instr', opcode: '90', label: 'nop' })), ...Array.from({ length: N }, () => ({ kind: 'instr', opcode: 'eb00', label: 'jmp 0x2' }))];
+  const text = [...Array.from({ length: N }, (_, k) => `a${k}: nop`), ...Array.from({ length: N }, () => 'jmp .+2')].join('\n');
+  const t0 = performance.now();
+  const out = branchLabels(rows, { text, from: 1, to: Infinity });
+  const ms = performance.now() - t0;
+  check(ms < 2000 && out[N] === `jmp a${N - 1}+0x3` && out[2 * N - 1] === `jmp a${N - 1}+0x${(2 * N + 1).toString(16)}`, 'time linear in the rows: 40,000 rows', `${ms.toFixed(0)} ms; ${out[N]}, ${out[2 * N - 1]}`);
+}
+
 console.log(`${count} branch label checks, ${failed} failed`);
 process.exit(failed ? 1 : 0);

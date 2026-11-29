@@ -95,7 +95,6 @@ export function branchLabels(rows, src = null) {
   const out = new Array(list.length).fill(null);
   const { targets, size, starts, instrRows } = branchTargets(list);
   // the text's labels at their offsets, and each instruction row's operand as written
-  const at = new Map();      // offset -> [label] (in the order of the text)
   const placed = [];         // [{name, off}] in order
   const written = new Map(); // row index -> operand
   const inside = new Set();  // labels defined in the analyzed code
@@ -106,27 +105,33 @@ export function branchLabels(rows, src = null) {
       if (x.kind === 'label') { pending.push(x.name); inside.add(x.name); continue; }
       const off = starts[instrRows[k]];
       written.set(instrRows[k], x.operand);
-      for (const n of pending) { (at.get(off) ?? at.set(off, []).get(off)).push(n); placed.push({ name: n, off }); }
+      for (const n of pending) placed.push({ name: n, off });
       pending = [];
       k++;
     }
-    for (const n of pending) { (at.get(size) ?? at.set(size, []).get(size)).push(n); placed.push({ name: n, off: size }); }
+    for (const n of pending) placed.push({ name: n, off: size });
   }
   const real = (n) => !INTERNAL.test(n) && !/^\d+$/.test(n);
+  // looked up per branch: the first real label at each offset, the labels at each offset, and the real labels in order
+  // (their offsets do not decrease: the nearest one before a target is found by a binary search)
+  const firstReal = new Map(), here = new Set();
+  for (const p of placed) { here.add(`${p.off} ${p.name}`); if (real(p.name) && !firstReal.has(p.off)) firstReal.set(p.off, p.name); }
+  const reals = placed.filter((p) => real(p.name));
   targets.forEach((b, i) => {
     if (!b) return;
     const { target } = b;
     const show = (s) => { out[i] = `${b.mnemonic} ${s}`; };
     const w = written.get(i);
-    const here = (at.get(target) ?? []);
     if (w && NUMERIC_REF.test(w)) return show(w);
     // a symbol the analyzed code does not define: as written (its displacement may be a placeholder)
     if (w && SYMBOL.test(w) && !INTERNAL.test(w) && !inside.has(w)) return show(w);
     if (!b.inside || b.external) return show(relativeTarget(b.rel));
-    if (w && SYMBOL.test(w) && !INTERNAL.test(w) && here.includes(w)) return show(w);
-    const exact = here.find(real);
+    if (w && SYMBOL.test(w) && !INTERNAL.test(w) && here.has(`${target} ${w}`)) return show(w);
+    const exact = firstReal.get(target);
     if (exact) return show(exact);
-    const before = placed.filter((p) => real(p.name) && p.off < target).pop();
+    let k = 0, hi = reals.length; // (the first real label at or after the target; the one before it is the nearest)
+    while (k < hi) { const m = (k + hi) >> 1; if (reals[m].off < target) k = m + 1; else hi = m; }
+    const before = reals[k - 1];
     if (before) return show(`${before.name}+0x${(target - before.off).toString(16)}`);
     show(`0x${target.toString(16)}`);
   });

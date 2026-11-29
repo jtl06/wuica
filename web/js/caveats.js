@@ -278,8 +278,11 @@ export function extensionOf(opcode) {
 }
 
 // the analyzed text without comments and strings (a "zmm" in a comment names nothing)
-// (a ';' only at the start of a line: elsewhere it can separate statements)
-const codeOnly = (code) => String(code).replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/"(?:[^"\\\n]|\\.)*"/g, '""').replace(/(?:#|\/\/)[^\n]*|^\s*;[^\n]*/gm, ' ');
+// (a ';' only at the start of a line: elsewhere it can separate statements; the white space before it within its
+// line, as \s would also take the empty lines before it, read again from each of them. An unterminated block comment is
+// matched to the end and kept, so that the search does not start again at each '/*' after it.)
+const codeOnly = (code) => String(code).replace(/\/\*[\s\S]*?(\*\/|$)/g, (c, end) => (end ? ' ' : c)).replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
+  .replace(/(?:#|\/\/)[^\n]*|^[^\S\n\r\u2028\u2029]*;[^\n]*/gm, ' ');
 // the opcodes of a response's rows with the note X, or of a summary's (xOps)
 const xOpsOf = (r) => (Array.isArray(r.rows) ? r.rows.filter((x) => x?.kind === 'instr' && x.notes === 'X').map((x) => String(x.opcode ?? ''))
   : Array.isArray(r.xOps) ? r.xOps.map(String) : []);

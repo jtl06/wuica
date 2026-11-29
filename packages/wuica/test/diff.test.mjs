@@ -113,6 +113,16 @@ test('the MCP tool list_loops: listLoops\' entries, func, errors, why there are 
   assert.match(JSON.parse((await callTool(tools, 'list_loops', { source: 'add rax, 1\n' })).content[0].text).note, /no backward branch/);
 });
 
+test('the MCP tool list_loops: time linear in the text (128 KB of empty lines)', async () => {
+  // (why there are none: the region markers are looked for once per line; milliseconds, so 2 s is a generous bound)
+  const t0 = performance.now();
+  const r = JSON.parse((await callTool(mcpTools(w), 'list_loops', { source: '\n'.repeat(128 * 1024) + 'nop\n' })).content[0].text);
+  const ms = performance.now() - t0;
+  assert.ok(ms < 2000, `${ms.toFixed(0)} ms`);
+  assert.deepEqual(r.loops, []);
+  assert.match(r.note, /no backward branch/);
+});
+
 test('the MCP tool compare_archs with per', async () => {
   const tools = mcpTools(w);
   const r = await callTool(tools, 'compare_archs', { hex: '4801d84801c349ffcf75f5', archs: ['SKL'], per: 2 });

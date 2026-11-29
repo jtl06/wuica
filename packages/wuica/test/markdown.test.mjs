@@ -67,6 +67,18 @@ test('branch targets: the label in the text, else the offset in the block, never
   for (const md of [markdown.report(r), markdown.uopTable(r), both]) assert.doesNotMatch(md, /0xffff/);
 });
 
+test('table and fence: time linear in the text (a 64 KB cell padded in 40 rows, a 64 KB line of white space)', () => {
+  // (the trailing white space of each line is cut in one pass: milliseconds, so 2 s is a generous bound)
+  const wide = '`jnz L' + 'a'.repeat(64 * 1024) + '`';
+  const t0 = performance.now();
+  const t = markdown.table(['Instruction', 'Issued'], [[wide, '1'], ...Array.from({ length: 40 }, () => ['`add rax, 0x1`', '1'])], ['l', 'r']);
+  const f = markdown.fence(' '.repeat(64 * 1024 - 1) + 'x');
+  const ms = performance.now() - t0;
+  assert.ok(ms < 2000, `${ms.toFixed(0)} ms`);
+  assert.ok(t.split('\n')[2] === `| ${wide} |      1 |`, 'the wide row');
+  assert.equal(f, '```\n' + ' '.repeat(64 * 1024 - 1) + 'x\n```');
+});
+
 test('report: per element, an unknown bottleneck', async () => {
   const r = await w.analyze('SKL', { source: ex('dot4') });
   golden('report-dot4-SKL-per32', markdown.report(r, { arch: 'SKL', per: 32, insights: w.insights(r), src: analyzedLines(ex('dot4'), r) }));

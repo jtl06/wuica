@@ -27,8 +27,10 @@
 //     An undefined target of a jmp is a warning (it is encoded as a 32-bit jump to an external symbol).
 //   - alignment: the analyzed code's address modulo 64, when the text has addresses.
 
-const MARKER = /^\s*(?:#|\/\/|;)\s*(?:LLVM-MCA-BEGIN|wuica-begin)(?![\w-])/im;
-const IACA = /^\s*mov[l]?\s+(?:ebx\s*,\s*111|\$111\s*,\s*%ebx)\s*$/im;
+// (white space before them within their line: \s also matches line ends, and ^\s* would read every empty line that
+// follows each line start again; the lines these match are the same)
+const MARKER = /^[^\S\n\r\u2028\u2029]*(?:#|\/\/|;)\s*(?:LLVM-MCA-BEGIN|wuica-begin)(?![\w-])/im;
+const IACA = /^[^\S\n\r\u2028\u2029]*mov[l]?\s+(?:ebx\s*,\s*111|\$111\s*,\s*%ebx)\s*$/im;
 const LABELS = /^(?:\s*(?:[\w.$@]+|"[^"]*")\s*:)*\s*/;
 const LABEL_ONE = /\s*([\w.$@]+|"[^"]*")\s*:/y;
 // data directives: bytes in the code that are not an instruction's line
@@ -99,9 +101,10 @@ export function syntaxSigns(code) {
 // CRLF and a lone CR as LF (lines stay).
 export const normalizeText = (text) => String(text ?? '').replace(/\r\n?/g, '\n');
 
-// Block comments blanked (columns and lines stay).
+// Block comments blanked (columns and lines stay). (An unterminated one is matched to the end and left as it is, so the
+// search does not start again at each '/*' after it: time linear in the text.)
 function blankBlockComments(text) {
-  return text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
+  return text.replace(/\/\*[\s\S]*?(\*\/|$)/g, (c, end) => (end ? c.replace(/[^\n]/g, ' ') : c));
 }
 
 // ---- ';' comments ----------------------------------------------------------------------------------------------------
@@ -143,7 +146,7 @@ export function fromObjdump(text) {
     const m = OD_ADDR.exec(l);
     if (!m) { other++; continue; }
     const a = parseInt(m[2], 16);
-    if (/<[^>]*>/.test(m[4])) symbolic = true;
+    if (/^[^<]*<[^>]*>/.test(m[4])) symbolic = true; // (a '<' and a '>' after it; anchored: one pass over the line)
     const bc = byteColumn(m[4]);
     if (bc.bytes && /\t|  /.test(m[4])) column = true;
     if (a <= last) increasing = false;
@@ -175,13 +178,16 @@ export function fromObjdump(text) {
     if (!m) return /^\s*(?:$|#|\/\/|;)/.test(l) ? { kind: 'keep', text: l } : { kind: 'blank' };
     const { bytes, rest } = byteColumn(m[4]);
     if (!rest) return { kind: 'more', bytes: bytes ?? [] }; // a continuation line: more bytes of the instruction above
-    return { kind: 'instr', indent: m[1] || '  ', address: parseInt(m[2], 16), bytes, text: rest.replace(/\s+#.*$/, '').replace(/\s+/g, ' ').trim() };
+    // (the comment from the white space before its '#'; a match starts at the character before that white space, so a
+    // run of it is read once, not from each of its characters; no look behind, which Safari before 16.4 cannot parse)
+    return { kind: 'instr', indent: m[1] || '  ', address: parseInt(m[2], 16), bytes, text: rest.replace(/(^|\S)\s+#.*$/, '$1').replace(/\s+/g, ' ').trim() };
   });
-  for (let k = parsed.length - 1; k > 0; k--) { // continuation bytes belong to the instruction above
-    if (parsed[k].kind !== 'more') continue;
-    let j = k - 1;
-    while (j >= 0 && parsed[j].kind === 'more') j--;
-    if (j >= 0 && parsed[j].kind === 'instr' && parsed[j].bytes) parsed[j].bytes = [...parsed[j].bytes, ...parsed.slice(j + 1, k + 1).flatMap((p) => p.bytes)];
+  // continuation bytes belong to the instruction above them, in order: objdump prints a long instruction on two or
+  // three lines (a 15-byte nop as 7 + 7 + 1 bytes)
+  /** @type {any} */
+  let above = null;
+  for (const p of parsed) {
+    if (p.kind === 'more') { if (above) for (const b of p.bytes) above.bytes.push(b); } else above = p.kind === 'instr' && p.bytes ? p : null;
   }
   const at = new Set(parsed.filter((p) => p.kind === 'instr').map((p) => p.address));
   const targets = new Set();
@@ -309,6 +315,9 @@ export function scan(text) {
   let inText = true, prev = true, directives = 0;
   const stack = [];
   for (let i = 0; i < lines.length; i++) {
+    // the line's note, read once for all the labels on it: {note, short} or null (see below)
+    /** @type {{note: string | null, short: string | null} | null} */
+    let lineNotes = null;
     for (const st of statements(lines[i])) {
       const lead = /** @type {RegExpExecArray} */ (LABELS.exec(st.text))[0].length;
       LABEL_ONE.lastIndex = 0;
@@ -319,13 +328,17 @@ export function scan(text) {
         if (/^\d+$/.test(name)) numeric.push({ name, line: i + 1, inText });
         else if (!labels.has(name)) {
           labels.set(name, { line: i + 1, inText });
-          // (the note's lines that follow: as many as the nest is deep, "#   Parent Loop BB0_1 Depth=1", ...,
-          // "# =>    This Inner Loop Header: Depth=3")
-          let note = raw[i] ?? '';
-          for (let k = i + 1; k < raw.length && /^\s*#(?!\s*%bb\.).*(?:Loop|Depth=)/.test(raw[k]); k++) note += ` ${raw[k]}`;
-          if (/Loop Header|in Loop:|Parent Loop/.test(note)) notes.set(name, note);
-          const short = `${raw[i] ?? ''} ${/^\s*#/.test(raw[i + 1] ?? '') ? raw[i + 1] : ''}`;
-          if (/Loop Header|in Loop:|Parent Loop/.test(short)) shortNotes.set(name, short);
+          if (!lineNotes) {
+            // (the note's lines that follow: as many as the nest is deep, "#   Parent Loop BB0_1 Depth=1", ...,
+            // "# =>    This Inner Loop Header: Depth=3")
+            let note = raw[i] ?? '';
+            for (let k = i + 1; k < raw.length && /^\s*#(?!\s*%bb\.).*(?:Loop|Depth=)/.test(raw[k]); k++) note += ` ${raw[k]}`;
+            const short = `${raw[i] ?? ''} ${/^\s*#/.test(raw[i + 1] ?? '') ? raw[i + 1] : ''}`;
+            const isNote = (t) => /Loop Header|in Loop:|Parent Loop/.test(t);
+            lineNotes = { note: isNote(note) ? note : null, short: isNote(short) ? short : null };
+          }
+          if (lineNotes.note !== null) notes.set(name, lineNotes.note);
+          if (lineNotes.short !== null) shortNotes.set(name, lineNotes.short);
         }
       }
       const body = st.text.slice(lead).trim();
@@ -367,13 +380,33 @@ export function scan(text) {
   return { labels, symbols, instrs, numeric, functions, directives, notes, shortNotes, data };
 }
 
-// The line a branch target refers to (a label, or a numeric label "1b" / "1f" seen from `line`), or null.
-function targetLine(s, target, line) {
+// The first index i in 0..n-1 for which ok(i) holds (ok false, then true: a binary search), or n.
+function firstWhere(n, ok) {
+  let lo = 0, hi = n;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (ok(m)) hi = m; else lo = m + 1; }
+  return lo;
+}
+
+// The least of values[i..j-1] (Infinity for none) in constant time, after n log n to build (a sparse table).
+function minTable(values) {
+  const t = [Float64Array.from(values)];
+  for (let w = 1; 2 * w <= values.length; w *= 2) {
+    const p = t[t.length - 1], q = new Float64Array(values.length - 2 * w + 1);
+    for (let i = 0; i < q.length; i++) q[i] = Math.min(p[i], p[i + w]);
+    t.push(q);
+  }
+  return (i, j) => { if (j <= i) return Infinity; const k = 31 - Math.clz32(j - i); return Math.min(t[k][i], t[k][j - (1 << k)]); };
+}
+
+// The line a branch target refers to (a label, or a numeric label "1b" / "1f" seen from `line`), or null. numeric: the
+// lines of each numeric label in .text, in order.
+function targetLine(s, target, line, numeric) {
   const n = /^(\d+)([bf])$/.exec(target);
   if (n) {
-    const cands = s.numeric.filter((x) => x.name === n[1] && x.inText);
-    const c = n[2] === 'b' ? cands.filter((x) => x.line <= line).pop() : cands.find((x) => x.line > line);
-    return c ? c.line : null;
+    const lines = numeric.get(n[1]) ?? [];
+    // (the last one at or before the line, or the first one after it)
+    const k = firstWhere(lines.length, (i) => lines[i] > line);
+    return (n[2] === 'b' ? lines[k - 1] : lines[k]) ?? null;
   }
   const l = s.labels.get(target);
   return l && l.inText ? l.line : null;
@@ -382,22 +415,45 @@ function targetLine(s, target, line) {
 // The loops: [{begin, end, label, inner, depth, instructions, function, vector: {width, count}}] (begin: the label's line,
 // end: the last branch back to it; 1-based), innermost first, then the deepest, then in the order of the code (which may
 // put a remainder loop first: clang often does). defaultLoop picks one of them.
+// What each loop asks of the instructions and labels in its span is answered from tables made once (instrIndex, and the
+// ones below), so the time is linear in the text up to a logarithm: loops nest, and a text can hold thousands of them.
 export function findLoops(s) {
-  const loops = [];
+  const numeric = new Map(); // name -> its lines in .text, in order (targetLine)
+  for (const x of s.numeric) if (x.inText) (numeric.get(x.name) ?? numeric.set(x.name, []).get(x.name)).push(x.line);
+  const loops = [], byBegin = new Map();
   for (const ins of s.instrs) {
     if ((ins.kind !== 'jcc' && ins.kind !== 'jmp') || !ins.target) continue;
-    const t = targetLine(s, ins.target, ins.line);
+    const t = targetLine(s, ins.target, ins.line, numeric);
     if (t === null || t > ins.line) continue;
     // several branches back to one label are one loop (to the last of them): an exit retargeted to the top is not a loop
-    const same = loops.find((l) => l.begin === t);
+    const same = byBegin.get(t);
     if (same) same.end = Math.max(same.end, ins.line);
-    else loops.push({ begin: t, end: ins.line, label: ins.target });
+    else { const l = { begin: t, end: ins.line, label: ins.target }; loops.push(l); byBegin.set(t, l); }
   }
-  // not a loop: a span with a ret, or with a function's label in it (a tail call jumping back to an earlier function)
-  const fn = (name, l) => !name.startsWith('.L') && !/^\d+$/.test(name) && (s.functions?.has(name)
-    || s.instrs.some((x) => (x.kind === 'call' || x.kind === 'jmp' || x.kind === 'jcc') && x.target === name && (x.line < l.begin || x.line > l.end)));
-  const real = loops.filter((l) => !s.instrs.some((x) => x.kind === 'ret' && x.line > l.begin && x.line < l.end)
-    && ![...s.labels].some(([name, d]) => d.line > l.begin && d.line <= l.end && fn(name, l)));
+  const ix = instrIndex(s.instrs);
+  // not a loop: a span with a ret, or with a function's label in it (a tail call jumping back to an earlier function).
+  // A label is a function's when it is not local and is declared one (.globl, .type) or a branch or call from outside
+  // the span goes to it: the first and the last line of a branch to each label, and their least and greatest over the
+  // labels of a span (minTable).
+  const rets = s.instrs.filter((x) => x.kind === 'ret').map((x) => x.line);
+  const refs = new Map(); // label -> [first, last] line of a branch or call to it
+  for (const x of s.instrs) {
+    if (!x.target || (x.kind !== 'call' && x.kind !== 'jmp' && x.kind !== 'jcc')) continue;
+    const r = refs.get(x.target);
+    if (r) { r[0] = Math.min(r[0], x.line); r[1] = Math.max(r[1], x.line); } else refs.set(x.target, [x.line, x.line]);
+  }
+  const labelList = [...s.labels].map(([name, d]) => {
+    const r = name.startsWith('.L') || /^\d+$/.test(name) ? null : s.functions?.has(name) ? [-Infinity, Infinity] : refs.get(name) ?? null;
+    return { line: d.line, first: r ? r[0] : Infinity, last: r ? r[1] : -Infinity };
+  }).sort((a, b) => a.line - b.line);
+  const firstRef = minTable(labelList.map((d) => d.first)), lastRef = minTable(labelList.map((d) => -d.last));
+  const real = loops.filter((l) => {
+    const r = firstWhere(rets.length, (i) => rets[i] > l.begin);
+    if (r < rets.length && rets[r] < l.end) return false;
+    const i = firstWhere(labelList.length, (k) => labelList[k].line > l.begin);
+    const j = firstWhere(labelList.length, (k) => labelList[k].line > l.end);
+    return !(firstRef(i, j) < l.begin || -lastRef(i, j) > l.end);
+  });
   // clang's notes: the loops whose labels belong to one loop header (its blocks, "in Loop: Header=BB0_4") are one loop,
   // named after its header, at clang's depth
   let merged = real;
@@ -420,36 +476,57 @@ export function findLoops(s) {
       return { begin: g.begin, end: g.end, label, clangDepth: depthOf(s.notes.get(label) ?? ''), shortDepth: depthOf(s.shortNotes?.get(label) ?? '') };
     });
   }
+  // Which loops hold which. No two loops begin on one line (a loop per label line; a merged loop begins at the first of
+  // its own), so in the order of their begin lines: a loop is inner when no loop that begins after it ends at or before
+  // its end, and its nesting is 1 + the loops that begin before it and end at or after its end (counted by end, in a
+  // Fenwick tree).
+  const order = [...merged].sort((a, b) => a.begin - b.begin);
+  const inner = new Map(), nesting = new Map();
+  let least = Infinity;
+  for (let k = order.length - 1; k >= 0; k--) { inner.set(order[k], !(least <= order[k].end)); least = Math.min(least, order[k].end); }
+  const ends = [...new Set(order.map((l) => l.end))].sort((a, b) => a - b);
+  const tree = new Int32Array(ends.length + 1);
+  order.forEach((l, k) => {
+    const e = firstWhere(ends.length, (i) => ends[i] >= l.end);
+    let before = 0; // the loops so far that end before it
+    for (let i = e; i > 0; i -= i & -i) before += tree[i];
+    nesting.set(l, 1 + k - before);
+    for (let i = e + 1; i <= ends.length; i += i & -i) tree[i]++;
+  });
+  // the labels a loop can be in the function of (not local), in the order of their lines
+  const named = [...s.labels].filter(([name]) => !name.startsWith('.L') && !/^\d+$/.test(name) && !name.startsWith('wuica'))
+    .map(([name, d]) => ({ name, line: d.line })).sort((a, b) => a.line - b.line);
   for (const l of merged) {
-    l.inner = !merged.some((o) => o !== l && o.begin >= l.begin && o.end <= l.end && (o.begin !== l.begin || o.end !== l.end));
+    l.inner = inner.get(l);
     // nesting depth: 1 for a loop in no other (clang's Depth when it says)
-    const nesting = 1 + merged.filter((o) => o !== l && o.begin <= l.begin && o.end >= l.end && (o.begin !== l.begin || o.end !== l.end)).length;
-    l.depth = l.clangDepth ?? nesting;
+    l.depth = l.clangDepth ?? nesting.get(l);
     // the depth the list is ordered by: as the first two lines of clang's note give it. A loop three or more deep has its
     // "Inner Loop Header: Depth=N" on a later line, which was not read before: its listDepth is then the first line's
     // Depth (1), so the list keeps the order it had and an index (-loop N, lp=N in a link, the API's loop) names the
     // loop it named. depth, and the default (defaultLoop), use the note's real Depth.
-    l.listDepth = l.shortDepth ?? nesting;
+    l.listDepth = l.shortDepth ?? nesting.get(l);
     delete l.clangDepth;
     delete l.shortDepth;
-    l.instructions = s.instrs.filter((x) => x.line >= l.begin && x.line <= l.end).length;
-    // the function it is in: the last label before it that is not local
-    let fname = null, at = -1;
-    for (const [name, d] of s.labels) if (d.line <= l.begin && d.line > at && !name.startsWith('.L') && !/^\d+$/.test(name) && !name.startsWith('wuica')) { fname = name; at = d.line; }
-    l.function = fname;
+    const [lo, hi] = ix.range(l.begin, l.end);
+    l.instructions = hi - lo;
+    // the function it is in: the last label before it that is not local (the first of those on that line)
+    const k = firstWhere(named.length, (i) => named[i].line > l.begin) - 1;
+    l.function = k < 0 ? null : named[firstWhere(named.length, (i) => named[i].line >= named[k].line)].name;
   }
+  // the vector instructions (vectorWidth) and the widest of their registers: the default's preference (defaultLoop)
+  const widths = merged.length ? s.instrs.map((x) => vectorWidth(x.mnemonic, x.operands)) : [];
+  const ofWidth = [128, 256, 512].map((w) => ix.counter((i) => widths[i] === w));
   for (const l of merged) {
-    // the vector instructions (vectorWidth) and the widest of their registers: the default's preference (defaultLoop)
-    let width = 0, count = 0;
-    for (const x of s.instrs) {
-      if (x.line < l.begin || x.line > l.end) continue;
-      const w = vectorWidth(x.mnemonic, x.operands);
-      if (w) { count++; width = Math.max(width, w); }
-    }
-    l.vector = { width, count };
+    const [lo, hi] = ix.range(l.begin, l.end);
+    const [x, y, z] = ofWidth.map((c) => c(lo, hi));
+    l.vector = { width: z ? 512 : y ? 256 : x ? 128 : 0, count: x + y + z };
   }
   // the remainder loops (remainderOf): the begin lines of the loops each one continues
-  for (const l of merged) l.remainderOf = merged.filter((a) => a !== l && isRemainder(s, a, l)).map((a) => a.begin);
+  const candidates = remainderCandidates(ix, merged);
+  for (const l of merged) {
+    const of = remaindersOf(ix, candidates, l);
+    l.remainderOf = of.size ? merged.filter((a) => of.has(a)).map((a) => a.begin) : [];
+  }
   // the order of the list (the indices of -loop N, lp= in the page's links, the API's loop): the innermost first, the
   // deepest of them first (by listDepth), then in the order of the code. Which of them is analyzed by default is
   // defaultLoop's choice, not the first.
@@ -493,6 +570,22 @@ const ZERO = /^(?:xorp[sd]|pxor[dq]?|psub[bwdq]|pcmpgt[bwdq]|andnp[sd]|pandn[dq]
 const COPY = /^mov(?:ap[sd]|up[sd]|dq[au](?:8|16|32|64)?)$/;
 const FP_LOGIC = /^(?:andn?p[sd]|orp[sd]|xorp[sd])$/;
 
+// An instruction's operands: its text split at the commas outside brackets ("ymm0, [rdi + 4*rcx]", "8(%rdi,%rcx,4)").
+// A comma is inside when the first bracket after it is a closing one. Read from the end, once: the same as the split
+// at /,(?![^[(]*[\])])/, whose look ahead reads to the end of the line from each comma.
+function splitOperands(text) {
+  const out = [];
+  let end = text.length, closes = false;
+  for (let i = text.length - 1; i >= 0; i--) {
+    const c = text[i];
+    if (c === ']' || c === ')') closes = true;
+    else if (c === '[' || c === '(') closes = false;
+    else if (c === ',' && !closes) { out.push(text.slice(i + 1, end)); end = i; }
+  }
+  out.push(text.slice(0, end));
+  return out.reverse();
+}
+
 // The width (128, 256 or 512) of the widest vector register of a vector instruction (see above), or 0 if it is not one.
 export function vectorWidth(mnemonic, operands) {
   let width = 0;
@@ -507,7 +600,7 @@ export function vectorWidth(mnemonic, operands) {
   if (!base.startsWith('p') && !base.startsWith('broadcast') && /(?:ss|sd|sh)$/.test(base.replace(/^(cvtu?si2s[sdh])[lq]$/, '$1'))) return 0;
   if (/^cvtt?s[sdh]2u?si[lq]?$/.test(base)) return 0;
   if (ELEMENT.test(base)) return 0;
-  const ops = String(operands ?? '').split(/,(?![^[(]*[\])])/).map((o) => o.trim()).filter(Boolean);
+  const ops = splitOperands(String(operands ?? '')).map((o) => o.trim()).filter(Boolean);
   const regOnly = ops.every((o) => /^%?[xyz]mm\d+$/i.test(o)); // (no memory operand, no immediate, no mask)
   if (ZERO.test(base) && regOnly && ops.length >= 2 && new Set(regs).size === 1) return 0;
   if (COPY.test(base) && regOnly && ops.length === 2) return 0;
@@ -537,7 +630,7 @@ const GPR_FAMILY = (op) => {
   return m ? m[1] ?? m[2] : null;
 };
 const ATT = (x) => /%/.test(x.operands);
-const operandsOf = (x) => String(x.operands).split(/,(?![^[(]*[\])])/).map((o) => o.trim()).filter(Boolean);
+const operandsOf = (x) => splitOperands(String(x.operands)).map((o) => o.trim()).filter(Boolean);
 const NO_WRITE = /^(?:cmp\w*|test\w*|bt[lqw]?|j\w+|push\w*|nop\w*|ucomis[sd]|comis[sd]|prefetch\w*)$/i;
 const IMPLICIT = { call: ['a', 'c', 'd', 'si', 'di', 'r8', 'r9', 'r10', 'r11'], syscall: ['a', 'c', 'r11'], cpuid: ['a', 'b', 'c', 'd'],
   rdtsc: ['a', 'd'], cqo: ['d'], cqto: ['d'], cdq: ['d'], cltd: ['d'], cltq: ['a'], cdqe: ['a'], cwtl: ['a'] };
@@ -574,45 +667,113 @@ function advances(x, c) {
   }
   return false;
 }
-// a loop's back branch and its compare: {bound, varying, only} (only: no other branch, call or ret in the loop), or null
-function loopExit(s, l) {
-  const body = s.instrs.filter((x) => x.line >= l.begin && x.line <= l.end);
-  const back = body[body.length - 1], cmp = body[body.length - 2];
-  if (!back || !cmp || back.kind !== 'jcc' || !/^cmp[bwlq]?$/i.test(cmp.mnemonic)) return null;
-  const ops = operandsOf(cmp);
-  if (ops.length !== 2) return null;
-  const fams = ops.map(GPR_FAMILY);
-  if (fams.some((f) => !f)) return null; // (a bound in memory or an immediate: not this kind)
-  const written = new Set();
-  for (const x of body) { const w = writes(x); if (w === null) return null; for (const f of w) written.add(f); }
-  const inv = fams.filter((f) => !written.has(f)), vary = fams.filter((f) => written.has(f));
-  if (inv.length !== 1 || vary.length !== 1) return null;
-  const only = !body.slice(0, -1).some((x) => x.kind !== 'other');
-  return { bound: inv[0], varying: vary[0], only, body, written };
-}
-export function isRemainder(s, a, b) {
-  if (!(a.end < b.begin)) return false;
-  const ea = loopExit(s, a), eb = loopExit(s, b);
-  if (!ea || !eb || !ea.only || ea.bound !== eb.bound) return false;
-  const c0 = eb.varying;
-  if (!eb.body.every((x) => { const w = writes(x); return w !== null && (!w.includes(c0) || advances(x, c0)); })) return false;
-  // between the loops: the bound is not written; c is only advanced, or copied from a register the same holds for
-  let c = c0;
-  const between = s.instrs.filter((x) => x.line > a.end && x.line < b.begin);
-  for (let k = between.length - 1; k >= 0; k--) {
-    const x = between[k], w = writes(x);
-    if (w === null || w.includes(eb.bound)) return false;
-    if (!w.includes(c)) continue;
-    if (advances(x, c)) continue;
-    const ops = operandsOf(x);
-    if (/^mov[lq]?$/i.test(x.mnemonic) && ops.length === 2) {
-      const src = GPR_FAMILY(ATT(x) ? ops[0] : ops[1]);
-      if (src && src !== c) { c = src; continue; }
-    }
-    return false;
+// The instructions of a text (scan's instrs, in the order of their lines) with what is asked of the span of each loop
+// answered from counts made once: range(begin, end) (the indices of the instructions of those lines), counter(f) (the
+// number of instructions i with f(i) in a range of indices, in constant time), exit(l) (a loop's back branch and its
+// compare, below; once per loop), family(f) (counts of the writes of a register family, and of those that are not
+// advances).
+function instrIndex(instrs) {
+  const n = instrs.length;
+  const counter = (f) => {
+    const c = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) c[i + 1] = c[i] + (f(i) ? 1 : 0);
+    return (lo, hi) => (hi > lo ? c[hi] - c[lo] : 0);
+  };
+  const range = (begin, end) => [firstWhere(n, (i) => instrs[i].line >= begin), firstWhere(n, (i) => instrs[i].line > end)];
+  // (made when first asked: most texts have no loop that gets this far)
+  /** @type {any} */
+  let ws = null;
+  /** @type {any} */
+  let unknown = null;
+  /** @type {any} */
+  let branches = null;
+  const families = new Map(); // family -> {writes, others: the writes that are not advances}
+  const ix = {
+    instrs, counter, range,
+    writes: () => (ws ??= instrs.map(writes)),
+    family: (f) => {
+      const w = ix.writes();
+      if (!families.has(f)) {
+        families.set(f, { writes: counter((i) => !!w[i]?.includes(f)), others: counter((i) => !!w[i]?.includes(f) && !advances(instrs[i], f)) });
+      }
+      return families.get(f);
+    },
+    exits: new Map(),
+    exit: (l) => {
+      if (!ix.exits.has(l)) ix.exits.set(l, exitOf(...range(l.begin, l.end)));
+      return ix.exits.get(l);
+    },
+  };
+  // a loop's back branch and its compare (its instructions lo..hi-1): {bound, varying, only, advances, body} (only: no
+  // other branch, call or ret in the loop; advances: every write of varying in it advances it), or null
+  function exitOf(lo, hi) {
+    if (hi - lo < 2) return null;
+    const back = instrs[hi - 1], cmp = instrs[hi - 2];
+    if (back.kind !== 'jcc' || !/^cmp[bwlq]?$/i.test(cmp.mnemonic)) return null;
+    const ops = operandsOf(cmp);
+    if (ops.length !== 2) return null;
+    const fams = ops.map(GPR_FAMILY);
+    if (fams.some((f) => !f)) return null; // (a bound in memory or an immediate: not this kind)
+    const w = ix.writes();
+    unknown ??= counter((i) => w[i] === null);
+    branches ??= counter((i) => instrs[i].kind !== 'other');
+    if (unknown(lo, hi)) return null;
+    const written = (f) => ix.family(f).writes(lo, hi) > 0;
+    const inv = fams.filter((f) => !written(f)), vary = fams.filter((f) => written(f));
+    if (inv.length !== 1 || vary.length !== 1) return null;
+    let body = null;
+    return { bound: inv[0], varying: vary[0], only: !branches(lo, hi - 1), advances: !ix.family(vary[0]).others(lo, hi), offsets: new Map(),
+      get body() { return (body ??= instrs.slice(lo, hi)); } };
   }
-  // c in a is a's compared register, or a copy of it or of it plus a constant (lea c, [varying + k]): its last write in a
-  return offsetOf(ea.body, c, ea.varying) || offsetOf(ea.body, ea.varying, c, true);
+  return ix;
+}
+
+// Whether loop b is the remainder of loop a (s: scan's, or anything with its instrs in the order of their lines).
+export function isRemainder(s, a, b) {
+  const ix = instrIndex(s.instrs);
+  return remaindersOf(ix, remainderCandidates(ix, [a]), b).has(a);
+}
+
+// The loops of `loops` that another can be the remainder of (a above: its only exit is its back branch, a compare with
+// a bound), by bound, in the order of their ends.
+function remainderCandidates(ix, loops) {
+  const by = new Map();
+  for (const a of loops) { const e = ix.exit(a); if (e?.only) (by.get(e.bound) ?? by.set(e.bound, []).get(e.bound)).push(a); }
+  for (const list of by.values()) list.sort((x, y) => x.end - y.end);
+  return by;
+}
+
+// The candidates (remainderCandidates) that b is the remainder of, as a Set. The walk back from b over the instructions
+// between the loops is made once for all of them, the nearest first: the walk to a farther one goes on from where the
+// walk to a nearer one ended.
+function remaindersOf(ix, candidates, b) {
+  const out = new Set();
+  const eb = ix.exit(b);
+  if (!eb || !eb.advances) return out;
+  const list = candidates.get(eb.bound) ?? [], ws = ix.writes();
+  // between the loops: the bound is not written; c is only advanced, or copied from a register the same holds for
+  let c = eb.varying, k = ix.range(b.begin, b.begin)[0];
+  for (let j = firstWhere(list.length, (i) => list[i].end >= b.begin) - 1; j >= 0; j--) {
+    const a = list[j];
+    for (const stop = ix.range(a.end + 1, a.end + 1)[0]; k > stop; k--) {
+      const x = ix.instrs[k - 1], w = ws[k - 1];
+      if (w === null || w.includes(eb.bound)) return out;
+      if (!w.includes(c)) continue;
+      if (!ix.family(c).others(k - 1, k)) continue; // (an advance of c)
+      const ops = operandsOf(x);
+      if (/^mov[lq]?$/i.test(x.mnemonic) && ops.length === 2) {
+        const src = GPR_FAMILY(ATT(x) ? ops[0] : ops[1]);
+        if (src && src !== c) { c = src; continue; }
+      }
+      return out;
+    }
+    // c in a is a's compared register, or a copy of it or of it plus a constant (lea c, [varying + k]): its last write
+    // in a
+    const ea = ix.exit(a);
+    if (!ea.offsets.has(c)) ea.offsets.set(c, offsetOf(ea.body, c, ea.varying) || offsetOf(ea.body, ea.varying, c, true));
+    if (ea.offsets.get(c)) out.add(a);
+  }
+  return out;
 }
 
 // In a loop's body (straight code), whether y ends as x plus a constant: the last write of y copies x or x plus a constant
@@ -644,11 +805,13 @@ export function defaultLoop(loops) {
   const inner = loops.some((l) => l.inner) ? loops.filter((l) => l.inner) : loops;
   const deepest = Math.max(...inner.map((l) => l.depth));
   const top = /** @type {any} */ (inner.find((l) => l.depth === deepest));
+  const byBegin = new Map(); // begin line -> the loops there
+  for (const a of loops) (byBegin.get(a.begin) ?? byBegin.set(a.begin, []).get(a.begin)).push(a);
   let best = -1;
   loops.forEach((l, k) => {
     if (l.inner !== top.inner || l.depth !== top.depth || (l.function ?? null) !== (top.function ?? null)) return;
     // the remainder of another of these loops is not the default
-    if (l.remainderOf?.some((at) => loops.some((a) => a.begin === at && a.inner === top.inner && a.depth === top.depth && (a.function ?? null) === (top.function ?? null)))) return;
+    if (l.remainderOf?.some((at) => (byBegin.get(at) ?? []).some((a) => a.inner === top.inner && a.depth === top.depth && (a.function ?? null) === (top.function ?? null)))) return;
     if (best < 0 || betterDefault(l, loops[best])) best = k;
   });
   return best;
