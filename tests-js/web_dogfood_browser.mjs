@@ -22,7 +22,10 @@ const W = `${HELPERS}
   const pasteInto = (el, text) => { el.focus(); el.value = text; el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })); };
   const pick = (id, v) => { const s = $(id); s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); };
   const optionOf = (id, re) => [...$(id).options].find((o) => re.test(o.textContent))?.value;
-  const settle = async () => { await wait(300); await until(() => !$('results').hasAttribute('aria-busy') && !$('result-body').classList.contains('stale')); await wait(300); };
+  // (the first 300 ms end early once the page has taken the step up: its result marked stale, busy, or another run
+  // drawn; a step that starts nothing, or starts it later, still gets the whole 300 ms)
+  const started = (run) => $('results').hasAttribute('aria-busy') || $('result-body').classList.contains('stale') || $('results').dataset.run !== run;
+  const settle = async () => { const run = $('results').dataset.run, t0 = Date.now(); while (!started(run) && Date.now() - t0 < 300) await new Promise((r) => setTimeout(r, 10)); await until(() => !$('results').hasAttribute('aria-busy') && !$('result-body').classList.contains('stale')); await wait(300); };
   const headline = () => document.querySelector('#result-body > .row.lead')?.innerText ?? '';
   const tabs = () => [...document.querySelectorAll('#result-body > .view-tabs > .view-tab')];
 `;
