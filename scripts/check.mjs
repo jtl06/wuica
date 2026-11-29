@@ -13,7 +13,7 @@
 // - Serial suites: the suites whose checks bound wall-clock or frame time (see SERIAL below) run after every other suite has
 //   finished, --serial-jobs at a time (default 3; within --chrome-jobs) with nothing else beside them; those of SERIAL_ALONE
 //   (none now) alone. The other browser suites run --chrome-jobs at a time.
-// --chrome-jobs N: default $WUICA_CHROME_JOBS, else 2; 'auto' is a quarter of the CPUs, 2 to 16 (scripts/check-remote.sh
+// --chrome-jobs N: default $WUICA_CHROME_JOBS, else 4 (measured on the 12-core Mac: docs/PORTING.md); 'auto' is a quarter of the CPUs, 2 to 16 (scripts/check-remote.sh
 //   sets it on the check runner).
 // - quick: the simulation fixtures only for a few configurations, analyze_fixtures on every 7th case, web_trace on every 16th
 //   case, browser suites only if their last run took at most 10 s, no npm package or server, no doc tests. full: everything,
@@ -74,7 +74,7 @@ if (opts.part !== null && !(part && (!part[2] || (+part[2] >= 1 && +part[2] <= +
 const QUICK = opts.mode === 'quick';
 const CPUS = os.availableParallelism ? os.availableParallelism() : os.cpus().length;
 const JOBS = opts.jobs > 0 ? opts.jobs : CPUS;
-const chromeJobsArg = String(opts.chromeJobs ?? process.env.WUICA_CHROME_JOBS ?? 2);
+const chromeJobsArg = String(opts.chromeJobs ?? process.env.WUICA_CHROME_JOBS ?? 4);
 const CHROME_JOBS = chromeJobsArg === 'auto' ? Math.max(2, Math.min(16, Math.floor(CPUS / 4))) : Number(chromeJobsArg);
 if (!(Number.isInteger(CHROME_JOBS) && CHROME_JOBS >= 1)) { console.error(`check: --chrome-jobs (or WUICA_CHROME_JOBS) must be a number from 1 or auto, not ${chromeJobsArg}`); process.exit(2); }
 // --serial-jobs N: how many serial suites run at a time, with nothing else beside them (the suites of SERIAL_ALONE always alone)

@@ -14,10 +14,12 @@ Read `docs/DESIGN.md` first: the architecture, the fixtures and, above all, the 
 ## Checks
 
 `scripts/check.sh` builds what is out of date and runs the test suites whose inputs changed since their last pass (all of
-them with `--all` or `--no-skip`) in parallel: up to one job per CPU, and at most 2 headless Chrome suites at a time. Each suite writes its output to `target/check/<suite>.log`. At the end the script prints one
+them with `--all` or `--no-skip`) in parallel: up to one job per CPU, and at most 4 headless Chrome suites at a time. Each suite writes its output to `target/check/<suite>.log`. At the end the script prints one
 table with each suite's result, time and count line (also written to `target/check/results.json`). On failure it prints the tail
 of the failed logs and exits with 1. `--list` shows the suites. `--only PATTERN` (a regular expression) runs the matching suites
-and the builds they need. `--chrome-jobs N` sets how many browser suites run at a time (default `$WUICA_CHROME_JOBS`, else 2;
+and the builds they need. `--chrome-jobs N` sets how many browser suites run at a time (default `$WUICA_CHROME_JOBS`, else 4: on the 12-core Mac,
+`full --no-skip` with the serial suites 3 at a time took 246, 246 and 254 s with 4, 247, 250 and 250 s with 6, 252, 248 and
+253 s with 8, and 430 s with 2;
 `auto`: a quarter of the CPUs, 2 to 16).
 
 The suites whose checks bound wall-clock or frame time are *serial*: they run after every other suite has finished, 3 at a
