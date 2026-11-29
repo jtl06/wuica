@@ -1,5 +1,5 @@
-# The full check (scripts/check.sh full, see docs/PORTING.md "Checks") on every push to main and every pull request, and the
-# package on the oldest Node its engines field allows (node20).
+# The full check (scripts/check.sh full, see docs/PORTING.md "Checks") on every push to main and every pull request, in six
+# parallel jobs, and the package on the oldest Node its engines field allows (node20).
 # The generated files the tests need (data/, fixtures/generated/, the assembler module) are not in git: they come from the
 # asset of a GitHub release, recorded in ci/data-asset.txt (made with ci/make-data-asset.sh; see docs/PORTING.md "CI").
 name: CI
@@ -27,10 +27,18 @@ env:
   WUICA_SCCACHE: "0"
 
 jobs:
+  # The suites in six parts on six runners (scripts/check.mjs --part; together every suite once): everything but the browser
+  # suites; the serial browser suites (those that bound wall-clock or frame time) in two groups; and the other browser suites
+  # in three groups. Each part builds what it needs (the browser parts only the WebAssembly module and the site). Within a
+  # job nothing changes: one browser suite at a time, a serial suite with nothing beside it.
   check:
-    name: check full
+    name: check full (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [main, "serial:1/2", "serial:2/2", "browser:1/3", "browser:2/3", "browser:3/3"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,12 +78,14 @@ jobs:
         working-directory: packages/wuica
         run: npm ci --no-audit --no-fund
 
-      - name: scripts/check.sh full
+      - name: scripts/check.sh full --part ${{ matrix.part }}
+        env:
+          PART: ${{ matrix.part }}
         run: |
           # the table goes to the job summary from check.mjs ($GITHUB_STEP_SUMMARY); if it stopped before, the tail of its output
           mkdir -p target/check
           set +e
-          scripts/check.sh full --jobs "$(nproc)" --chrome-jobs 1 --no-skip 2>&1 | tee target/check/output.txt
+          scripts/check.sh full --part "$PART" --jobs "$(nproc)" --chrome-jobs 1 --serial-jobs 1 --no-skip 2>&1 | tee target/check/output.txt
           status="${PIPESTATUS[0]}"
           if ! grep -Eq '^check full: (ok|FAILED)' target/check/output.txt; then
             { echo '### check full did not finish'; echo '```'; tail -n 60 target/check/output.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -86,7 +96,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: check-logs
+          name: check-logs-${{ strategy.job-index }}
           path: |
             target/check/*.log
             target/check/output.txt

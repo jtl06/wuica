@@ -22,8 +22,9 @@
 //   the table also as target/check/results.json. The exit status is 1 if anything failed.
 // --only PATTERN: only the suites whose name matches the regular expression (and the builds they need).
 // --part PART: one part of the suites, for running them on several machines (together the parts are every suite once):
-//   main (every suite that is not a browser suite; its serial ones at its end), serial (the serial browser suites),
-//   browser:K/N (the K-th of N groups of the other browser suites: every N-th by name).
+//   main (every suite that is not a browser suite; its serial ones at its end), serial (the serial browser suites) or
+//   serial:K/N (the K-th of N groups of them), browser:K/N (the K-th of N groups of the other browser suites). A group is
+//   every N-th suite by name.
 // - Affected only: a suite whose inputs are all unchanged since its last pass (in the same mode, with the same arguments
 //   and environment) is not run; it is reported as passed, "up to date". A Node suite's inputs are traced while it runs
 //   (scripts/check-trace.mjs, a preload), a Rust suite's are declared below (RUST_INPUTS); scripts/check-stamps.mjs keeps
@@ -69,8 +70,9 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--list') opts.list = true;
   else { console.error(`check: unknown argument ${a}\nusage: scripts/check.sh [quick|full] [--only PATTERN] [--part PART] [--jobs N] [--chrome-jobs N|auto] [--serial-jobs N] [--all] [--no-skip] [--remote HOST] [--list]`); process.exit(2); }
 }
-const part = opts.part === null ? null : /^(main|serial)$|^browser:(\d+)\/(\d+)$/.exec(opts.part);
-if (opts.part !== null && !(part && (!part[2] || (+part[2] >= 1 && +part[2] <= +part[3])))) { console.error(`check: --part main, serial or browser:K/N (1 <= K <= N), not ${opts.part}`); process.exit(2); }
+const partMatch = opts.part === null ? null : /^(main|serial)$|^(browser|serial):(\d+)\/(\d+)$/.exec(opts.part);
+const part = partMatch && { kind: partMatch[1] ?? partMatch[2], k: partMatch[3] ? +partMatch[3] : 1, n: partMatch[4] ? +partMatch[4] : 1 };
+if (opts.part !== null && !(part && part.k >= 1 && part.k <= part.n)) { console.error(`check: --part main, serial, serial:K/N or browser:K/N (1 <= K <= N), not ${opts.part}`); process.exit(2); }
 const QUICK = opts.mode === 'quick';
 const CPUS = os.availableParallelism ? os.availableParallelism() : os.cpus().length;
 const JOBS = opts.jobs > 0 ? opts.jobs : CPUS;
@@ -458,9 +460,8 @@ function execs(x) {
 // ---- selection
 let selected = [...tasks.values()].filter((t) => t.kind !== 'build');
 if (opts.wasmOnly) selected = [];
-if (part?.[1] === 'main') selected = selected.filter((t) => !t.browser);
-else if (part?.[1] === 'serial') selected = selected.filter((t) => t.browser && t.serial);
-else if (part) selected = selected.filter((t) => t.browser && !t.serial).sort((a, b) => (a.name < b.name ? -1 : 1)).filter((_, i) => i % +part[3] === +part[2] - 1);
+if (part?.kind === 'main') selected = selected.filter((t) => !t.browser);
+else if (part) selected = selected.filter((t) => t.browser && !!t.serial === (part.kind === 'serial')).sort((a, b) => (a.name < b.name ? -1 : 1)).filter((_, i) => i % part.n === part.k - 1);
 if (opts.only) selected = selected.filter((t) => opts.only.test(t.name));
 const wanted = new Set(opts.wasmOnly ? ['build:wasm'] : []);
 const addDeps = (t) => { if (wanted.has(t.name)) return; wanted.add(t.name); t.deps.forEach((d) => addDeps(tasks.get(d))); };

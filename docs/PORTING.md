@@ -36,9 +36,9 @@ before an update reload), `web_sw_update_browser` (the race it sets up for an up
 browser suite that asserts on time should use the bounds of `cdp.mjs`, which makes it serial; any other suite that asserts on
 time should be added to `SERIAL`. In `full`, `web_noscroll_browser` (13 independent cases, the longest browser suite) runs as 8
 shards (`WUICA_SHARD=k/n`), as `analyze_fixtures` runs as 4; the check counts of the shards add up to those of a whole run.
-`--part main|serial|browser:K/N` selects one part of the suites, to spread a check over several machines; together the parts
-run every suite once. `main` selects every suite that is not a browser suite, `serial` the serial browser suites, and
-`browser:K/N` the K-th of N groups of the other browser suites.
+`--part main|serial|serial:K/N|browser:K/N` selects one part of the suites, to spread a check over several machines; together
+the parts run every suite once. `main` selects every suite that is not a browser suite, `serial` the serial browser suites
+(`serial:K/N` the K-th of N groups of them), and `browser:K/N` the K-th of N groups of the other browser suites.
 
 - `scripts/check.sh` (= `quick`, about a minute): the simulation fixtures only for SKL and ZEN3, `analyze_fixtures.mjs 7`,
   `web_trace.mjs 16`, browser suites only if their last run took at most 10 s; no npm package, no doc tests. Run it while
@@ -131,8 +131,10 @@ What makes the check fast:
 ## CI
 
 `.github/workflows/ci.yml` runs `scripts/check.sh full --no-skip` (a skipped suite fails) on GitHub Actions (ubuntu-latest,
-Rust 1.100, Node 22, the runner's clang and Chrome) for pushes to main and pull requests. The table goes to the job summary,
-and the logs of a failed run are uploaded as the artifact `check-logs`. The generated files are not in git, so the workflow
+Rust 1.100, Node 22, the runner's clang and Chrome) for pushes to main and pull requests, in six parallel jobs, one per
+`--part`: `main` (everything but the browser suites), `serial:1/2` and `serial:2/2` (the serial browser suites, one at a time),
+and `browser:1/3` to `browser:3/3` (the other browser suites, one at a time). Each job's table goes to its job summary, and the
+logs of a failed job are uploaded as the artifact `check-logs-<job index>`. The generated files are not in git, so the workflow
 downloads them from the pre-release named in `ci/data-asset.txt` and checks their sha256. The asset holds `data/`, the four
 fixture files the suites read, the accuracy table, and `assembler/dist/wuica_asm.wasm` and `mca/dist/wuica_mca.wasm`, whose
 LLVM builds are too heavy for CI.
