@@ -31,7 +31,7 @@
 //   the records (target/check/manifests/). A suite without a record, or one whose inputs could not all be traced, runs.
 // --all: every suite runs (their passes are still recorded); with --only, every matching suite.
 // --no-skip: every suite runs, untraced, as before records existed; and a skipped suite (e.g. no Chrome, or a suite that
-//   skipped itself) counts as a failure (CI; the gate before a push). WUICA_CHECK_TRACE=0: no tracing and no records.
+//   skipped itself) counts as a failure (CI; the gate before a release). WUICA_CHECK_TRACE=0: no tracing and no records.
 // With $GITHUB_STEP_SUMMARY set (GitHub Actions), the table is also appended to that file as Markdown.
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';

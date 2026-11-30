@@ -6,13 +6,13 @@
 #   scripts/check.sh [quick|full] [--only PATTERN] [--jobs N] [--chrome-jobs N] [--serial-jobs N] [--all] [--no-skip] [--list] [--remote HOST]
 #
 #   quick (default)  subsets, about a minute: before every commit of work in progress
-#   full             everything
+#   full             everything: before a push to main (CI then runs every suite)
 #                    (both run only the suites whose inputs changed since their last pass in that mode; the others are
 #                    reported as passed, "up to date")
 #   --only PATTERN   only the suites whose name matches (a regular expression; --list shows the names)
 #   --all            every suite, whether its inputs changed or not
 #   --no-skip        every suite, untraced, and a skipped suite (no Chrome, or one that skipped itself) counts as failed:
-#                    `full --no-skip` is the gate before a commit to main or a deploy (CI uses it)
+#                    `full --no-skip` is what CI runs, and the gate before a release or a deploy
 #   --remote HOST    copy the tree to /data/projects/wuica-remote on HOST and data/ and fixtures/generated/ to
 #                    /data/projects/wuica-data (rsync; WUICA_REMOTE_DIR, WUICA_REMOTE_DATA for other folders), and run the
 #                    check there under a perfq lease (shared); the WebAssembly module is built here and copied (the host

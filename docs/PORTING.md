@@ -44,9 +44,9 @@ the parts run every suite once. `main` selects every suite that is not a browser
   `web_trace.mjs 16`, browser suites only if their last run took at most 10 s; no npm package, no doc tests. Run it while
   working.
 - `scripts/check.sh full`: everything (`analyze_fixtures.mjs 1` in 4 shards), but only the suites whose inputs changed (see
-  "Affected only" below).
-- `scripts/check.sh full --no-skip`: every suite, untraced, and a skipped suite counts as failed. It is the gate before a
-  commit to main or a deploy (and what CI runs).
+  "Affected only" below). Run it before a push to main; CI then runs every suite, and a push counts as good when CI passes.
+- `scripts/check.sh full --no-skip`: every suite, untraced, and a skipped suite counts as failed. It is what CI runs, and
+  the gate before a release or a deploy.
 
 Affected only: after a pass, a suite is not run again until one of its inputs changes; the table shows it as passed, "up to
 date", and its log says since when. A suite's record (`target/check/manifests/<suite>.json`) holds the hash of every input
