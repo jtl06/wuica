@@ -53,9 +53,11 @@ const uarch = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/uarch.json'), 'ut
 const wasmPath = path.join(ROOT, 'target/wasm32-unknown-unknown/release/wuica_wasm.wasm');
 const engine = await WasmEngine.create(fs.readFileSync(wasmPath));
 await engine.loadUarch(fs.readFileSync(path.join(ROOT, 'data/uarch.json')));
+const loading = new Map();
 async function wasm(c) {
   const table = uarch.configs[c.arch].name;
-  if (!engine.hasArch(table)) await engine.loadArch(table, tableBytes(table));
+  // (once per table: the cases run a few at a time, inTurn)
+  if (!engine.hasArch(table)) { if (!loading.has(table)) loading.set(table, engine.loadArch(table, tableBytes(table))); await loading.get(table); }
   const req = makeRequest(c.hex, c.arch, c.options);
   if (c.options.details) req.details = true; // as the page asks for them (web/js/details.js)
   return engine.analyze(req);
@@ -128,8 +130,15 @@ const compared = (name, c, detail) => {
   diffs.set(name, (diffs.get(name) ?? 0) + 1);
   check(false, `${name} differs from the library on case ${c.id} (${c.arch} ${JSON.stringify(c.options)} hex ${c.hex.slice(0, 60)}${c.hex.length > 60 ? '…' : ''})`, JSON.stringify(detail));
 };
+// The cases run 4 at a time: each waits mostly for the other processes (the native and npm tools, the server, the MCP
+// servers); every case is checked as before, only the order of the lines it may print changes
+const inTurn = async (items, fn, at = 4) => {
+  let next = 0;
+  await Promise.all(Array.from({ length: at }, async () => { while (next < items.length) { const i = next++; await fn(items[i], i); } }));
+};
 const t0 = Date.now();
-for (const [i, c] of cases.entries()) {
+let done = 0;
+await inTurn(cases, async (c, i) => {
   const ref = await lib.analyze(c.arch, { hex: c.hex, options: c.options });
   const want = essence(ref);
   tally[ref.code === 0 ? 'ok' : ref.trapped ? 'trapped' : 'failed']++;
@@ -153,8 +162,8 @@ for (const [i, c] of cases.entries()) {
       ?? (got.isError !== (ref.code !== 0) ? { path: 'isError', a: ref.code !== 0, b: got.isError } : null);
     compared(name, c, d);
   }
-  if ((i + 1) % 50 === 0) console.log(`  ${i + 1} cases, ${Math.round((Date.now() - t0) / 1000)} s`);
-}
+  if (++done % 50 === 0) console.log(`  ${done} cases, ${Math.round((Date.now() - t0) / 1000)} s`);
+});
 
 // uiCA's ablation variants (not listed, but accepted) and the trace, through the interfaces that take them
 for (const [i, c] of [
@@ -211,7 +220,7 @@ for (const [arch, hex, id] of [['adlp', '0x48,0x01,0xd8,0x48,0x01,0xc3', 'ADL-P'
   dcases.push({ id: 'details:ptrchase', arch: 'ADL-P', hex: '488b0048ffc975f8', options: { details: true } },
     { id: 'details:zen3', arch: 'ZEN3', hex: '48030649ffcf75f9', options: { details: true, includeTrace: true } });
   let nd = 0;
-  for (const [i, c] of dcases.entries()) {
+  await inTurn(dcases, async (c, i) => {
     const ref = await lib.analyze(c.arch, { hex: c.hex, options: c.options });
     const plain = await lib.analyze(c.arch, { hex: c.hex, options: { ...c.options, details: false } });
     // with details, the rest of the response is the same as without
@@ -240,7 +249,7 @@ for (const [arch, hex, id] of [['adlp', '0x48,0x01,0xd8,0x48,0x01,0xc3', 'ADL-P'
       compared(`${name} details`, c, ref.code === 0 ? firstDiff(lib.summarize(ref), s) : (s.code === ref.code ? null : { path: 'code', a: ref.code, b: s.code }));
     }
     nd++;
-  }
+  });
   console.log(`details: ${nd} cases through the library, module, native and npm CLIs, REST (with insights) and both MCP servers`);
 
   // compare: a list of archs and all, through the library with 1 and 4 threads, the npm CLI (-arch LIST, -threads), REST (split
