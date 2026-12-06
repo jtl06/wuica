@@ -236,16 +236,30 @@ pub(crate) fn is_fast_add(instr_str: &str) -> bool {
     ["PS", "PD", "SS", "SD"].iter().any(|t| rest.strip_prefix(t).is_some_and(|r| r.starts_with(' ') || r.starts_with('_')))
 }
 
+/// Shuffles, unpacks and immediate blends of floating-point vectors that are integer-domain operations on Zen 3 (mnemonics without a
+/// leading V; `INT_DOMAIN_FP_SHUFFLES`). BLENDPD and the variable blends are floating-point operations.
+const INT_DOMAIN_FP_SHUFFLES: [&str; 13] =
+    ["SHUFPS", "SHUFPD", "UNPCKLPS", "UNPCKHPS", "UNPCKLPD", "UNPCKHPD", "BLENDPS", "MOVLHPS", "MOVHLPS", "MOVSHDUP", "MOVSLDUP", "MOVDDUP", "INSERTPS"];
+
 /// `vectorDomain`: the domain of a vector instruction for the bypass delay (`domainBypassDelay`): XLANE for VPERM2I128/VPERM2F128,
-/// INT for vector integer instructions (P..., VP...), FP for floating-point operations (...PS/PD/SS/SD, FMA); 0 for others (moves,
-/// broadcasts, extracts, inserts, conversions, and instructions without XMM/YMM operands)
+/// INT for vector integer instructions (P..., VP...), for MOVQ between two vector registers and for the shuffles of floating-point
+/// vectors in [`INT_DOMAIN_FP_SHUFFLES`]; FP for floating-point operations (...PS/PD/SS/SD, FMA) and for MOVSS/MOVSD between vector
+/// registers (a merge into the destination); 0 for others (the other moves, broadcasts, extracts, inserts, conversions, and
+/// instructions without XMM/YMM operands). The tests are the reference's, in its order.
 pub(crate) fn vector_domain(instr_str: &str) -> u32 {
     if !(has(instr_str, "XMM") || has(instr_str, "YMM")) {
         return 0;
     }
     let m = instr_str.split(' ').next().unwrap_or("");
     let m = m.strip_prefix('V').unwrap_or(m);
-    if ["MOV", "BROADCAST", "EXTRACT", "INSERT", "CVT"].iter().any(|p| m.starts_with(p)) {
+    let name = m.split('_').next().unwrap_or(""); // without the suffix of an encoding variant (MOVQ_0F7E, VSHUFPS_EVEX)
+    if m.starts_with("MOVQ") && instr_str.ends_with("(XMM, XMM)") {
+        inf::DOMAIN_INT
+    } else if INT_DOMAIN_FP_SHUFFLES.contains(&name) {
+        inf::DOMAIN_INT
+    } else if (name == "MOVSS" || name == "MOVSD") && !(has(instr_str, "(M") || has(instr_str, ", M")) {
+        inf::DOMAIN_FP
+    } else if ["MOV", "BROADCAST", "EXTRACT", "INSERT", "CVT"].iter().any(|p| m.starts_with(p)) {
         0
     } else if m.starts_with("PERM2") {
         inf::DOMAIN_XLANE
@@ -922,5 +936,42 @@ impl Prep {
         };
         prep.build_templates();
         Ok(prep)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{inf, vector_domain};
+    use std::io::{BufRead, BufReader};
+
+    /// `vector_domain` against the reference's `vectorDomain` for every instruction string of every instruction table
+    /// (`tests/vector_domain.txt.gz`: the domain, a tab, the string; written by `tools/export_vector_domains.py`)
+    #[test]
+    fn vector_domain_is_the_reference_s_for_every_instruction_string() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vector_domain.txt.gz");
+        let file = std::fs::File::open(path).expect("crates/wuica-core/tests/vector_domain.txt.gz");
+        let mut count = [0usize; 4]; // none, int, fp, xlane
+        let mut wrong = Vec::new();
+        for line in BufReader::new(flate2::read::GzDecoder::new(file)).lines() {
+            let line = line.unwrap();
+            let (domain, instr_str) = line.split_once('\t').expect("domain, tab, instruction string");
+            let (i, expected) = match domain {
+                "-" => (0, 0),
+                "int" => (1, inf::DOMAIN_INT),
+                "fp" => (2, inf::DOMAIN_FP),
+                "xlane" => (3, inf::DOMAIN_XLANE),
+                other => panic!("unknown domain {other:?}"),
+            };
+            count[i] += 1;
+            let got = vector_domain(instr_str);
+            if got != expected {
+                let name = |d: u32| [(inf::DOMAIN_INT, "int"), (inf::DOMAIN_FP, "fp"), (inf::DOMAIN_XLANE, "xlane")].iter().find(|x| x.0 == d).map_or("-", |x| x.1);
+                wrong.push(format!("{instr_str}: {} (reference: {domain})", name(got)));
+            }
+        }
+        println!("{} instruction strings: {} without a domain, {} int, {} fp, {} xlane", count.iter().sum::<usize>(), count[0], count[1], count[2], count[3]);
+        assert!(wrong.is_empty(), "{} of {} strings differ:\n  {}", wrong.len(), count.iter().sum::<usize>(), wrong.join("\n  "));
+        // the file is the whole list (15,990 strings in round 13), and every domain occurs in it
+        assert!(count.iter().sum::<usize>() >= 15_990 && count.iter().all(|&n| n > 0), "{count:?}");
     }
 }
