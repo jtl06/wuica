@@ -241,6 +241,30 @@ pub struct UArchConfig {
     /// `TPKey` (the last key that matches), so these instructions share one throughput limit (`sharedThroughputKeys`)
     #[serde(rename = "sharedThroughputKeys", default)]
     pub shared_throughput_keys: Vec<(String, Vec<String>)>,
+    /// cycles added to an input of a vector uop when exactly one of producer and consumer is an AES round (AESENC, AESDEC and
+    /// their LAST forms; `aesBypassDelay`)
+    #[serde(rename = "aesBypassDelay", default)]
+    pub aes_bypass_delay: i64,
+    /// (instruction string, latency): every register-to-register latency of these forms (`regLatencyOverrides`)
+    #[serde(rename = "regLatencyOverrides", default)]
+    pub reg_latency_overrides: Vec<(String, i64)>,
+    /// cycles added to the second source of SHA1RNDS4 when its producer is another instruction (`shaSrcBypassDelay`)
+    #[serde(rename = "shaSrcBypassDelay", default)]
+    pub sha_src_bypass_delay: i64,
+    /// per-set capacity of the uop cache: the number of sets (None: no limit). A 64-byte block of the loop body goes to the set
+    /// its block index selects, and its 6-uop entries count against `DSBSetWays` (`DSBSets`)
+    #[serde(rename = "DSBSets", default)]
+    pub dsb_sets: Option<i64>,
+    /// entries per set of the uop cache (`DSBSetWays`)
+    #[serde(rename = "DSBSetWays", default = "default_dsb_set_ways")]
+    pub dsb_set_ways: i64,
+    /// entries of an overfilled set that stay cached (`DSBSetRetain`)
+    #[serde(rename = "DSBSetRetain", default)]
+    pub dsb_set_retain: i64,
+}
+
+fn default_dsb_set_ways() -> i64 {
+    6
 }
 
 impl UArchConfig {

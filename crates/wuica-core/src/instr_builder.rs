@@ -871,6 +871,14 @@ fn known_instr(
             tp = Some(if tp_ms > old { tp_ms } else { old });
         }
     }
+    // regLatencyOverrides: every register-to-register latency of the form (dict(...): the last entry of a string counts)
+    if let Some(&(_, v)) = config.reg_latency_overrides.iter().rev().find(|(s, _)| *s == entry.string) {
+        let mut l = lat_data.into_owned();
+        for e in l.entries.iter_mut().filter(|e| e.kind.is_none()) {
+            e.lat = v;
+        }
+        lat_data = Cow::Owned(l);
+    }
     if same_reg {
         uops = perf.uops_sr.unwrap_or(uops);
         retire_slots = perf.ret_slots_sr.unwrap_or(retire_slots);

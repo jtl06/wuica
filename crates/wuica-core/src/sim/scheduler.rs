@@ -936,6 +936,20 @@ impl<'a> Sim<'a> {
             match self.get_ready_cycle(r) {
                 None => return Ok(None),
                 Some(mut c) => {
+                    if self.cfg.sha_src_bypass_delay != 0 {
+                        // the second source of SHA1RNDS4 from another instruction (see shaSrcBypassDelay)
+                        let producer = self.ren_ops[r as usize].uop;
+                        let cons = &self.prep.props[self.uops[u as usize].prop as usize];
+                        if producer != NONE && self.prep.info[cons.instr as usize].has(inf::SHA1RNDS4) {
+                            let prod = &self.prep.props[self.uops[producer as usize].prop as usize];
+                            if !prod.has(pf::LOAD)
+                                && !self.prep.info[prod.instr as usize].has(inf::SHA1RNDS4)
+                                && cons.src_only_in & (1u32.checked_shl(j - ren_start).unwrap_or(0)) != 0
+                            {
+                                c += self.cfg.sha_src_bypass_delay;
+                            }
+                        }
+                    }
                     if folded_in & (1u32.checked_shl(j - ren_start).unwrap_or(0)) != 0 {
                         c += fold_delay;
                     }
@@ -949,6 +963,19 @@ impl<'a> Sim<'a> {
                             let dc = self.prep.info[cons.instr as usize].flags & inf::DOMAINS;
                             if !prod.has(pf::LOAD) && dp != 0 && dc != 0 && dp != dc {
                                 c += self.cfg.domain_bypass_delay;
+                            }
+                        }
+                    }
+                    if self.cfg.aes_bypass_delay != 0 {
+                        // between an AES round and another vector instruction, in both directions (see aesBypassDelay)
+                        let producer = self.ren_ops[r as usize].uop;
+                        let cons = &self.prep.props[self.uops[u as usize].prop as usize];
+                        if producer != NONE && !cons.has(pf::STORE_DATA) {
+                            let prod = &self.prep.props[self.uops[producer as usize].prop as usize];
+                            let fp = self.prep.info[prod.instr as usize].flags;
+                            let fc = self.prep.info[cons.instr as usize].flags;
+                            if !prod.has(pf::LOAD) && fp & inf::VEC_OP != 0 && fc & inf::VEC_OP != 0 && (fp & inf::AES != 0) != (fc & inf::AES != 0) {
+                                c += self.cfg.aes_bypass_delay;
                             }
                         }
                     }

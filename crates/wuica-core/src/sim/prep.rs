@@ -160,6 +160,9 @@ pub(crate) struct PropInfo {
     pub port_list: PortList,
     /// `Prep::in_key_list[in_keys.0 .. in_keys.0 + in_keys.1]`
     pub in_keys: (u32, u32),
+    /// bit i: input operand i is a register operand whose register is not the register of an output operand (the first 32
+    /// inputs; see `shaSrcBypassDelay`)
+    pub src_only_in: u32,
     /// `Prep::out_key_list[out_keys.0 .. out_keys.0 + out_keys.1]`
     pub out_keys: (u32, u32),
     /// index into `blockedResources` of `instr.TPKey`
@@ -227,6 +230,25 @@ pub(crate) mod inf {
     pub const DOMAINS: u32 = DOMAIN_INT | DOMAIN_FP | DOMAIN_XLANE;
     /// `isFastAdd(instrStr)` (see `fastAddBypassDelay`)
     pub const FAST_ADD: u32 = 1 << 21;
+    /// `isAES(instrStr)` (see `aesBypassDelay`)
+    pub const AES: u32 = 1 << 22;
+    /// `isVecOp(instrStr)` (see `aesBypassDelay`)
+    pub const VEC_OP: u32 = 1 << 23;
+    /// `instrStr.startswith('SHA1RNDS4')` (see `shaSrcBypassDelay`)
+    pub const SHA1RNDS4: u32 = 1 << 24;
+}
+
+/// `isAES`: `re.match(r'^V?AES(ENC|DEC)(LAST)?[ _]', instrStr)` (a string that starts with 'V' cannot also match without it)
+pub(crate) fn is_aes(instr_str: &str) -> bool {
+    let m = instr_str.strip_prefix('V').unwrap_or(instr_str);
+    let Some(rest) = m.strip_prefix("AESENC").or_else(|| m.strip_prefix("AESDEC")) else { return false };
+    let rest = rest.strip_prefix("LAST").unwrap_or(rest);
+    rest.starts_with(' ') || rest.starts_with('_')
+}
+
+/// `isVecOp`: the instruction string names an XMM, YMM or ZMM operand
+pub(crate) fn is_vec_op(instr_str: &str) -> bool {
+    has(instr_str, "XMM") || has(instr_str, "YMM") || has(instr_str, "ZMM")
 }
 
 /// `isFastAdd`: `re.match(r'^V?(ADD|SUB)(PS|PD|SS|SD)[ _]', instrStr)` (a string that starts with 'V' cannot also match without it)
@@ -662,6 +684,19 @@ impl Prep {
                 let (is_pseudo, key, _) = key_of(op)?;
                 in_key_list.push(InKey { op, is_pseudo, key });
             }
+            // isinstance(inp, RegOperand) and all(getattr(o, 'reg', None) != inp.reg for o in prop.outputOperands)
+            let mut src_only_in = 0u32;
+            for (i, &op) in p.input_operands.iter().enumerate().take(32) {
+                if let Some(Operand::Reg { reg, .. }) = list.operands.get(op as usize) {
+                    let is_output = p
+                        .output_operands
+                        .iter()
+                        .any(|&o| matches!(list.operands.get(o as usize), Some(Operand::Reg { reg: r, .. }) if r == reg));
+                    if !is_output {
+                        src_only_in |= 1 << i;
+                    }
+                }
+            }
             let out_start = idx(out_key_list.len());
             let mut reg_files = 0;
             for &op in &p.output_operands {
@@ -702,6 +737,7 @@ impl Prep {
                 port0,
                 port_list,
                 in_keys: (in_start, idx(in_key_list.len()) - in_start),
+                src_only_in,
                 out_keys: (out_start, idx(out_key_list.len()) - out_start),
                 tp_res: res as u32,
                 tp: instr.tp.unwrap_or(0.0),
@@ -774,6 +810,8 @@ impl Prep {
                 port0: alu_port0,
                 port_list: alu_port_list,
                 in_keys: (rsp_in, 1),
+                // (RSP is also the output)
+                src_only_in: 0,
                 out_keys: (rsp_out, 1),
                 tp_res: res as u32,
                 tp: instr.tp.unwrap_or(0.0),
@@ -879,6 +917,15 @@ impl Prep {
             if is_fast_add(s) {
                 flags |= inf::FAST_ADD;
             }
+            if is_aes(s) {
+                flags |= inf::AES;
+            }
+            if is_vec_op(s) {
+                flags |= inf::VEC_OP;
+            }
+            if s.starts_with("SHA1RNDS4") {
+                flags |= inf::SHA1RNDS4;
+            }
             let out_regs_start = idx(out_reg_list.len());
             out_reg_list.extend(out_regs.iter().map(|r| (r.0, r.1)));
             let in_regs_start = idx(in_reg_list.len());
@@ -941,7 +988,7 @@ impl Prep {
 
 #[cfg(test)]
 mod tests {
-    use super::{inf, vector_domain};
+    use super::{inf, is_aes, is_vec_op, vector_domain};
     use std::io::{BufRead, BufReader};
 
     /// `vector_domain` against the reference's `vectorDomain` for every instruction string of every instruction table
@@ -973,5 +1020,32 @@ mod tests {
         assert!(wrong.is_empty(), "{} of {} strings differ:\n  {}", wrong.len(), count.iter().sum::<usize>(), wrong.join("\n  "));
         // the file is the whole list (15,990 strings in round 13), and every domain occurs in it
         assert!(count.iter().sum::<usize>() >= 15_990 && count.iter().all(|&n| n > 0), "{count:?}");
+    }
+
+    /// `is_aes` and `is_vec_op` against the reference's `isAES` and `isVecOp` for every instruction string of every instruction
+    /// table (`tests/instr_classes.txt.gz`: 'a' for an AES round, 'v' for a vector operation, 'av' or '-', a tab, the string;
+    /// written by `tools/export_instr_classes.py`)
+    #[test]
+    fn the_aes_and_vector_classes_are_the_reference_s_for_every_instruction_string() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/instr_classes.txt.gz");
+        let file = std::fs::File::open(path).expect("crates/wuica-core/tests/instr_classes.txt.gz");
+        let (mut n, mut n_aes, mut n_vec) = (0usize, 0usize, 0usize);
+        let mut wrong = Vec::new();
+        for line in BufReader::new(flate2::read::GzDecoder::new(file)).lines() {
+            let line = line.unwrap();
+            let (class, instr_str) = line.split_once('\t').expect("class, tab, instruction string");
+            let (aes, vec) = (class.contains('a'), class.contains('v'));
+            assert!(matches!(class, "-" | "a" | "v" | "av"), "unknown class {class:?}");
+            n += 1;
+            n_aes += aes as usize;
+            n_vec += vec as usize;
+            if is_aes(instr_str) != aes || is_vec_op(instr_str) != vec {
+                wrong.push(format!("{instr_str}: AES {}, vector {} (reference: {class})", is_aes(instr_str), is_vec_op(instr_str)));
+            }
+        }
+        println!("{n} instruction strings: {n_aes} AES rounds, {n_vec} vector operations");
+        assert!(wrong.is_empty(), "{} of {n} strings differ:\n  {}", wrong.len(), wrong.join("\n  "));
+        // the file is the whole list (15,990 strings in round 14), with AES rounds and vector operations in it
+        assert!(n >= 15_990 && n_aes > 0 && n_vec > n_aes, "{n} {n_aes} {n_vec}");
     }
 }
