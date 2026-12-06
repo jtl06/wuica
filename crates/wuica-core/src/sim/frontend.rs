@@ -9,7 +9,7 @@
 use super::prep::{inf, pf, NONE};
 use super::idx;
 use super::{crash, FxHashSet, Sim, SimError, UopSource};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 /// a cache block: the instruction instances `.0 .. .1`
 pub(crate) type Block = (u32, u32);
@@ -159,6 +159,15 @@ impl AddressSet {
         match self.offset(a) {
             Some(off) => self.bits[off / 64] & (1 << (off % 64)) != 0,
             None => !self.other.is_empty() && self.other.contains(&a),
+        }
+    }
+
+    fn remove(&mut self, a: i64) {
+        match self.offset(a) {
+            Some(off) => self.bits[off / 64] &= !(1 << (off % 64)),
+            None => {
+                self.other.remove(&a);
+            }
         }
     }
 }
@@ -551,11 +560,68 @@ impl<'a> Sim<'a> {
             }
         } else {
             self.find_cacheable_addresses(&cache_blocks_for_first_round);
+            if let Some(sets) = self.cfg.dsb_sets {
+                self.apply_dsb_sets(&cache_blocks_for_first_round, sets)?;
+            }
             for &cache_block in &cache_blocks_for_first_round {
                 self.add_new_cache_block(cache_block);
             }
             if self.fe.addresses_in_dsb.contains(self.fe.alignment_offset) {
                 self.fe.uop_source = Some(UopSource::Dsb);
+            }
+        }
+        Ok(())
+    }
+
+    /// The per-set capacity of the uop cache (`DSBSets`, in `FrontEnd.__init__`): a 64-byte block of the body goes to the set that
+    /// the line of its last instruction selects (counted from the line of the body's first instruction), and its entries count
+    /// against `DSBSetWays`. In a set that needs more, only its first blocks (in body order) up to `DSBSetRetain` entries stay
+    /// cached. The front end leaves the uop cache at the first block that is not cached and returns only at the loop branch, so
+    /// every block from that one on is decoded.
+    fn apply_dsb_sets(&mut self, cache_blocks: &[Block], sets: i64) -> Result<(), SimError> {
+        let ways = self.cfg.dsb_set_ways;
+        let retain = self.cfg.dsb_set_retain;
+        // unreachable: a loop body has an instruction, and a cache block is not empty
+        if cache_blocks.iter().any(|b| b.0 >= b.1) {
+            return Err(crash("IndexError: list index out of range"));
+        }
+        if sets == 0 {
+            return Err(crash("ZeroDivisionError: integer division or modulo by zero"));
+        }
+        let base = self.inst_addr(cache_blocks[0].0).div_euclid(64);
+        // Python's %: the result has the sign of the divisor
+        let set_of = |line: i64| {
+            let r = (line - base) % sets;
+            if r != 0 && (r < 0) != (sets < 0) {
+                r + sets
+            } else {
+                r
+            }
+        };
+        let block_sets: Vec<i64> = cache_blocks.iter().map(|b| set_of(self.inst_addr(b.1 - 1).div_euclid(64))).collect();
+        let entries: Vec<i64> = cache_blocks.iter().map(|&b| self.n_dsb_blocks(&block_vec(b)) as i64).collect();
+        let mut demand: BTreeMap<i64, i64> = BTreeMap::new();
+        for (st, n) in block_sets.iter().zip(&entries) {
+            *demand.entry(*st).or_insert(0) += n;
+        }
+        let mut used: BTreeMap<i64, i64> = BTreeMap::new();
+        let mut hole = false;
+        for (i, &b) in cache_blocks.iter().enumerate() {
+            let st = block_sets[i];
+            if demand[&st] > ways {
+                // (a block that does not fit is not cached; a later, smaller block of the set can still fit)
+                let u = used.entry(st).or_insert(0);
+                if *u + entries[i] <= retain {
+                    *u += entries[i];
+                } else {
+                    hole = true;
+                }
+            }
+            if hole {
+                for inst in b.0..b.1 {
+                    let a = self.inst_addr(inst);
+                    self.fe.addresses_in_dsb.remove(a);
+                }
             }
         }
         Ok(())
