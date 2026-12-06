@@ -1,7 +1,54 @@
-# Accuracy of the experimental models: rounds 6 to 12
+# Accuracy of the experimental models: rounds 6 to 13
 
 The results, changes and method of the model rounds before the current one, as they were written at the time. The current
 numbers, the policy and the known errors are in [ACCURACY.md](ACCURACY.md).
+
+## Round 13
+
+"Before" is the fork's `improve-r12` at `aee92a7` (branch `model-r12`), "after" is `improve-r13` at `ba47b19` (branch `model-r13`),
+whose model is that of `a28292c`: `ba47b19` only adds the entry in `CHANGES.md`. Round 13 changed only ZEN3 and added no parameter.
+Each correction was measured with probe loops on the Ryzen 7 7735U and kept because the model was wrong on them, not for a score;
+the fork's commit messages and `CHANGES.md` have the measurements. The three corrections:
+
+- A prefetch is one load, without the ALU uop the generated data gave it (`d30a604`; three `add` and k prefetches run at 1.00 cycle
+  for k up to 2 and at 2.00 for k = 4 and 6; 25 of 25 probes within 5 %, 10 before).
+- `movq` between two vector registers is an integer-domain operation (`9ce2ba9`).
+- The shuffles of floating-point vectors are integer-domain operations, and `movss` and `movsd` between two vector registers are
+  floating-point operations (`a28292c`; both under "FP mixes and lane-crossing permutes" above).
+
+On the development split (961 loops), 89 predictions changed, 51 of them toward the measurement (their mean error went from 7.6 to
+5.7 %). The share within 10 % per library stayed at 76.1 % (76.09 to 76.05; per loop 74.6 to 74.8 %, 10 loops in and 8 out), the
+loops within 5 % went from 538 to 552 and the MAPE from 7.6 to 7.4 %. The loops that left the 10 % band are integer code that
+shuffles with `shufps` (random123 philox, blake3 sse2) and loops with a prefetch beside a multiply (abseil lowlevelhash): they were
+predicted too fast before, and the corrections remove a delay or an ALU uop that the hardware does not have. The held-out split of
+the real hot loops was not scored again. The numbers below are those of the accuracy gate (the held-out sets of rounds 9 and 10,
+the dogfood loops), which wuica reproduces exactly; 15 of their ZEN3 predictions changed (10 in bhive6, 5 in bhive5).
+
+### ZEN3 — measured on a Ryzen 7 7735U (Zen 3+)
+
+| Set | Loops | Tool | ≤5% | ≤10% | ≤20% | MAPE |
+|---|---:|---|---:|---:|---:|---:|
+| random loops (holdout8) | 1956 | uiCA ZEN3, before | 77.1% | 86.4% | 94.9% | 3.7% |
+|  |  | uiCA ZEN3, after | 77.1% | 86.4% | 94.9% | 3.7% |
+| real-code blocks (bhive6) | 1895 | uiCA ZEN3, before | 85.6% | 89.4% | 93.2% | 3.8% |
+|  |  | uiCA ZEN3, after | 85.9% | 89.6% | 93.4% | 3.7% |
+| random loops (holdout7) | 1960 | uiCA ZEN3, before | 76.2% | 85.6% | 94.9% | 3.9% |
+|  |  | uiCA ZEN3, after | 76.2% | 85.6% | 94.9% | 3.9% |
+| real-code blocks (bhive5) | 1941 | uiCA ZEN3, before | 85.6% | 88.5% | 93.7% | 3.7% |
+|  |  | uiCA ZEN3, after | 85.7% | 88.6% | 93.8% | 3.7% |
+
+The 21 dogfood loops (ZEN3, not gated): within 10 % 81.0 % before and after (MAPE 5.1 %).
+
+### ADL-P and ICX
+
+Rounds 12 and 13 changed no prediction of these models; their numbers were those of round 11.
+
+| Set | ADL-P: loops | ≤5% | ≤10% | ≤20% | MAPE | ICX: loops | ≤5% | ≤10% | ≤20% | MAPE |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| random loops (holdout8) | 1923 | 83.7% | 90.8% | 97.0% | 2.6% | 1867 | 70.8% | 86.0% | 98.5% | 3.6% |
+| real-code blocks (bhive6) | 1837 | 89.3% | 92.1% | 94.2% | 3.5% | 1869 | 81.3% | 88.6% | 96.3% | 3.3% |
+| random loops (holdout7) | 1933 | 82.9% | 90.9% | 96.8% | 2.8% | 1879 | 70.7% | 85.9% | 98.0% | 3.9% |
+| real-code blocks (bhive5) | 1896 | 89.2% | 93.4% | 95.3% | 3.9% | 1928 | 81.8% | 89.8% | 96.8% | 3.0% |
 
 ## Round 12
 

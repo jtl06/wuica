@@ -98,7 +98,9 @@ within 10 % of the measurement, averaged per library:
 | `ZEN3` | Ryzen 7 7735U, a Zen 3+ laptop chip | 558 | 72 % | 45 % (`znver3`) |
 
 The `ZEN3` share is from the second scoring of the held-out set, after model round 12 (the first, after round 11, gave 64 %).
-Model round 13, which corrected a few instruction forms of `ZEN3`, was not scored on it again.
+Model round 13, which corrected a few instruction forms of `ZEN3`, was not scored on it again. Neither was model round 14, which
+changed only `ICX`: its share is that of round 11's model, and on the development part of the benchmark round 14 took `ICX` from
+77 to 84 %.
 
 Treat a prediction as an estimate to reason with, not as a measurement. It says where the limit is and whether a change
 should help; check the changes that matter with `perf`. The model assumes data in the L1 cache and perfectly predicted

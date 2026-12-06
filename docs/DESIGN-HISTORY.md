@@ -1,7 +1,7 @@
-# The reference in model rounds 7 to 12
+# The reference in model rounds 7 to 13
 
 What each earlier model round added to the reference and where it is ported, as written at the time. The current reference
-(round 13) is described in [DESIGN.md](DESIGN.md#reference).
+(round 14) is described in [DESIGN.md](DESIGN.md#reference).
 
 On the branch `model-r7`, the reference is the fork's branch `improve-r7`, with the model at `f4a7868`: the model changes of
 round 7 (see docs/ACCURACY.md) on top of `improve-r6` (`21b0b17`), which merged the round-6 model with `crash-fixes`. Its data
@@ -67,3 +67,16 @@ the old one; only ZEN3 switches them on. New since round 11:
 - no change in the data: the instruction tables are identical to those of round 11, and `uarch.json` has the two new fields in every
   configuration and the new values in ZEN3.
 The parameters are checked one at a time in `crates/wuica/tests/model_r12.rs` (those of round 11 in `model_r11.rs`).
+
+On the branch `model-r13`, the reference is the fork's branch `improve-r13` at `ba47b19` (the changes of round 13 on top of
+`improve-r12`, model at `a28292c`). Round 13 adds no parameter. It corrects two things for ZEN3, both measured with
+probe loops on the Ryzen 7 7735U (`docs/ACCURACY.md`, "Round 13"):
+- `vectorDomain` (`uiCA.py`), which `domainBypassDelay` reads (ZEN3: 1; 0 in every other configuration, so no other configuration
+  can change): `MOVQ` between two vector registers is an integer-domain operation; so are the shuffles, unpacks and immediate blends
+  of floating-point vectors listed by mnemonic in `INT_DOMAIN_FP_SHUFFLES` (`SHUFPS`, `SHUFPD`, `UNPCK*PS/PD`, `BLENDPS`, `MOVLHPS`,
+  `MOVHLPS`, `MOVSHDUP`, `MOVSLDUP`, `MOVDDUP`, `INSERTPS`, with or without the leading V); `MOVSS` and `MOVSD` between two vector
+  registers are floating-point operations. `sim/prep.rs` (`vector_domain`, with the same tests in the same order); its unit test
+  compares it with the reference's function on every instruction string of every instruction table
+  (`crates/wuica-core/tests/vector_domain.txt.gz`, written by `tools/export_vector_domains.py`);
+- the instruction data (`convertXML.py`): the six ZEN3 prefetch forms are one load uop, without the ALU uop they had. No code of the
+  port changes for it. Every other table and `uarch.json` are byte-identical to those of round 12.

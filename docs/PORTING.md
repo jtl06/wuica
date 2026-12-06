@@ -159,7 +159,11 @@ of holdout7 and bhive5 given as `holdout7:/data/projects/uica-r9/microbench/meas
 holdout8 and bhive6 as `holdout8:/data/projects/uica-r10/microbench/measurements/fuzz` and `bhive6:...` (as rounds 11 and 12 did). The
 table came out byte-identical to that of rounds 11 and 12, since it depends only on the measurements and the caches, and the gate's
 accepted numbers equal the reference's (`/data/projects/wuica-r13/acc/accuracy_reference.json`) for every set and CPU; only ZEN3's
-numbers on bhive5 and bhive6 changed, and none of ADL-P and ICX. The table's first line is
+numbers on bhive5 and bhive6 changed, and none of ADL-P and ICX. Round 14 ran it the same way in `/data/projects/wuica-r14/uica/microbench`
+(output in `/data/projects/wuica-r14/acc`): the table is byte-identical again, and only ICX's numbers changed (within 10 %: holdout7
+1,615 to 1,612 of 1,879 loops, bhive5 1,731 to 1,726 of 1,928, holdout8 1,606 of 1,867 unchanged, bhive6 1,655 to 1,651 of 1,869;
+within 5 %: 1,328 to 1,335, 1,578 to 1,583, 1,322 to 1,323, 1,519 to 1,525). The gate failed on them, was accepted, and its
+accepted numbers equal the reference's for all 12 gated pairs of set and CPU. The table's first line is
 a header (format, analysis options, and per set the rounding of the prediction); then comes one line per loop: set, name,
 machine code, analysis mode, and the measured cycles per CPU where the loop counts. When the model changes on purpose, accept
 the gate's new numbers with `WUICA_ACCURACY_ACCEPT=1 cargo test --release -p wuica --test accuracy_gate` (this rewrites
@@ -434,9 +438,11 @@ Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 
 
 ## The reference
 
-The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `improve-r13` (commit `ba47b19`, pushed; worktree
-`/data/projects/uica-r13` on the reference machine): the corrections of round 13 (the data at `d30a604`, the model at `a28292c`;
-`ba47b19` only adds the entry in `CHANGES.md`; see `docs/ACCURACY.md` and the fork's `CHANGES.md`) on top of `improve-r12` (`aee92a7`,
+The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `improve-r14` (commit `2af510d`, not pushed yet; worktree
+`/data/projects/icx-r14/uica-queues` on the reference machine, branch `icx-r14-queues` at the same commit): the three ICX mechanisms
+of round 14 (`c421e94`, `6f4722f`, the model at `aced137`; `2af510d` only adds the entry in `CHANGES.md`; see `docs/ACCURACY.md` and
+the fork's `CHANGES.md`) on top of `improve-r13` (`ba47b19`, pushed: the corrections of round 13, the data at `d30a604`, the model at
+`a28292c`) on top of `improve-r12` (`aee92a7`,
 pushed: the model changes of round 12, model at `377cf6a`; `a42d97a` and `aee92a7` only add the probe loops and `CHANGES.md`) on top of
 `improve-r11` (model and data at
 `5429430`, pushed: the changes of round 11) on top of `improve-r10` (model `7301b04`: the change of round 10) on top of
@@ -484,9 +490,9 @@ with `"error": "InputError: <message>"` must give an error with the text `<messa
 **Extra set** (same formats; files `fixtures/decode_fixtures_extra.jsonl.gz`, `fixtures/generated/extra_instr_fixtures.jsonl.gz`,
 `fixtures/generated/extra_sim_fixtures.jsonl.gz`; sources in `fixtures/extra-src/x_*.s`): 36 hand-written blocks, six more
 since round 9 (`x_r9_*.s`), four more since round 10 (`x_r10_*.s`), six more since round 11 (`x_r11_*.s`), five more since round 12
-(`x_r12_*.s`) and four more since round 13 (`x_r13_*.s`), all for paths that the main corpus does not reach (ZMM registers, stack operations, high-8 registers, LCP, lock, rep, fences, microcode, x87,
+(`x_r12_*.s`), four more since round 13 (`x_r13_*.s`) and three more since round 14 (`x_r14_*.s`), all for paths that the main corpus does not reach (ZMM registers, stack operations, high-8 registers, LCP, lock, rep, fences, microcode, x87,
 ..., and four blocks for the crash fixes: `x_dsb_fused_mid*.s`, `x_push_mem_pair.s`, `x_stack_init.s`). Each block has all
-option variants and, for some cases, the `-json` output: 10431 simulation cases, 1159 of them with the `-json` output, and 5795
+option variants and, for some cases, the `-json` output: 10944 simulation cases, 1216 of them with the `-json` output, and 6080
 instruction-object cases. Every case was run in a new process (`FRESH=1`), like a run of the command-line tool, because the
 reference modifies its instruction tables in place for code that uses ZMM registers: within one process, earlier cases can
 change later ones (the main set has no ZMM code).
@@ -496,7 +502,23 @@ options, each with the `-json` output; made with `REPLAY=<the previous file> too
 simulation fixture test reads it with `WUICA_SET=more WUICA_MORE_SIM_FIXTURES=<path>`; `scripts/check.sh full` runs it if the file
 is present.
 
-Current sets: exported from the fork's `improve-r13` (`ba47b19`) on the reference machine with `/data/projects/wuica-r13/export_r13.sh`
+Current sets: exported from the fork's `improve-r14` (`2af510d`) on the reference machine with `/data/projects/wuica-r14/export_r14.sh`
+(`PYTHONHASHSEED=0`) into `/data/projects/wuica-r14/r14` (`data/`, `fix/`, the accuracy table in `/data/projects/wuica-r14/acc`, the
+one-parameter case files in `cases` and `r11cases`; a copy on the development Mac in `~/Documents/blackedge/wuica-r14-exports/r14`,
+with the archive of the data asset beside it). The uiCA tree is `/data/projects/wuica-r14/uica`, a `git archive` of `2af510d` with the
+`xed` module and `instrData/` of round 13's tree (round 14 changes no table: all 15 exported tables are byte-identical to round 13's,
+and `uarch.json` differs in the six new keys of every configuration and in ICX's `schedulerQueues`). Against round 13's fixtures
+(`tools/fixcmp14.py` in that folder) every case of a configuration other than ICX is byte-identical; of ICX's simulation cases 246 of
+the main set, 355 of the extra set and 109 of the set `more` differ, and no instruction-object case does. The sources of the extra
+blocks are those of round 13 plus three of round 14 (`x_r14_*.s`; the extra set now has 64 blocks, 285 more instruction-object and 513
+more simulation cases, and its decoder fixtures go from 732 to 768 cases): `x_r14_aes.s`, legacy AES rounds between integer,
+floating-point and shuffle operations, with a memory source, a store, `aesimc` and a hop through a general-purpose register;
+`x_r14_aes_vex.s`, the VEX forms with three operands, a memory source, a store and `vpextrq`/`vpinsrq`; `x_r14_sha.s`, `sha1rnds4`
+fed through its destination and through its second source by `paddd`, `sha1nexte`, an eliminated move, itself and a load, with
+`sha1msg1` and `sha1msg2`. The per-set uop cache has no block in the extra set (a body that overfills one of ICX's 64 sets is 4 KiB
+or more); its bodies are in the one-parameter cases below.
+
+Round 13's sets were exported from the fork's `improve-r13` (`ba47b19`) on the reference machine with `/data/projects/wuica-r13/export_r13.sh`
 into `/data/projects/wuica-r13/r13` (`data/`, `fix/`, and the accuracy table in `/data/projects/wuica-r13/acc`; a copy on the
 development Mac in `~/Documents/blackedge/wuica-r13-exports/r13`, with the archive of the data asset beside it). The uiCA tree is
 `/data/projects/wuica-r13/uica`, a `git archive` of `ba47b19` with the `xed` module copied and `instrData/` generated with
@@ -551,6 +573,8 @@ the test fails
   ZEN3's configuration, which now has the round-12 parameters: the cases of the first file are unchanged, and 32 ZEN3 cases of the
   boundary file differ (every other line is byte-identical). They were made once more with the reference of round 13 (`ba47b19`): the
   first file is unchanged, and one ZEN3 case of the boundary file differs (a fast-add block with a store, in its text and not in its
+  throughput). And again with the reference of round 14 (`2af510d`), because their ICX cases start from ICX's configuration, which now
+  has the round-14 parameters: the first file is unchanged in content, and 15 ICX cases of the boundary file differ (6 in their
   throughput).
 
 **Model round 12, one parameter at a time** (`crates/wuica/tests/model_r12.rs`; `model_r12.jsonl.gz` and `model_r12_boundary.jsonl.gz`,
@@ -575,13 +599,48 @@ dropped (base and index alone complex) 0 and 35; a scale without an index counte
 keys matched by equality instead of by prefix 9 and 18; the first matching key winning 0 and 2; keys named after another resource given
 a resource of their own 1 and 5; a scheduler queue full one entry early 7 and 62. Both files were made again with the reference of
 round 13 (`ba47b19`): the first is unchanged, and the three ZEN3 cases of the boundary file with a prefetch differ in their text (the
-prefetch is one uop now), not in their throughput.
+prefetch is one uop now), not in their throughput. And again with the reference of round 14 (`2af510d`): one ICX case of the first
+file differs (in its throughput) and 12 ICX cases of the boundary file (in their text).
 
 **Model round 13** has no parameter to switch. Its rule is checked on every instruction string: the unit test of `vector_domain`
 (`crates/wuica-core/src/sim/prep.rs`) compares it with the reference's `vectorDomain` for the 15,990 distinct instruction strings of
 all instruction tables (`crates/wuica-core/tests/vector_domain.txt.gz`, made with `tools/export_vector_domains.py UICA_DIR OUT` on the
 reference machine; 235 of them changed their domain in round 13, 76 of ZEN3's own 3,754). The blocks `x_r13_*.s` of the extra set run
 the rule through the simulator.
+
+**Model round 14, one parameter at a time** (`crates/wuica/tests/model_r14.rs`; `model_r14.jsonl.gz` and `model_r14_boundary.jsonl.gz`,
+both made by `tools/gen_model_r14_cases.py UICA_DIR EXTRA_OBJ_DIR OUT_DIR` on the reference machine, each case in a new process;
+`EXTRA_OBJ_DIR`: the object files of `x_r14_*.s` and `x_r12_queue.s`). The first file has 33 cases: `aesBypassDelay` switched on in
+SKL, HSW (2), ADL-P (also with the simple front end) and ZEN3, off and 3 in ICX; `shaSrcBypassDelay` on in ICL and ADL-P (3), off in
+ICX; `regLatencyOverrides` for `SHA1RNDS4` in ICL and ZEN3, for `AESENC` and `PXOR` in SKL, and none in ICX; `DSBSets` with 1 to 3
+sets on a body of six lines in SKL, ICL and HSW and with ICX's values on a 4.2 KiB body in ADL-P (whose loop stream detector takes
+the six lines); in ICX no sets on bodies of 4.2 KiB of 2- and 3-byte NOPs and 8.5 KiB of 5-byte NOPs, 6 retained entries, and 32
+sets of 12; ICX without queues and with smaller ones. Each case must change the result of its block. The boundary file has 710
+small blocks: 18 pairs of producer and consumer for the AES rule on a chain through `xmm0` (another round, integer, floating-point
+and shuffle operations, the round key from another operation, `aesimc` and `aeskeygenassist`, a memory source, the key from a load,
+an address from an instruction without vector operands, a store, a hop through `rax`, eliminated moves, flags, the VEX forms) with
+ICX's delay, 2 and -1 in ICX, 1 in SKL and in ZEN3, and four 256- and 512-bit rounds (one with a mask between) in ICX and ICL; 13
+blocks for the second source of `SHA1RNDS4` (from itself through an eliminated move, from `paddd`, the destination from `paddd`,
+source and destination one register, from another `SHA1RNDS4`, from `sha1nexte`, a memory source, a source from a load, through
+`rax`, the other SHA instructions) with ICX's values, delays of 3 and -1, the delay without the latency, ADL-P, and overrides of 7,
+of two entries for one string, of the memory form and of 0; 11 blocks for latency overrides of other forms (multiplies, a zero
+idiom, load-op and read-modify-write forms, flags in and out, `shld`, LEA, a divide) with four sets of overrides, one of which
+matches nothing; 8 bodies of four to eight 64-byte lines of 2, 3, 4 and 6 entries with 25 settings of sets, entries per set and
+retained entries (1 to 5 and 64 sets, a negative number of sets, more retained entries than a set has, none; SKL, ICL, HSW, ADL-P
+and ZEN3, where the rule does nothing), at two alignments; and windows of 28 to 56 waiting `add`, load and store fillers around
+the size at which each of ICX's queues stops issue, also with queues one entry smaller and larger. With each of 14 deliberate
+changes of the port the test fails (`tools/r14_breaks/`; failing cases of the first file and of the boundary file): the AES delay
+also for a store-data uop 0 and 5; a load uop counted as producer 0 and 5; only out of a round, not into one 7 and 71; a producer
+that is not a vector instruction counted 0 and 4; the `LAST` forms not rounds 7 and 15; an instruction with only ZMM operands not a
+vector instruction 0 and 9; a load counted as producer of `SHA1RNDS4`'s source 0 and 8; the source from another `SHA1RNDS4` delayed
+4 and 15; the destination delayed too 3 and 14; memory and address latencies overridden too 0 and 4; the first of two entries
+winning 0 and 11; a set that is exactly full counted as overfilled 0 and 21; one retained entry less 5 and 82; the per-set rule
+not applied 12 and 250. (The test of the consumer in the AES rule cannot be broken visibly: every instruction that reads the
+result of a round names a vector register.) Without the round's code 30 of the 33 and 422 of the first 691 boundary cases fail.
+The two string rules of the AES delay are also checked on every instruction string: the unit test of `is_aes` and `is_vec_op`
+(`crates/wuica-core/src/sim/prep.rs`) compares them with the reference's `isAES` and `isVecOp` for the 15,990 distinct instruction
+strings of all tables (`crates/wuica-core/tests/instr_classes.txt.gz`, made with `tools/export_instr_classes.py UICA_DIR OUT`; 48
+AES rounds, 13,789 vector operations). The fuzzer was not run for this round.
 
 
 The decoded records of a case are found in the decode fixtures by `file` and the chip `configs[arch].XEDName`.
