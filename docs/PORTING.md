@@ -438,7 +438,7 @@ Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 
 
 ## The reference
 
-The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `improve-r14` (commit `2af510d`, not pushed yet; worktree
+The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `improve-r14` (commit `2af510d`, pushed; worktree
 `/data/projects/icx-r14/uica-queues` on the reference machine, branch `icx-r14-queues` at the same commit): the three ICX mechanisms
 of round 14 (`c421e94`, `6f4722f`, the model at `aced137`; `2af510d` only adds the entry in `CHANGES.md`; see `docs/ACCURACY.md` and
 the fork's `CHANGES.md`) on top of `improve-r13` (`ba47b19`, pushed: the corrections of round 13, the data at `d30a604`, the model at
