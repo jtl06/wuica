@@ -75,6 +75,8 @@ AES = [
    ('aes_imc', ['aesimc xmm0, xmm0', 'aesenc xmm0, xmm15']),                         # AESIMC is not a round
    ('aes_kga', ['aeskeygenassist xmm1, xmm0, 1', 'aesenc xmm0, xmm1']),
    ('aes_load', ['aesenc xmm0, xmmword ptr [rdi]', 'pxor xmm0, xmmword ptr [rdi+16]']),   # a load uop as producer: no delay
+   ('aes_ldkey', ['movq rax, xmm0', 'and eax, 0xff0', 'movdqa xmm1, xmmword ptr [rdi+rax]', 'aesenc xmm0, xmm1']),   # the key from a load
+   ('aes_addr', ['movq rax, xmm0', 'and eax, 0xff0', 'aesenc xmm0, xmmword ptr [rdi+rax]']),   # the address from an instruction without vector operands: no delay
    ('aes_store', ['aesenc xmm0, xmm15', 'movdqa xmmword ptr [rsi], xmm0', 'pxor xmm0, xmmword ptr [rsi]']),   # store data: no delay
    ('aes_gpr', ['aesenc xmm0, xmm15', 'movq rax, xmm0', 'add rax, 1', 'movq xmm0, rax']),  # MOVQ names XMM, ADD does not
    ('aes_pinsr', ['aesenc xmm0, xmm15', 'pextrq rax, xmm0, 1', 'pinsrq xmm0, rax, 0']),
@@ -105,6 +107,7 @@ SHA = [
    ('sha_two', ['sha1rnds4 xmm1, xmm0, 0', 'sha1rnds4 xmm0, xmm1, 1']),              # the source from SHA1RNDS4: no delay
    ('sha_nexte', ['sha1nexte xmm1, xmm0', 'sha1rnds4 xmm0, xmm1, 2']),
    ('sha_load', ['sha1rnds4 xmm0, xmmword ptr [rdi], 0', 'pxor xmm0, xmm14']),       # a load uop as producer: no delay
+   ('sha_ldsrc', ['movq rax, xmm0', 'and eax, 0xff0', 'movdqa xmm1, xmmword ptr [rdi+rax]', 'sha1rnds4 xmm0, xmm1, 0']),   # the source from a load
    ('sha_gpr', ['movq rax, xmm0', 'movq xmm1, rax', 'sha1rnds4 xmm0, xmm1, 1']),
    ('sha_msg', ['sha1msg1 xmm1, xmm0', 'sha1msg2 xmm1, xmm0', 'sha1rnds4 xmm0, xmm1, 0']),
    ('sha256', ['sha256rnds2 xmm1, xmm2', 'paddd xmm0, xmm1', 'sha256msg1 xmm2, xmm0']),   # other SHA instructions: not in the rule
