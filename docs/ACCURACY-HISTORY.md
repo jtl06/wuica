@@ -1,7 +1,53 @@
-# Accuracy of the experimental models: rounds 6 to 11
+# Accuracy of the experimental models: rounds 6 to 12
 
 The results, changes and method of the model rounds before the current one, as they were written at the time. The current
 numbers, the policy and the known errors are in [ACCURACY.md](ACCURACY.md).
+
+## Round 12
+
+"Before" is the fork's `improve-r11` at `5429430` (branch `model-r11`), "after" is `improve-r12` at `aee92a7` (branch `model-r12`),
+whose model is that of `377cf6a`: `a42d97a` and `aee92a7` only add the probe loops and `CHANGES.md`. Round 12 changed only ZEN3. It
+worked from the development split of the real hot loops and from probe loops measured on the Ryzen 7 7735U ("Known errors" in
+[ACCURACY.md](ACCURACY.md));
+the fork's `CHANGES.md` lists the probes, the development numbers of each change and what was measured and not kept. The three
+changes:
+
+- Loads whose address has a scaled index (scale 2, 4 or 8), or a base, an index and a displacement, take one cycle more
+  (`complexAddressLoadDelay`, `f900acd`).
+- Four integer scheduler queues of 26 entries, one per ALU with its AGU or with the branch unit; issue stops when a queue has no room
+  for a full issue group (`schedulerQueues`, a parameter of round 11, `34f5a2c`). The size is the one that puts the slowdowns of the
+  window probes where they were measured (AMD documents 24 entries).
+- The lane-crossing and ymm-widening instructions share one throughput limit (`sharedThroughputKeys`, `377cf6a`).
+
+On the development split (961 loops), the share within 10 % per library went from 70.9 to 76.1 % (per loop from 68.8 to 74.6 %, MAPE
+from 8.6 to 7.6 %). The numbers below are those of the accuracy gate (the held-out sets of rounds 9 and 10, the dogfood loops), which
+wuica reproduces exactly.
+
+### ZEN3 — measured on a Ryzen 7 7735U (Zen 3+)
+
+| Set | Loops | Tool | ≤5% | ≤10% | ≤20% | MAPE |
+|---|---:|---|---:|---:|---:|---:|
+| random loops (holdout8) | 1956 | uiCA ZEN3, before | 76.9% | 86.3% | 95.2% | 3.7% |
+|  |  | uiCA ZEN3, after | 77.1% | 86.4% | 94.9% | 3.7% |
+| real-code blocks (bhive6) | 1895 | uiCA ZEN3, before | 85.9% | 89.1% | 93.0% | 3.8% |
+|  |  | uiCA ZEN3, after | 85.6% | 89.4% | 93.2% | 3.8% |
+| random loops (holdout7) | 1960 | uiCA ZEN3, before | 75.9% | 85.5% | 95.0% | 4.0% |
+|  |  | uiCA ZEN3, after | 76.2% | 85.6% | 94.9% | 3.9% |
+| real-code blocks (bhive5) | 1941 | uiCA ZEN3, before | 85.8% | 88.3% | 93.5% | 3.8% |
+|  |  | uiCA ZEN3, after | 85.6% | 88.5% | 93.7% | 3.7% |
+
+The 21 dogfood loops (ZEN3, not gated): within 10 % 81.0 % before and after (MAPE 5.3 % before, 5.1 % after).
+
+### ADL-P and ICX
+
+Round 12 changed no prediction of these models; their numbers are those of round 11.
+
+| Set | ADL-P: loops | ≤5% | ≤10% | ≤20% | MAPE | ICX: loops | ≤5% | ≤10% | ≤20% | MAPE |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| random loops (holdout8) | 1923 | 83.7% | 90.8% | 97.0% | 2.6% | 1867 | 70.8% | 86.0% | 98.5% | 3.6% |
+| real-code blocks (bhive6) | 1837 | 89.3% | 92.1% | 94.2% | 3.5% | 1869 | 81.3% | 88.6% | 96.3% | 3.3% |
+| random loops (holdout7) | 1933 | 82.9% | 90.9% | 96.8% | 2.8% | 1879 | 70.7% | 85.9% | 98.0% | 3.9% |
+| real-code blocks (bhive5) | 1896 | 89.2% | 93.4% | 95.3% | 3.9% | 1928 | 81.8% | 89.8% | 96.8% | 3.0% |
 
 ## Round 11
 

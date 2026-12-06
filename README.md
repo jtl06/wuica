@@ -98,6 +98,7 @@ within 10 % of the measurement, averaged per library:
 | `ZEN3` | Ryzen 7 7735U, a Zen 3+ laptop chip | 558 | 72 % | 45 % (`znver3`) |
 
 The `ZEN3` share is from the second scoring of the held-out set, after model round 12 (the first, after round 11, gave 64 %).
+Model round 13, which corrected a few instruction forms of `ZEN3`, was not scored on it again.
 
 Treat a prediction as an estimate to reason with, not as a measurement. It says where the limit is and whether a change
 should help; check the changes that matter with `perf`. The model assumes data in the L1 cache and perfectly predicted
@@ -117,7 +118,7 @@ Runs on Zen 4, Zen 5, desktop Zen 3 and recent Intel cores would help most.
 Microarchitectures*, ICS 2022. Its official web version is [uiCA.uops.info](https://uiCA.uops.info). wuica is a separate project
 and not affiliated with it.
 
-- **The port is exact.** wuica reproduces the complete report of the Python uiCA, in the fork's version, on all 19,646 cases
+- **The port is exact.** wuica reproduces the complete report of the Python uiCA, in the fork's version, on all 20,330 cases
   of the port's test corpus, natively and as WebAssembly. It is about 40 times faster (1 ms per analysis against 40–55 ms).
   How that is checked: [docs/VERIFICATION.md](docs/VERIFICATION.md).
 - **The 12 models from Sandy Bridge to Rocket Lake are uiCA's.** The `ZEN3`, `ICX` and `ADL-P` models are prototypes of the fork

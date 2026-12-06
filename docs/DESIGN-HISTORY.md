@@ -1,7 +1,7 @@
-# The reference in model rounds 7 to 11
+# The reference in model rounds 7 to 12
 
 What each earlier model round added to the reference and where it is ported, as written at the time. The current reference
-(round 12) is described in [DESIGN.md](DESIGN.md#reference).
+(round 13) is described in [DESIGN.md](DESIGN.md#reference).
 
 On the branch `model-r7`, the reference is the fork's branch `improve-r7`, with the model at `f4a7868`: the model changes of
 round 7 (see docs/ACCURACY.md) on top of `improve-r6` (`21b0b17`), which merged the round-6 model with `crash-fixes`. Its data
@@ -52,3 +52,18 @@ them on, and the original Intel models are unchanged. New since round 10:
   marked fusible on AMD, table corrections for ZEN3, ICX and ADL-P (also the keys `lat_SR` and `divC`), and ICX's 512-bit FP
   instructions on ports 0 and 5. The binary tables need no new format: the keys and port strings already exist (`WUICATBL` 1).
 The parameters are checked one at a time in `crates/wuica/tests/model_r11.rs`.
+
+On the branch `model-r12`, the reference is the fork's branch `improve-r12` at `aee92a7` (the changes of round 12 on top of
+`improve-r11`, model at `377cf6a`). As in round 11, every new behavior is a configuration parameter whose default keeps
+the old one; only ZEN3 switches them on. New since round 11:
+- `complexAddressLoadDelay` (`computeUopProperties` in `uiCA.py`): a load uop whose address has an index and either a scale above 1
+  or a base and a non-zero displacement gets this many cycles more latency on each output. `instr_builder.rs`
+  (`compute_uop_properties`), where the load uops are built;
+- `sharedThroughputKeys` (`getInstructions` in `instructions.py`): an instruction whose string starts with one of a key's prefixes
+  gets the key as its `TPKey` (the last key that matches). The key is a string like an instruction string (`TpKey::InstrStr`); a key
+  named 'div' or 'port' + p is the resource of that name in `blockedResources`, as in the reference. `instr_builder.rs`
+  (`get_instructions`), `sim/prep.rs` (the resource of a TP key), `sim/scheduler.rs`;
+- ZEN3's `schedulerQueues`, a parameter of round 11: four queues of 26 entries (the port code has no limit on the number of queues);
+- no change in the data: the instruction tables are identical to those of round 11, and `uarch.json` has the two new fields in every
+  configuration and the new values in ZEN3.
+The parameters are checked one at a time in `crates/wuica/tests/model_r12.rs` (those of round 11 in `model_r11.rs`).

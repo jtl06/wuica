@@ -153,13 +153,13 @@ not in git):
       holdout7:<improve-r9 tree>/microbench/measurements/fuzz bhive5:<improve-r9 tree>/microbench/measurements/fuzz \
       holdout8 bhive6 dogfood -reference=OUT/accuracy_reference.json
 
-`-reference` also writes the numbers the gate must reproduce, computed with the Python reference. Round 12 ran `accuracy_export.py` in
-the exported tree `/data/projects/wuica-r12/uica/microbench`, with the tree's `out_fuzz` a link to that of `improve-r10`, the caches
+`-reference` also writes the numbers the gate must reproduce, computed with the Python reference. Round 13 ran `accuracy_export.py` in
+the exported tree `/data/projects/wuica-r13/uica/microbench`, with the tree's `out_fuzz` a link to that of `improve-r10`, the caches
 of holdout7 and bhive5 given as `holdout7:/data/projects/uica-r9/microbench/measurements/fuzz` and `bhive5:...`, and those of
-holdout8 and bhive6 as `holdout8:/data/projects/uica-r10/microbench/measurements/fuzz` and `bhive6:...` (as round 11 did). The table
-came out byte-identical to round 11's, since it depends only on the measurements and the caches, and the gate's accepted numbers
-equal the reference's (`/data/projects/wuica-r12/acc/accuracy_reference.json`) for every set and CPU; those of ADL-P and ICX did not
-change. The table's first line is
+holdout8 and bhive6 as `holdout8:/data/projects/uica-r10/microbench/measurements/fuzz` and `bhive6:...` (as rounds 11 and 12 did). The
+table came out byte-identical to that of rounds 11 and 12, since it depends only on the measurements and the caches, and the gate's
+accepted numbers equal the reference's (`/data/projects/wuica-r13/acc/accuracy_reference.json`) for every set and CPU; only ZEN3's
+numbers on bhive5 and bhive6 changed, and none of ADL-P and ICX. The table's first line is
 a header (format, analysis options, and per set the rounding of the prediction); then comes one line per loop: set, name,
 machine code, analysis mode, and the measured cycles per CPU where the loop counts. When the model changes on purpose, accept
 the gate's new numbers with `WUICA_ACCURACY_ACCEPT=1 cargo test --release -p wuica --test accuracy_gate` (this rewrites
@@ -434,9 +434,11 @@ Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 
 
 ## The reference
 
-The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `improve-r12` (commit `aee92a7`, not pushed yet; worktree
-`/data/projects/uica-r12` on the reference machine): the model changes of round 12 (model at `377cf6a`; `a42d97a` and `aee92a7` only
-add the probe loops and `CHANGES.md`; see `docs/ACCURACY.md` and the fork's `CHANGES.md`) on top of `improve-r11` (model and data at
+The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `improve-r13` (commit `ba47b19`, not pushed yet; worktree
+`/data/projects/uica-r13` on the reference machine): the corrections of round 13 (the data at `d30a604`, the model at `a28292c`;
+`ba47b19` only adds the entry in `CHANGES.md`; see `docs/ACCURACY.md` and the fork's `CHANGES.md`) on top of `improve-r12` (`aee92a7`,
+pushed: the model changes of round 12, model at `377cf6a`; `a42d97a` and `aee92a7` only add the probe loops and `CHANGES.md`) on top of
+`improve-r11` (model and data at
 `5429430`, pushed: the changes of round 11) on top of `improve-r10` (model `7301b04`: the change of round 10) on top of
 `improve-r9` (model and data at `640e40e`, pushed; branch tip `5a07a40`) on top of `improve-r8` (model `c899be7`: the changes of
 round 8) on top of `improve-r7` (model `f4a7868`: the changes of round 7) on top of `improve-r6` (`21b0b17`). `improve-r6`
@@ -451,7 +453,8 @@ All fixtures in `fixtures/generated` are exported from the reference (`tools/exp
   `~/uica-zen/venv/bin/python`. The fixed reference is in `~/uica-zen/uiCA-crashfix` (branch `crash-fixes`), the unfixed one in
   `~/uica-zen/uiCA-perf`, `improve-r6` in `~/uica-zen/uiCA-r6`, `improve-r7` in `~/uica-zen/uiCA-r7`, `improve-r8` in
   `~/uica-zen/uiCA-r8`, `improve-r9` in `/data/projects/uica-r9`, `improve-r10` in `/data/projects/uica-r10`, `improve-r11` in
-  `/data/projects/uica-r11`, and the reference of this branch, `improve-r12`, in `/data/projects/uica-r12`. Never modify any of them. To add debug output, copy the directory
+  `/data/projects/uica-r11`, `improve-r12` in `/data/projects/uica-r12`, and the reference of this branch, `improve-r13`, in
+  `/data/projects/uica-r13`. Never modify any of them. To add debug output, copy the directory
   (e.g. to `~/uicaspeed/<name>/uiCA`, 60 MB) and edit the copy. Example:
   `cd ~/uica-zen/uiCA-perf && ~/uica-zen/venv/bin/python -c "import xed, uiCA; ..."`; the functions take the list returned by
   `xed.disasHex(hexString, chip=config.XEDName)`.
@@ -480,10 +483,10 @@ with `"error": "InputError: <message>"` must give an error with the text `<messa
 
 **Extra set** (same formats; files `fixtures/decode_fixtures_extra.jsonl.gz`, `fixtures/generated/extra_instr_fixtures.jsonl.gz`,
 `fixtures/generated/extra_sim_fixtures.jsonl.gz`; sources in `fixtures/extra-src/x_*.s`): 36 hand-written blocks, six more
-since round 9 (`x_r9_*.s`), four more since round 10 (`x_r10_*.s`), six more since round 11 (`x_r11_*.s`) and five more since round 12
-(`x_r12_*.s`), all for paths that the main corpus does not reach (ZMM registers, stack operations, high-8 registers, LCP, lock, rep, fences, microcode, x87,
+since round 9 (`x_r9_*.s`), four more since round 10 (`x_r10_*.s`), six more since round 11 (`x_r11_*.s`), five more since round 12
+(`x_r12_*.s`) and four more since round 13 (`x_r13_*.s`), all for paths that the main corpus does not reach (ZMM registers, stack operations, high-8 registers, LCP, lock, rep, fences, microcode, x87,
 ..., and four blocks for the crash fixes: `x_dsb_fused_mid*.s`, `x_push_mem_pair.s`, `x_stack_init.s`). Each block has all
-option variants and, for some cases, the `-json` output: 9747 simulation cases, 1083 of them with the `-json` output, and 5415
+option variants and, for some cases, the `-json` output: 10431 simulation cases, 1159 of them with the `-json` output, and 5795
 instruction-object cases. Every case was run in a new process (`FRESH=1`), like a run of the command-line tool, because the
 reference modifies its instruction tables in place for code that uses ZMM registers: within one process, earlier cases can
 change later ones (the main set has no ZMM code).
@@ -493,26 +496,33 @@ options, each with the `-json` output; made with `REPLAY=<the previous file> too
 simulation fixture test reads it with `WUICA_SET=more WUICA_MORE_SIM_FIXTURES=<path>`; `scripts/check.sh full` runs it if the file
 is present.
 
-Current sets: exported from the fork's `improve-r12` (`aee92a7`) on the reference machine with `/data/projects/wuica-r12/export_r12.sh`
-into `/data/projects/wuica-r12/r12` (`data/`, `fix/`, and the accuracy table in `/data/projects/wuica-r12/acc`; a copy on the development
-Mac in `~/Documents/blackedge/wuica-r12-exports/r12`, `data/`, `fix/`, `accuracy.jsonl.gz` and `accuracy_reference.json`). The uiCA tree
-is `/data/projects/wuica-r12/uica`, a `git archive` of `aee92a7` with the `xed` module copied and `instrData/` generated there with
-`PYTHONHASHSEED=0 ~/uica-zen/venv/bin/python convertXML.py ~/uica-zen/data/instructions.xml` (every table identical to the reference
-worktree's). The sources of the extra blocks are those of round 11 plus five of round 12 (`x_r12_*.s`: a chain of loads with scaled-index
-and base-index-displacement addresses, plain, load-op, sign-extending, vector and read-modify-write, and the same chain with the simple
-forms; a window of 32 `imul` that wait for a slow chain and fill one ZEN3 scheduler queue; two mixes of lane-crossing and ymm-widening
-instructions, one with memory forms and broadcasts; the extra set now has 57 blocks). The object files of the older blocks are those of
-round 11 (`/data/projects/wuica-r11/extra-src`): assembling `x_zmm_first.s` again gives other bytes than the exported object. The cases of
-the set `more` are replayed from `~/uicaspeed/wuica-fix-crash/final`. Compared with the export of `improve-r11` (`tools/compare_fixtures.py`
-and a count per configuration): every case of every configuration other than ZEN3 is byte-identical, and so are all instruction tables;
-of ZEN3, 31 of 424 instruction fixtures differ, 148 of 521 simulation fixtures, 35 of 260 extra instruction fixtures and 183 of 468 extra
-simulation fixtures (plus the cases of the new blocks: 25 instruction and 45 simulation cases per configuration), and 98 of 184 cases of
-the set `more`. `uarch.json` has the two new fields in every configuration and ZEN3's new values. `fixtures/decode_fixtures_extra.jsonl.gz`
-gained the decoder cases of the new blocks (684 cases; the 624 old ones are unchanged). CI needs these files as the data asset
-`ci-data-v10` (with the accuracy table); `ci/data-asset.txt` names it. Earlier sets: `crash-fixes` (`f85fcbd`) in
+Current sets: exported from the fork's `improve-r13` (`ba47b19`) on the reference machine with `/data/projects/wuica-r13/export_r13.sh`
+into `/data/projects/wuica-r13/r13` (`data/`, `fix/`, and the accuracy table in `/data/projects/wuica-r13/acc`). The uiCA tree is
+`/data/projects/wuica-r13/uica`, a `git archive` of `ba47b19` with the `xed` module copied and `instrData/` generated with
+`PYTHONHASHSEED=0 ~/uica-zen/venv/bin/python convertXML.py ~/uica-zen/data/instructions.xml` (in the reference worktree; every table
+but ZEN3's is byte-identical to round 12's, and ZEN3's differs in the six prefetch forms and nothing else). The sources of the extra
+blocks are those of round 12 plus four of round 13 (`x_r13_*.s`; the extra set now has 61 blocks): `x_r13_movq.s`, chains of `movq xmm,
+xmm` in its four encodings (the two `0F D6` forms as `.byte`) with floating-point adds and with `paddd`; `x_r13_shuf.s`, one chain of
+the 13 shuffles of `INT_DOMAIN_FP_SHUFFLES` and of `blendpd`, each followed by a floating-point add; `x_r13_shuf_vex.s`, VEX forms
+with ymm registers and memory sources beside floating-point adds, and `vshufpd`, `vunpckhps` and `vblendvps` beside integer adds;
+`x_r13_scalar.s`, `movss` and `movsd` between vector registers (legacy and VEX) beside integer adds, and the load and store forms.
+With the rule of round 12 in `vector_domain`, the simulation test fails on all 36 ZEN3 cases of these blocks (34 of them with another
+throughput) and on one case of the main set. The prefetch data have no block of their own: a block with prefetches fails
+`tests-js/web_asm_text.mjs`, because the page writes a prefetch as a `.byte` line (the decoder prints its operand as `zmmword ptr`,
+which the assembler does not take), so llvm-mca would not see it; the three ZEN3 prefetch cases of `model_r12_boundary.jsonl.gz`
+cover the new data. The object files of the older blocks are those of round 12 (`/data/projects/wuica-r12/extra-src`, which
+has those of round 11): assembling `x_zmm_first.s` again gives other bytes than the exported object. The cases of the set `more` are
+replayed from `~/uicaspeed/wuica-fix-crash/final`. Compared with the export of `improve-r12` (case by case, and a count per
+configuration; `/data/projects/wuica-r13/tools/fixcmp13.py`): every case of every configuration other than ZEN3 is byte-identical, and
+so are `uarch.json` and all instruction tables but ZEN3's; of ZEN3, one of 521 simulation fixtures of the main set differs (a block
+with a shuffle) and no instruction fixture, no case of the old extra blocks and no case of the set `more` (plus the cases of the new
+blocks: 20 instruction and 36 simulation cases per configuration). `fixtures/decode_fixtures_extra.jsonl.gz` gained the decoder
+cases of the new blocks (732 cases; the 684 old ones are unchanged). CI needs these files as the data asset `ci-data-v11` (with the
+accuracy table); `ci/data-asset.txt` names it. Earlier sets: `crash-fixes` (`f85fcbd`) in
 `~/uicaspeed/wuica-fix-crash/final`; `improve-r6` in `~/projects/wuica-r6/r6m`; `improve-r7` in `~/projects/wuica-r7/t1`; `improve-r8` in
 `~/projects/wuica-r8/r8`; `improve-r9` in `/data/projects/wuica-r9/r9`; `improve-r10` in `/data/projects/wuica-r10/r10`; `improve-r11` in
-`/data/projects/wuica-r11/r11b` (on the Mac `~/Documents/blackedge/wuica-r11-exports/r11b`).
+`/data/projects/wuica-r11/r11b` (on the Mac `~/Documents/blackedge/wuica-r11-exports/r11b`); `improve-r12` in
+`/data/projects/wuica-r12/r12` (on the Mac `~/Documents/blackedge/wuica-r12-exports/r12`).
 
 **Model round 11, one parameter at a time** (`crates/wuica/tests/model_r11.rs`, `model_r11.jsonl.gz`): the shipped configurations
 switch several round-11 parameters on at once, so the test runs 23 blocks with one parameter switched on in a configuration that does
@@ -538,7 +548,9 @@ the test fails
   fast-add delay (none of the review's 420 fast-add blocks differs either: a load uop's value only reaches its own instruction, and
   for a fast add that is a fast add). Both files were made again with the reference of round 12 (`aee92a7`), because their ZEN3 cases start from
   ZEN3's configuration, which now has the round-12 parameters: the cases of the first file are unchanged, and 32 ZEN3 cases of the
-  boundary file differ (every other line is byte-identical).
+  boundary file differ (every other line is byte-identical). They were made once more with the reference of round 13 (`ba47b19`): the
+  first file is unchanged, and one ZEN3 case of the boundary file differs (a fast-add block with a store, in its text and not in its
+  throughput).
 
 **Model round 12, one parameter at a time** (`crates/wuica/tests/model_r12.rs`; `model_r12.jsonl.gz` and `model_r12_boundary.jsonl.gz`,
 both made by `tools/gen_model_r12_cases.py UICA_DIR EXTRA_OBJ_DIR OUT_DIR` on the reference machine, each case in a new process;
@@ -560,7 +572,15 @@ changes of the port the test fails (`tools/r12_breaks/`: `breaks.py` lists them,
 cases of the first file and of the boundary file): an index with scale 1 counted as complex 0 and 40; the displacement condition
 dropped (base and index alone complex) 0 and 35; a scale without an index counted 0 and 16; a negative delay ignored (`> 0`) 0 and 18;
 keys matched by equality instead of by prefix 9 and 18; the first matching key winning 0 and 2; keys named after another resource given
-a resource of their own 1 and 5; a scheduler queue full one entry early 7 and 62.
+a resource of their own 1 and 5; a scheduler queue full one entry early 7 and 62. Both files were made again with the reference of
+round 13 (`ba47b19`): the first is unchanged, and the three ZEN3 cases of the boundary file with a prefetch differ in their text (the
+prefetch is one uop now), not in their throughput.
+
+**Model round 13** has no parameter to switch. Its rule is checked on every instruction string: the unit test of `vector_domain`
+(`crates/wuica-core/src/sim/prep.rs`) compares it with the reference's `vectorDomain` for the 15,990 distinct instruction strings of
+all instruction tables (`crates/wuica-core/tests/vector_domain.txt.gz`, made with `tools/export_vector_domains.py UICA_DIR OUT` on the
+reference machine; 235 of them changed their domain in round 13, 76 of ZEN3's own 3,754). The blocks `x_r13_*.s` of the extra set run
+the rule through the simulator.
 
 
 The decoded records of a case are found in the decode fixtures by `file` and the chip `configs[arch].XEDName`.

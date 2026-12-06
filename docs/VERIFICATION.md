@@ -4,7 +4,7 @@ wuica is a port: it must compute exactly what the Python uiCA computes. This pag
 of each part. How close the models are to real CPUs is a separate question, answered in [ACCURACY.md](ACCURACY.md).
 
 wuica turns machine code (or assembly) into uiCA's complete report in about 1 ms per analysis; the Python reference needs
-40–55 ms plus startup. Natively and as WebAssembly, the report is identical to the Python reference on all 19,646 simulation
+40–55 ms plus startup. Natively and as WebAssembly, the report is identical to the Python reference on all 20,330 simulation
 cases of both fixture sets (all options) and on 3,419 more in the optional set `more`. The counts are from the logs of
 `scripts/check.sh full`: `target/check/wuica_end_to_end.log` and `target/check/analyze_fixtures_*.log`. See
 [DESIGN.md](DESIGN.md) for the structure and the rules of the port.

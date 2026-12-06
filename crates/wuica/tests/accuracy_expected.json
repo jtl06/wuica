@@ -20,10 +20,10 @@
     },
     "bhive5 ZEN3": {
       "loops": 1941,
-      "within5": 1661,
-      "within10": 1718,
-      "within20": 1819,
-      "mape": 3.7011641372709394
+      "within5": 1663,
+      "within10": 1720,
+      "within20": 1820,
+      "mape": 3.6702174500094733
     },
     "bhive6 ADL-P": {
       "loops": 1837,
@@ -41,10 +41,10 @@
     },
     "bhive6 ZEN3": {
       "loops": 1895,
-      "within5": 1623,
-      "within10": 1694,
-      "within20": 1766,
-      "mape": 3.8126355536634327
+      "within5": 1627,
+      "within10": 1698,
+      "within20": 1770,
+      "mape": 3.741082648583851
     },
     "holdout7 ADL-P": {
       "loops": 1933,

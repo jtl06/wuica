@@ -9,8 +9,8 @@ detailed results (port usage per instruction, bottlenecks, cycle-by-cycle events
 ## Reference
 
 The reference ("oracle") is the Python uiCA of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA). The commit whose model and
-data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (at the time of writing `aee92a7` on the
-branch `improve-r12`). `wuica --version -json` and `GET /api/version` report this commit, and `docs/PORTING.md` ("The
+data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (at the time of writing `ba47b19` on the
+branch `improve-r13`). `wuica --version -json` and `GET /api/version` report this commit, and `docs/PORTING.md` ("The
 reference") lists the branches it builds on.
 
 History: the first reference was the branch `perf`, commit `8f24bd3`, with the fixes for the inputs on which it raised an
@@ -18,23 +18,21 @@ exception, in the branch `crash-fixes` (`docs/DEVIATIONS.md`, `docs/PORTING.md`)
 determinism fix `9b69d9d`. The port depends on that fix: before it, the scheduler iterated over a set of objects, so results could
 differ between runs. The current fixtures are exported from the shipped reference above.
 
-The reference of the model rounds 7 to 11 (what each added, and where it is ported) is in
-[DESIGN-HISTORY.md](DESIGN-HISTORY.md).
+On the branch `model-r13`, the reference is the fork's branch `improve-r13` at `ba47b19` (the changes of round 13 on top of
+`improve-r12`, model at `a28292c`; not pushed yet). Round 13 adds no parameter. It corrects two things for ZEN3, both measured with
+probe loops on the Ryzen 7 7735U (`docs/ACCURACY.md`, "Round 13"):
+- `vectorDomain` (`uiCA.py`), which `domainBypassDelay` reads (ZEN3: 1; 0 in every other configuration, so no other configuration
+  can change): `MOVQ` between two vector registers is an integer-domain operation; so are the shuffles, unpacks and immediate blends
+  of floating-point vectors listed by mnemonic in `INT_DOMAIN_FP_SHUFFLES` (`SHUFPS`, `SHUFPD`, `UNPCK*PS/PD`, `BLENDPS`, `MOVLHPS`,
+  `MOVHLPS`, `MOVSHDUP`, `MOVSLDUP`, `MOVDDUP`, `INSERTPS`, with or without the leading V); `MOVSS` and `MOVSD` between two vector
+  registers are floating-point operations. `sim/prep.rs` (`vector_domain`, with the same tests in the same order); its unit test
+  compares it with the reference's function on every instruction string of every instruction table
+  (`crates/wuica-core/tests/vector_domain.txt.gz`, written by `tools/export_vector_domains.py`);
+- the instruction data (`convertXML.py`): the six ZEN3 prefetch forms are one load uop, without the ALU uop they had. No code of the
+  port changes for it. Every other table and `uarch.json` are byte-identical to those of round 12.
 
-On the branch `model-r12`, the reference is the fork's branch `improve-r12` at `aee92a7` (the changes of round 12 on top of
-`improve-r11`, model at `377cf6a`; not pushed yet). As in round 11, every new behavior is a configuration parameter whose default keeps
-the old one; only ZEN3 switches them on. New since round 11:
-- `complexAddressLoadDelay` (`computeUopProperties` in `uiCA.py`): a load uop whose address has an index and either a scale above 1
-  or a base and a non-zero displacement gets this many cycles more latency on each output. `instr_builder.rs`
-  (`compute_uop_properties`), where the load uops are built;
-- `sharedThroughputKeys` (`getInstructions` in `instructions.py`): an instruction whose string starts with one of a key's prefixes
-  gets the key as its `TPKey` (the last key that matches). The key is a string like an instruction string (`TpKey::InstrStr`); a key
-  named 'div' or 'port' + p is the resource of that name in `blockedResources`, as in the reference. `instr_builder.rs`
-  (`get_instructions`), `sim/prep.rs` (the resource of a TP key), `sim/scheduler.rs`;
-- ZEN3's `schedulerQueues`, a parameter of round 11: four queues of 26 entries (the port code has no limit on the number of queues);
-- no change in the data: the instruction tables are identical to those of round 11, and `uarch.json` has the two new fields in every
-  configuration and the new values in ZEN3.
-The parameters are checked one at a time in `crates/wuica/tests/model_r12.rs` (those of round 11 in `model_r11.rs`).
+The reference of round 12 (`complexAddressLoadDelay`, `sharedThroughputKeys`, ZEN3's four scheduler queues) is in
+[DESIGN-HISTORY.md](DESIGN-HISTORY.md), with the rounds before it.
 
 Not ported:
 
