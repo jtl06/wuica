@@ -497,7 +497,8 @@ simulation fixture test reads it with `WUICA_SET=more WUICA_MORE_SIM_FIXTURES=<p
 is present.
 
 Current sets: exported from the fork's `improve-r13` (`ba47b19`) on the reference machine with `/data/projects/wuica-r13/export_r13.sh`
-into `/data/projects/wuica-r13/r13` (`data/`, `fix/`, and the accuracy table in `/data/projects/wuica-r13/acc`). The uiCA tree is
+into `/data/projects/wuica-r13/r13` (`data/`, `fix/`, and the accuracy table in `/data/projects/wuica-r13/acc`; a copy on the
+development Mac in `~/Documents/blackedge/wuica-r13-exports/r13`, with the archive of the data asset beside it). The uiCA tree is
 `/data/projects/wuica-r13/uica`, a `git archive` of `ba47b19` with the `xed` module copied and `instrData/` generated with
 `PYTHONHASHSEED=0 ~/uica-zen/venv/bin/python convertXML.py ~/uica-zen/data/instructions.xml` (in the reference worktree; every table
 but ZEN3's is byte-identical to round 12's, and ZEN3's differs in the six prefetch forms and nothing else). The sources of the extra

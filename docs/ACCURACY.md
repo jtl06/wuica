@@ -247,7 +247,7 @@ loops within 5 % went from 538 to 552 and the MAPE from 7.6 to 7.4 %. The loops 
 shuffles with `shufps` (random123 philox, blake3 sse2) and loops with a prefetch beside a multiply (abseil lowlevelhash): they were
 predicted too fast before, and the corrections remove a delay or an ALU uop that the hardware does not have. The held-out split of
 the real hot loops was not scored again. The numbers below are those of the accuracy gate (the held-out sets of rounds 9 and 10,
-the dogfood loops), which wuica reproduces exactly; 19 of their ZEN3 predictions changed.
+the dogfood loops), which wuica reproduces exactly; 15 of their ZEN3 predictions changed (10 in bhive6, 5 in bhive5).
 
 ### ZEN3 — measured on a Ryzen 7 7735U (Zen 3+)
 
