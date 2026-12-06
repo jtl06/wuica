@@ -276,7 +276,9 @@ have the measurements. The three mechanisms, with the development split (1,029 l
   three 64-byte blocks 4 KiB apart overflow with 9 entries in all, two do not. On a batch of 54 bodies of real instruction mixes
   that was predicted before it was measured, 52 are within 5 % (11 before). The line written in advance asked for 10 of the 11
   bodies of 360 to 439 entries; 9 are within 5 % (two at -5.2 and -5.5 %), so that group missed it by one loop. The rule was taken
-  with this known: every development loop it changes has 440 entries or more, where 35 of 35 probes are within 5 %.
+  with this known: 12 of the 13 development loops it changes have 440 entries or more, where 35 of 35 probes are within 5 %, and the
+  hardware counters put 64 to 85 % of their uops on the legacy decoders. The 13th (blake3's SSE4.1 kernel, a smaller body that
+  overfills a set) moves by +0.9 %; the counters put 2 % of its uops there.
 
 The numbers below are those of the accuracy gate (the held-out sets of rounds 9 and 10), which wuica reproduces exactly; 957 of
 the 7,543 ICX predictions changed. The share within 10 % falls by 0.2 to 0.3 points on three of the four sets and the share within

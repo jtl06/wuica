@@ -459,8 +459,8 @@ All fixtures in `fixtures/generated` are exported from the reference (`tools/exp
   `~/uica-zen/venv/bin/python`. The fixed reference is in `~/uica-zen/uiCA-crashfix` (branch `crash-fixes`), the unfixed one in
   `~/uica-zen/uiCA-perf`, `improve-r6` in `~/uica-zen/uiCA-r6`, `improve-r7` in `~/uica-zen/uiCA-r7`, `improve-r8` in
   `~/uica-zen/uiCA-r8`, `improve-r9` in `/data/projects/uica-r9`, `improve-r10` in `/data/projects/uica-r10`, `improve-r11` in
-  `/data/projects/uica-r11`, `improve-r12` in `/data/projects/uica-r12`, and the reference of this branch, `improve-r13`, in
-  `/data/projects/uica-r13`. Never modify any of them. To add debug output, copy the directory
+  `/data/projects/uica-r11`, `improve-r12` in `/data/projects/uica-r12`, `improve-r13` in `/data/projects/uica-r13`, and the reference of this branch,
+  `improve-r14`, in `/data/projects/icx-r14/uica-queues`. Never modify any of them. To add debug output, copy the directory
   (e.g. to `~/uicaspeed/<name>/uiCA`, 60 MB) and edit the copy. Example:
   `cd ~/uica-zen/uiCA-perf && ~/uica-zen/venv/bin/python -c "import xed, uiCA; ..."`; the functions take the list returned by
   `xed.disasHex(hexString, chip=config.XEDName)`.

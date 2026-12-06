@@ -120,7 +120,7 @@ Runs on Zen 4, Zen 5, desktop Zen 3 and recent Intel cores would help most.
 Microarchitectures*, ICS 2022. Its official web version is [uiCA.uops.info](https://uiCA.uops.info). wuica is a separate project
 and not affiliated with it.
 
-- **The port is exact.** wuica reproduces the complete report of the Python uiCA, in the fork's version, on all 20,330 cases
+- **The port is exact.** wuica reproduces the complete report of the Python uiCA, in the fork's version, on all 20,843 cases
   of the port's test corpus, natively and as WebAssembly. It is about 40 times faster (1 ms per analysis against 40–55 ms).
   How that is checked: [docs/VERIFICATION.md](docs/VERIFICATION.md).
 - **The 12 models from Sandy Bridge to Rocket Lake are uiCA's.** The `ZEN3`, `ICX` and `ADL-P` models are prototypes of the fork

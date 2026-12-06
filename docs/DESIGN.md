@@ -9,8 +9,8 @@ detailed results (port usage per instruction, bottlenecks, cycle-by-cycle events
 ## Reference
 
 The reference ("oracle") is the Python uiCA of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA). The commit whose model and
-data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (at the time of writing `ba47b19` on the
-branch `improve-r13`). `wuica --version -json` and `GET /api/version` report this commit, and `docs/PORTING.md` ("The
+data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (at the time of writing `2af510d` on the
+branch `improve-r14`). `wuica --version -json` and `GET /api/version` report this commit, and `docs/PORTING.md` ("The
 reference") lists the branches it builds on.
 
 History: the first reference was the branch `perf`, commit `8f24bd3`, with the fixes for the inputs on which it raised an
