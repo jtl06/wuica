@@ -19,7 +19,7 @@ determinism fix `9b69d9d`. The port depends on that fix: before it, the schedule
 differ between runs. The current fixtures are exported from the shipped reference above.
 
 On the branch `model-r13`, the reference is the fork's branch `improve-r13` at `ba47b19` (the changes of round 13 on top of
-`improve-r12`, model at `a28292c`; not pushed yet). Round 13 adds no parameter. It corrects two things for ZEN3, both measured with
+`improve-r12`, model at `a28292c`). Round 13 adds no parameter. It corrects two things for ZEN3, both measured with
 probe loops on the Ryzen 7 7735U (`docs/ACCURACY.md`, "Round 13"):
 - `vectorDomain` (`uiCA.py`), which `domainBypassDelay` reads (ZEN3: 1; 0 in every other configuration, so no other configuration
   can change): `MOVQ` between two vector registers is an integer-domain operation; so are the shuffles, unpacks and immediate blends

@@ -434,7 +434,7 @@ Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 
 
 ## The reference
 
-The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `improve-r13` (commit `ba47b19`, not pushed yet; worktree
+The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `improve-r13` (commit `ba47b19`, pushed; worktree
 `/data/projects/uica-r13` on the reference machine): the corrections of round 13 (the data at `d30a604`, the model at `a28292c`;
 `ba47b19` only adds the entry in `CHANGES.md`; see `docs/ACCURACY.md` and the fork's `CHANGES.md`) on top of `improve-r12` (`aee92a7`,
 pushed: the model changes of round 12, model at `377cf6a`; `a42d97a` and `aee92a7` only add the probe loops and `CHANGES.md`) on top of
