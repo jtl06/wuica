@@ -443,7 +443,7 @@ Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 
 
 ## The reference
 
-The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `improve-r15` (commit `8b49ef2`; worktree
+The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `improve-r15` (commit `8b49ef2`, pushed; worktree
 `/data/projects/gracemont/uica-r15` on the reference machine): the new ADL-E model (`27366e1`, `6de47d2`, `80cf4ea`, `9f26f27`,
 `66e9311`, `084ced3`) and ADL-P's write-back conflicts (`ea69a4a`) of round 15 (`8b49ef2` only adds the entry in `CHANGES.md`; see
 `docs/ACCURACY.md` and the fork's `CHANGES.md`) on top of `improve-r14` (`2af510d`, pushed; worktree
