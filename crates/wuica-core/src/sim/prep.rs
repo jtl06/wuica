@@ -141,6 +141,8 @@ pub(crate) mod pf {
     pub const WRITES_VEC: u32 = 1 << 19;
     /// an output operand is a general-purpose register in the sense of `gprRegFileSize`
     pub const WRITES_GPR: u32 = 1 << 20;
+    /// `instr.instrStr.upper().startswith(('VFM', 'VFNM'))`: an FMA uop for `wbFmaOnly`
+    pub const FMA: u32 = 1 << 21;
     pub const STORE: u32 = STORE_ADDR | STORE_DATA;
 }
 
@@ -174,7 +176,14 @@ pub(crate) struct PropInfo {
     pub forward_fail_delay: i64,
     /// `memAddr`: index into `Prep::mem_addrs` or NONE
     pub mem_addr: u32,
+    /// `max(prop.latencies.values())`, or NO_WB if the dict is empty (`wbConflictPorts`)
+    pub wb_lat: i64,
+    /// the largest latency of the general-purpose register outputs in `prop.latencies`, or NO_WB if there is none (`wbGprOnly`)
+    pub wb_gpr_lat: i64,
 }
+
+/// [`PropInfo::wb_lat`] for a uop without a result cycle (`wbCycle = None`)
+pub(crate) const NO_WB: i64 = i64::MIN;
 
 impl PropInfo {
     #[inline(always)]
@@ -236,6 +245,34 @@ pub(crate) mod inf {
     pub const VEC_OP: u32 = 1 << 23;
     /// `instrStr.startswith('SHA1RNDS4')` (see `shaSrcBypassDelay`)
     pub const SHA1RNDS4: u32 = 1 << 24;
+}
+
+/// `isScalarVecMove`: MOVSS/MOVSD (legacy or VEX) between vector registers (the first word without one leading 'V', without the
+/// suffix of an encoding variant; no memory operand)
+pub(crate) fn is_scalar_vec_move(instr_str: &str) -> bool {
+    let m = instr_str.split(' ').next().unwrap_or("");
+    let m = m.strip_prefix('V').unwrap_or(m);
+    matches!(m.split('_').next().unwrap_or(""), "MOVSS" | "MOVSD") && !(has(instr_str, "(M") || has(instr_str, ", M"))
+}
+
+/// the [`inf`] bit of a domain name of `domainBypassDelayMap` (0: none)
+fn domain_bit(name: &str) -> u32 {
+    match name {
+        "int" => inf::DOMAIN_INT,
+        "fp" => inf::DOMAIN_FP,
+        "xlane" => inf::DOMAIN_XLANE,
+        _ => 0,
+    }
+}
+
+/// index of a single [`inf`] domain bit in [`InstrInfo::map_delay`]
+#[inline]
+pub(crate) fn domain_index(bit: u32) -> usize {
+    match bit {
+        inf::DOMAIN_INT => 0,
+        inf::DOMAIN_FP => 1,
+        _ => 2,
+    }
 }
 
 /// `isAES`: `re.match(r'^V?AES(ENC|DEC)(LAST)?[ _]', instrStr)` (a string that starts with 'V' cannot also match without it)
@@ -333,6 +370,12 @@ pub(crate) struct InstrInfo {
     pub av_kind: AvKind,
     /// `getDSBBlocks`
     pub dsb_required_entries: i64,
+    /// `domainBypassDelayMap`: the domain of the instruction as a producer and as a consumer (`vectorDomain`, or INT for a scalar
+    /// move with `scalarMoveIntDomain`; an [`inf`] domain bit or 0)
+    pub map_domain: u32,
+    /// `domainBypassDelayMap`: the delay of an input of this instruction (as the producer) read by an instruction of each other
+    /// domain ([`domain_index`]): the first matching entry
+    pub map_delay: [i64; 3],
 }
 
 impl InstrInfo {
@@ -465,6 +508,10 @@ pub(crate) fn reg_file_kind(reg: &str) -> u32 {
 fn instr_prop_flags(instr: &Instr, flags: u32) -> u32 {
     let mut f = flags;
     let first = flags & pf::FIRST != 0;
+    let upper = instr.instr_str.to_uppercase();
+    if upper.starts_with("VFM") || upper.starts_with("VFNM") {
+        f |= pf::FMA;
+    }
     if instr.is_load_serializing {
         f |= pf::LOAD_SERIALIZING;
     }
@@ -707,6 +754,15 @@ impl Prep {
                 let lat = p.latencies.iter().find(|(o, _)| *o == op).map_or(1, |(_, l)| *l);
                 out_key_list.push(OutKey { op, is_pseudo, key, is_reg, lat });
             }
+            // wbConflictPorts: the result cycle from the static latencies (all of them, or those of the GPR outputs)
+            let wb_lat = p.latencies.iter().map(|&(_, l)| l).max().unwrap_or(NO_WB);
+            let wb_gpr_lat = p
+                .latencies
+                .iter()
+                .filter(|&&(o, _)| matches!(list.operands.get(o as usize), Some(Operand::Reg { reg, .. }) if is_gp_reg(&canonical_reg(reg))))
+                .map(|&(_, l)| l)
+                .max()
+                .unwrap_or(NO_WB);
             let mem_addr = match &p.mem_addr {
                 Some(m) => {
                     mem_addrs.push(mem_addr_info(keys, m));
@@ -745,6 +801,8 @@ impl Prep {
                 forward_delay: p.forward_delay,
                 forward_fail_delay: p.forward_fail_delay,
                 mem_addr,
+                wb_lat,
+                wb_gpr_lat,
             })
         };
 
@@ -819,6 +877,9 @@ impl Prep {
                 forward_delay: 0,
                 forward_fail_delay: 0,
                 mem_addr: NONE,
+                // {RSP: 1}
+                wb_lat: 1,
+                wb_gpr_lat: 1,
             });
 
             let (lam_start, fused_start) = (idx(group_lams.len()), idx(group_fused.len()));
@@ -926,6 +987,28 @@ impl Prep {
             if s.starts_with("SHA1RNDS4") {
                 flags |= inf::SHA1RNDS4;
             }
+            let mut map_domain = 0;
+            let mut map_delay = [0i64; 3];
+            if !config.domain_bypass_delay_map.is_empty() {
+                map_domain = flags & inf::DOMAINS;
+                if map_domain != 0 && config.scalar_move_int_domain && is_scalar_vec_move(s) {
+                    map_domain = inf::DOMAIN_INT;
+                }
+                if map_domain != 0 {
+                    let pm = s.split(' ').next().unwrap_or("");
+                    let pm = pm.strip_prefix('V').unwrap_or(pm);
+                    for dc in [inf::DOMAIN_INT, inf::DOMAIN_FP, inf::DOMAIN_XLANE] {
+                        if dc == map_domain {
+                            continue;
+                        }
+                        map_delay[domain_index(dc)] = config
+                            .domain_bypass_delay_map
+                            .iter()
+                            .find(|(a, b, pre, _)| domain_bit(a) == map_domain && domain_bit(b) == dc && pm.starts_with(pre.as_str()))
+                            .map_or(0, |e| e.3);
+                    }
+                }
+            }
             let out_regs_start = idx(out_reg_list.len());
             out_reg_list.extend(out_regs.iter().map(|r| (r.0, r.1)));
             let in_regs_start = idx(in_reg_list.len());
@@ -958,6 +1041,8 @@ impl Prep {
                 in_mem0,
                 av_kind,
                 dsb_required_entries: instr.uops_mite.max(1),
+                map_domain,
+                map_delay,
             });
         }
         let mut prep = Prep {

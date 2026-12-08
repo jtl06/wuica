@@ -879,6 +879,33 @@ fn known_instr(
         }
         lat_data = Cow::Owned(l);
     }
+    // gprVecLatencyOverrides: the latencies between a GPR and a vector register operand (operand i = 'REGi') of the form
+    // (dict(...): the last entry of a string counts)
+    if let Some(&(_, v)) = config.gpr_vec_latency_overrides.iter().rev().find(|(s, _)| *s == entry.string) {
+        let s = entry.string.as_str();
+        let open = s.find('(').unwrap_or_else(|| panic!("ValueError: substring not found in {s:?}"));
+        let ops: Vec<&str> = s.get(open + 1..s.len() - 1).unwrap_or("").split(',').map(str::trim).collect();
+        let gpr = |k: &str| -> bool {
+            let i = py_int(&k[3..]);
+            match usize::try_from(i).ok().and_then(|i| ops.get(i)) {
+                Some(op) => op.starts_with('R'),
+                None => panic!("IndexError: list index out of range ({s:?}, {k})"),
+            }
+        };
+        let mut l = lat_data.into_owned();
+        for e in l.entries.iter_mut().filter(|e| e.kind.is_none()) {
+            if e.inp.starts_with("REG") && e.out.starts_with("REG") && gpr(&e.inp) != gpr(&e.out) {
+                e.lat = v;
+            }
+        }
+        lat_data = Cow::Owned(l);
+    }
+    let first_word = entry.string.split(' ').next().unwrap_or("");
+    if same_reg && config.gm_zero_idiom_no_port.iter().any(|m| m == first_word) {
+        // gmZeroIdiomNoPort
+        uops = 0;
+        port_data = Ports::New(Dict::new());
+    }
     if same_reg {
         uops = perf.uops_sr.unwrap_or(uops);
         retire_slots = perf.ret_slots_sr.unwrap_or(retire_slots);
@@ -913,8 +940,25 @@ fn known_instr(
         tp = perf.tp_i.or(tp);
     }
 
+    // movssMergeLatency: legacy MOVSS/MOVSD between two vector registers read their destination
+    let mnem = first_word.split('_').next().unwrap_or("");
+    let mut movss_dest: Option<&str> = None;
+    if config.movss_merge_latency != 0
+        && !same_reg
+        && matches!(mnem, "MOVSS" | "MOVSD")
+        && entry.string.ends_with("(XMM, XMM)")
+        && d.mem_operands.is_empty()
+    {
+        let dest: Vec<&str> =
+            d.reg_operands.iter().filter(|(n, r)| rw(d, n).contains('W') && has(r, "XMM")).map(|(n, _)| n.as_str()).collect();
+        if dest.len() == 1 {
+            movss_dest = Some(dest[0]);
+            lat_data.to_mut().set(dest[0], dest[0], None, config.movss_merge_latency);
+        }
+    }
+
     let special_reg = |r: &str| has(r, "IP") || has(r, "STACK") || has(r, "RFLAGS");
-    let instr_input_reg_operands: Vec<(&str, &str)> = d
+    let mut instr_input_reg_operands: Vec<(&str, &str)> = d
         .reg_operands
         .iter()
         .filter(|(n, r)| {
@@ -924,6 +968,13 @@ fn known_instr(
         })
         .map(|(n, r)| (n.as_str(), r.as_str()))
         .collect();
+    if let Some(dest) = movss_dest {
+        // the merged destination goes last: code that takes a move's input from inputRegOperands[0] keeps the source
+        let (mut rest, last): (Vec<_>, Vec<_>) = instr_input_reg_operands.into_iter().partition(|(n, _)| *n != dest);
+        rest.extend(last);
+        instr_input_reg_operands = rest;
+    }
+    let instr_input_reg_operands = instr_input_reg_operands;
     let instr_input_mem_operands: Vec<(&str, &MemAddr)> = d
         .mem_operands
         .iter()
@@ -1038,10 +1089,10 @@ fn known_instr(
         output_mem_operands.push(mem_op);
         dict_set(&mut output_operands_dict, n, Some(mem_op));
     }
-    let output_operands_dict: Vec<(&str, &[OpId])> = output_operands_dict
-        .iter()
-        .map(|(n, op)| (*n, op.as_ref().map_or(output_flag_operands.as_slice(), std::slice::from_ref)))
-        .collect();
+    /// the dict with the operands of each name (the flag operands as they are at the time of the call)
+    fn view<'a, 'n>(dict: &'a [(&'n str, Option<OpId>)], flags: &'a [OpId]) -> Vec<(&'n str, &'a [OpId])> {
+        dict.iter().map(|(n, op)| (*n, op.as_ref().map_or(flags, std::slice::from_ref))).collect()
+    }
 
     // latencies: (input operand, output operand) -> latency, in the order of the Python dict
     let mut latencies: Vec<(OpId, OpId, i64)> = Vec::new();
@@ -1051,23 +1102,39 @@ fn known_instr(
             None => latencies.push((key.0, key.1, lat)),
         }
     }
+    let outs = view(&output_operands_dict, &output_flag_operands);
     for &(inp_n, inp_r) in &instr_input_reg_operands {
         // e.g., zero idioms; for the experimental configurations, only for instructions whose operands are the same register
         // (with different registers, a latency of 0 means that the output is available as soon as the input is)
         if !may_be_eliminated
             && (same_reg || !config.experimental)
-            && output_operands_dict.iter().all(|&(o, _)| lat_data.get(inp_n, o, None).unwrap_or(1) == 0)
+            && outs.iter().all(|&(o, _)| lat_data.get(inp_n, o, None).unwrap_or(1) == 0)
         {
             continue;
         }
         let reg_op = new_reg(operands, inp_r);
         input_reg_operands.push(reg_op);
-        for &(out_n, out_ops) in &output_operands_dict {
+        for &(out_n, out_ops) in &outs {
             for &out_op in out_ops {
                 lat_set(&mut latencies, (reg_op, out_op), lat_data.get(inp_n, out_n, None).unwrap_or(1));
             }
         }
     }
+
+    // gmDestFalseDep: the register destination is also read (the old value), with the instruction's latency
+    if !instr_output_reg_operands.is_empty() && config.gm_dest_false_dep.iter().any(|m| m == first_word || *m == entry.string) {
+        let dest_name = instr_output_reg_operands[0].0;
+        let dest_op = outs.iter().find(|(n, _)| *n == dest_name).map(|(_, ops)| ops[0]).expect("KeyError: the destination");
+        let dest_reg = reg_of(operands, dest_op).to_string();
+        let canon = canonical_reg(&dest_reg);
+        if !input_reg_operands.iter().any(|&op| canonical_reg(reg_of(operands, op)) == canon) {
+            let dep_lat = latencies.iter().filter(|&&(_, o, _)| o == dest_op).map(|&(_, _, l)| l).max().unwrap_or(1);
+            let reg_op = new_reg(operands, &dest_reg);
+            input_reg_operands.push(reg_op);
+            lat_set(&mut latencies, (reg_op, dest_op), dep_lat);
+        }
+    }
+    drop(outs);
 
     // experimental configurations: if uops.info measured a latency of 0 from the flags to all register outputs (shifts and
     // rotates by CL), the flags are not an input
@@ -1088,13 +1155,65 @@ fn known_instr(
             input_flag_operands.push(new_operand(operands, Operand::Flag { flags: "SPAZO".to_string() }));
         }
         for &flag_op in &input_flag_operands {
-            for &(out_n, out_ops) in &output_operands_dict {
+            for &(out_n, out_ops) in &view(&output_operands_dict, &output_flag_operands) {
                 for &out_op in out_ops {
                     lat_set(&mut latencies, (flag_op, out_op), lat_data.get(flag_operand, out_n, None).unwrap_or(1));
                 }
             }
         }
     }
+    // gmFlagMerge: the flags are renamed as one unit, so a partial writer waits for the old flags (1 cycle) and passes them on;
+    // the register and memory outputs do not wait for them
+    if let Some(flag_operand) = instr_flag_operand.filter(|_| config.gm_flag_merge.iter().any(|m| m == first_word)) {
+        let flags_w: &[String] = entry.flags_w.as_deref().unwrap_or(&[]);
+        let written = |flag: char| flags_w.iter().any(|f| f.chars().eq([flag]));
+        let reg_flag_lat =
+            instr_input_reg_operands.iter().map(|&(n, _)| lat_data.get(n, flag_operand, None).unwrap_or(1)).max().unwrap_or(1);
+        let mut missing: Vec<&str> = Vec::new();
+        if !written('C') {
+            missing.push("C");
+        }
+        if !"SPZO".chars().all(written) {
+            missing.push("SPAZO");
+        }
+        if !missing.is_empty() {
+            // outputOperandsDict.setdefault(instrFlagOperand, outputFlagOperands): the dict holds the flag list itself
+            if !output_operands_dict.iter().any(|(n, _)| *n == flag_operand) {
+                output_operands_dict.push((flag_operand, None));
+            }
+            let flags_of = |operands: &[Operand], op: OpId| match &operands[op as usize] {
+                Operand::Flag { flags } => flags.clone(),
+                other => panic!("not a flag operand: {other:?}"),
+            };
+            let mut new_ins: Vec<OpId> = Vec::new();
+            for g in missing {
+                if !input_flag_operands.iter().any(|&op| flags_of(operands, op) == g) {
+                    let op = new_operand(operands, Operand::Flag { flags: g.to_string() });
+                    input_flag_operands.push(op);
+                    new_ins.push(op);
+                }
+                if !output_flag_operands.iter().any(|&op| flags_of(operands, op) == g) {
+                    let op = new_operand(operands, Operand::Flag { flags: g.to_string() });
+                    output_flag_operands.push(op);
+                    for &in_op in &input_reg_operands {
+                        lat_set(&mut latencies, (in_op, op), reg_flag_lat);
+                    }
+                }
+            }
+            for &in_op in &input_flag_operands {
+                for &(_, out_ops) in &view(&output_operands_dict, &output_flag_operands) {
+                    for &out_op in out_ops {
+                        if matches!(operands[out_op as usize], Operand::Flag { .. }) {
+                            lat_set(&mut latencies, (in_op, out_op), 1);
+                        } else if new_ins.contains(&in_op) {
+                            lat_set(&mut latencies, (in_op, out_op), 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let outs = view(&output_operands_dict, &output_flag_operands);
 
     for &(inp_n, inp_m) in &instr_input_mem_operands {
         let mem_op = new_operand(operands, Operand::Mem { mem_addr: inp_m.clone() });
@@ -1102,7 +1221,7 @@ fn known_instr(
             agen_operands.push(mem_op);
         } else {
             input_mem_operands.push(mem_op);
-            for &(out_n, out_ops) in &output_operands_dict {
+            for &(out_n, out_ops) in &outs {
                 for &out_op in out_ops {
                     lat_set(&mut latencies, (mem_op, out_op), lat_data.get(inp_n, out_n, Some(LatKind::Mem)).unwrap_or(1));
                 }
@@ -1122,13 +1241,14 @@ fn known_instr(
             } else {
                 mem_addr_operands.push(reg_op);
             }
-            for &(out_n, out_ops) in &output_operands_dict {
+            for &(out_n, out_ops) in &outs {
                 for &out_op in out_ops {
                     lat_set(&mut latencies, (reg_op, out_op), lat_data.get(inp_n, out_n, Some(addr_type)).unwrap_or(1));
                 }
             }
         }
     }
+    drop(outs);
 
     if !complex_decoder && (uops_ms != 0 || uops_mite + uops_ms > 1) {
         complex_decoder = true;
@@ -1516,6 +1636,27 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
         if !non_mem_pcs.is_empty() {
             let all = |ins: &[OpId], outs: &[OpId], value: i64| ins.iter().all(|&i| outs.iter().all(|&o| lat(i, o) == Some(value)));
             if instr.mem_addr_operands.is_empty()
+                && non_mem_pcs.len() == 2
+                && config.gm_flag_merge.iter().any(|m| m == instr.instr_str.split(' ').next().unwrap_or(""))
+                && !instr.input_reg_operands.is_empty()
+                && !instr.output_reg_operands.is_empty()
+                && !instr.output_flag_operands.is_empty()
+                && !instr.input_flag_operands.is_empty()
+            {
+                // gmFlagMerge, two-uop register forms (inc, dec): one uop computes the register, the other the flags from the
+                // registers and the old flags
+                let mut props =
+                    uop_properties(ports(non_mem_pcs[0]), instr.input_reg_operands.clone(), instr.output_reg_operands.clone());
+                props.latencies = instr.output_reg_operands.iter().map(|&op| (op, 1)).collect();
+                non_mem_uop_props.push_back(props);
+                let mut props = uop_properties(
+                    ports(non_mem_pcs[1]),
+                    reg_and_flag(&instr.input_reg_operands, &instr.input_flag_operands),
+                    instr.output_flag_operands.clone(),
+                );
+                props.latencies = instr.output_flag_operands.iter().map(|&op| (op, 1)).collect();
+                non_mem_uop_props.push_back(props);
+            } else if instr.mem_addr_operands.is_empty()
                 && non_mem_pcs.len() == 3
                 && !instr.input_reg_operands.is_empty()
                 && !instr.output_reg_operands.is_empty()

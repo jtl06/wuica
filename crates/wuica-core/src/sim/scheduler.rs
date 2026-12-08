@@ -1,16 +1,16 @@
 //! `Scheduler`: port assignment, dispatch, and the tracking of when uops become ready and finish.
 
-use super::prep::{inf, pf, PortList, Prep, NONE, RES_DIV};
+use super::prep::{domain_index, inf, pf, PortList, Prep, NONE, NO_WB, RES_DIV};
 use super::idx;
 use super::{crash, opt, Sim, SimError, NO_PORT};
 use crate::config::UArchConfig;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, VecDeque};
+use std::collections::{BTreeMap, BinaryHeap, VecDeque};
 
 /// the rule of `addNewUops` for uops with more than one port
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PortAssignment {
-    /// `isAMD`: the least-loaded port, ties broken by `portLastAssigned`
+    /// `isAMD` or `portAssignment == 'leastLoaded'`: the least-loaded port, ties broken by `portLastAssigned`
     Amd,
     /// `portAssignment == 'ICL'` (or 10 ports)
     Icl,
@@ -97,6 +97,12 @@ pub(crate) struct Scheduler {
     queue_of_port: Vec<u32>,
     /// `queueCount`: the uops that wait in each queue
     queue_count: Vec<i64>,
+    /// `wbTaken` (`wbConflictPorts`): port index -> index into `wb_taken`, or NONE
+    wb_slot: Vec<u32>,
+    /// the result cycles taken on each port of `wbConflictPorts`: cycle -> the classes (bit c: class c) of the uops that claimed it
+    wb_taken: Vec<BTreeMap<i64, u8>>,
+    /// reused buffer: the sorted ready queue of a port with write-back conflicts
+    wb_sorted_buf: Vec<u32>,
 }
 
 /// `uopsReadyInCycle`: cycle -> uops, for the cycles after the current one. A ring of buckets indexed by `cycle & mask`; it
@@ -203,7 +209,7 @@ impl Scheduler {
             rank_neg_hex,
             rank_hex,
         };
-        let assignment = if cfg.is_amd {
+        let assignment = if cfg.is_amd || cfg.port_assignment.as_deref() == Some("leastLoaded") {
             PortAssignment::Amd
         } else if cfg.port_assignment.as_deref() == Some("ICL") || (cfg.port_assignment.is_none() && n_ports == 10) {
             PortAssignment::Icl
@@ -254,6 +260,11 @@ impl Scheduler {
                 })
                 .collect(),
             queue_count: vec![0; cfg.scheduler_queues.len()],
+            wb_slot: (0..n_ports)
+                .map(|p| cfg.wb_conflict_ports.as_bytes().iter().position(|&c| c == prep.ports[p]).map_or(NONE, |i| i as u32))
+                .collect(),
+            wb_taken: cfg.wb_conflict_ports.chars().map(|_| BTreeMap::new()).collect(),
+            wb_sorted_buf: Vec::new(),
         }
     }
 }
@@ -418,7 +429,54 @@ impl<'a> Sim<'a> {
                 continue;
             }
             let queue = if use_div_queue { &mut s.ready_div_uops } else { &mut s.ready_queue[port] };
-            let Some(Reverse(u)) = queue.pop() else { continue };
+            let wb = s.wb_slot[port];
+            let u = if wb == NONE {
+                let Some(Reverse(u)) = queue.pop() else { continue };
+                u
+            } else {
+                if queue.is_empty() {
+                    continue;
+                }
+                // wbConflictPorts: the oldest ready uop whose result cycle is free on this port
+                let mut sorted = std::mem::take(&mut s.wb_sorted_buf);
+                sorted.clear();
+                sorted.extend(queue.iter().map(|&Reverse(u)| u));
+                sorted.sort_unstable();
+                let taken = &mut s.wb_taken[wb as usize];
+                let mut chosen = None;
+                for &u in &sorted {
+                    let prop = &self.prep.props[self.uops[u as usize].prop as usize];
+                    let lat = if cfg.wb_gpr_only { prop.wb_gpr_lat } else { prop.wb_lat };
+                    let wb_cycle = (lat != NO_WB).then(|| clock + lat);
+                    let mut cls = if cfg.wb_fma_only && prop.has(pf::FMA) { 1 } else { 0 };
+                    if cfg.wb_lat_classes && cls == 0 && wb_cycle.is_some_and(|c| c > clock + 1) {
+                        cls = 2;
+                    }
+                    let free = match wb_cycle {
+                        None => true,
+                        Some(c) => {
+                            let m = taken.get(&c).copied().unwrap_or(0);
+                            (if cfg.wb_fma_only { m & !(1u8 << cls) } else { m }) == 0
+                        }
+                    };
+                    if free {
+                        chosen = Some(u);
+                        if let Some(c) = wb_cycle {
+                            *taken.entry(c).or_insert(0) |= 1u8 << cls;
+                        }
+                        break;
+                    }
+                }
+                if clock.rem_euclid(64) == 0 {
+                    // (the entries before the current cycle are dropped every 64 cycles)
+                    let keep = taken.split_off(&clock);
+                    *taken = keep;
+                }
+                s.wb_sorted_buf = sorted;
+                let Some(u) = chosen else { continue };
+                queue.retain(|&Reverse(x)| x != u);
+                u
+            };
 
             self.uops[u as usize].dispatched = clock;
             s.n_uops -= 1;
@@ -966,6 +1024,20 @@ impl<'a> Sim<'a> {
                             }
                         }
                     }
+                    if !self.cfg.domain_bypass_delay_map.is_empty() {
+                        // an input from an instruction of another vector domain, by the producer's mnemonic (see
+                        // domainBypassDelayMap)
+                        let producer = self.ren_ops[r as usize].uop;
+                        let cons = &self.prep.props[self.uops[u as usize].prop as usize];
+                        if producer != NONE && !cons.has(pf::STORE_DATA) {
+                            let prod = &self.prep.props[self.uops[producer as usize].prop as usize];
+                            let pi = &self.prep.info[prod.instr as usize];
+                            let dc = self.prep.info[cons.instr as usize].map_domain;
+                            if !prod.has(pf::LOAD) && pi.map_domain != 0 && dc != 0 && pi.map_domain != dc {
+                                c += pi.map_delay[domain_index(dc)];
+                            }
+                        }
+                    }
                     if self.cfg.aes_bypass_delay != 0 {
                         // between an AES round and another vector instruction, in both directions (see aesBypassDelay)
                         let producer = self.ren_ops[r as usize].uop;
@@ -979,7 +1051,7 @@ impl<'a> Sim<'a> {
                             }
                         }
                     }
-                    if self.cfg.fast_add_bypass_delay != 0 {
+                    if let Some(delay) = self.cfg.fast_add_bypass_delay.filter(|&d| d != 0) {
                         // the result of a fast FP add/sub read by an instruction that is not one (see fastAddBypassDelay)
                         let producer = self.ren_ops[r as usize].uop;
                         let cons = &self.prep.props[self.uops[u as usize].prop as usize];
@@ -989,7 +1061,7 @@ impl<'a> Sim<'a> {
                                 && self.prep.info[prod.instr as usize].has(inf::FAST_ADD)
                                 && !self.prep.info[cons.instr as usize].has(inf::FAST_ADD)
                             {
-                                c += self.cfg.fast_add_bypass_delay;
+                                c += delay;
                             }
                         }
                     }

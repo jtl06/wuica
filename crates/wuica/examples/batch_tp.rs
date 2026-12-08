@@ -1,9 +1,10 @@
 //! Throughput predictions for many blocks (for scoring a model against measurements):
 //!
-//!     cargo run --release -p wuica --example batch_tp -- DATA_DIR ARCH < NAMES_AND_HEX
+//!     cargo run --release -p wuica --example batch_tp -- DATA_DIR ARCH [MIN_CYCLES] < NAMES_AND_HEX
 //!
 //! Each input line is `NAME HEX` or `NAME HEX ALIGNMENT_OFFSET`; each output line is `NAME TP` (or `NAME error: ...`). The blocks are
-//! analyzed in parallel with the default options of the command-line tool (and the line's alignment offset, if it has one).
+//! analyzed in parallel with the default options of the command-line tool (and the line's alignment offset, if it has one). MIN_CYCLES
+//! is the simulation window (`-minCycles` of the reference; default 500, as in the command-line tool).
 use std::io::{BufRead, Write};
 use std::sync::Mutex;
 use wuica::{Engine, Request};
@@ -11,6 +12,7 @@ use wuica::{Engine, Request};
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (data_dir, arch) = (std::path::PathBuf::from(&args[0]), args[1].clone());
+    let min_cycles: Option<i64> = args.get(2).map(|s| s.parse().expect("MIN_CYCLES"));
     let uarch = std::fs::read_to_string(data_dir.join("uarch.json")).expect("uarch.json");
     let mut probe = Engine::new();
     probe.load_uarch(&uarch).expect("uarch");
@@ -48,6 +50,9 @@ fn main() {
                     let mut request = Request::new(&arch);
                     request.hex = lines[i].1.clone();
                     request.alignment_offset = lines[i].2;
+                    if let Some(c) = min_cycles {
+                        request.min_cycles = c;
+                    }
                     let out = match engine.analyze(&request) {
                         Ok(r) => format!("{:.2}", r.tp),
                         Err(e) => format!("error: {e}"),

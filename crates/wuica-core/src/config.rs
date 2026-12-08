@@ -230,9 +230,9 @@ pub struct UArchConfig {
     #[serde(rename = "schedulerQueues", default)]
     pub scheduler_queues: Vec<(String, i64)>,
     /// if > 0: the result of a fast FP add/sub (ADDPS/PD/SS/SD, SUBPS/PD/SS/SD, also VEX) reaches a consumer that is not one of these
-    /// this many cycles later (`fastAddBypassDelay`)
+    /// this many cycles later (`fastAddBypassDelay`; None in ADL-E, which the reference only tests for truth, like 0)
     #[serde(rename = "fastAddBypassDelay", default)]
-    pub fast_add_bypass_delay: i64,
+    pub fast_add_bypass_delay: Option<i64>,
     /// if != 0: a load whose address has an index with a scale above 1, or a base, an index and a non-zero displacement, takes this
     /// many cycles longer (the load uops of all instructions; `complexAddressLoadDelay`)
     #[serde(rename = "complexAddressLoadDelay", default)]
@@ -261,6 +261,55 @@ pub struct UArchConfig {
     /// entries of an overfilled set that stay cached (`DSBSetRetain`)
     #[serde(rename = "DSBSetRetain", default)]
     pub dsb_set_retain: i64,
+    /// ((producer domain, consumer domain, producer mnemonic prefix, cycles), ...): additional latency when a vector instruction
+    /// of the consumer domain ('int', 'fp', 'xlane'; see `vectorDomain`) reads a value of another producer domain; the first
+    /// matching entry applies, the prefix is matched on the first word of the producer's string without one leading 'V' (''
+    /// matches every producer); separate from `domainBypassDelay` (`domainBypassDelayMap`)
+    #[serde(rename = "domainBypassDelayMap", default)]
+    pub domain_bypass_delay_map: Vec<(String, String, String, i64)>,
+    /// mnemonics (first word of the instruction string) that, if they do not write every status flag, also read the flags they do
+    /// not write and pass them on (latency 1), and whose two-uop register forms split into a register uop and a flags uop
+    /// (`gmFlagMerge`)
+    #[serde(rename = "gmFlagMerge", default)]
+    pub gm_flag_merge: Vec<String>,
+    /// mnemonics whose same-register forms take no execution port (`gmZeroIdiomNoPort`)
+    #[serde(rename = "gmZeroIdiomNoPort", default)]
+    pub gm_zero_idiom_no_port: Vec<String>,
+    /// mnemonics or whole instruction strings whose register destination is also an input, with the largest latency into it
+    /// (`gmDestFalseDep`)
+    #[serde(rename = "gmDestFalseDep", default)]
+    pub gm_dest_false_dep: Vec<String>,
+    /// if != 0: legacy MOVSS/MOVSD between two vector registers read their destination with this latency (`movssMergeLatency`)
+    #[serde(rename = "movssMergeLatency", default)]
+    pub movss_merge_latency: i64,
+    /// MOVSS/MOVSD between vector registers (legacy and VEX) are integer-domain operations for `domainBypassDelayMap`
+    /// (`scalarMoveIntDomain`)
+    #[serde(rename = "scalarMoveIntDomain", default)]
+    pub scalar_move_int_domain: bool,
+    /// ports with write-back conflicts: a uop is not dispatched on such a port in a cycle in which its result would arrive in the
+    /// same cycle as that of an earlier uop of the port; the oldest ready uop without a conflict goes instead (`wbConflictPorts`)
+    #[serde(rename = "wbConflictPorts", default)]
+    pub wb_conflict_ports: String,
+    /// only results of different classes conflict: FMA (VFM..., VFNM...) and other uops (`wbFmaOnly`)
+    #[serde(rename = "wbFmaOnly", default)]
+    pub wb_fma_only: bool,
+    /// a third class: uops (not FMA) whose result arrives two or more cycles after dispatch (`wbLatClasses`)
+    #[serde(rename = "wbLatClasses", default)]
+    pub wb_lat_classes: bool,
+    /// only uops with a general-purpose register result take part, with the latency of that result (`wbGprOnly`)
+    #[serde(rename = "wbGprOnly", default)]
+    pub wb_gpr_only: bool,
+    /// (instruction string, latency): the latencies between a general-purpose register operand and a vector register operand of
+    /// these forms (`gprVecLatencyOverrides`)
+    #[serde(rename = "gprVecLatencyOverrides", default)]
+    pub gpr_vec_latency_overrides: Vec<(String, i64)>,
+    /// read only by the reference's `convertXML.py`, which synthesizes the ports of the instruction table from these rules (ADL-E;
+    /// kept so that a configuration is written back as it was read; `gmPortTable`)
+    #[serde(rename = "gmPortTable", default, skip_serializing_if = "Option::is_none")]
+    pub gm_port_table: Option<String>,
+    /// read only by `convertXML.py`: 256-bit FP forms on both FP ports (ADL-E; `gmSplitWideAB`)
+    #[serde(rename = "gmSplitWideAB", default, skip_serializing_if = "Option::is_none")]
+    pub gm_split_wide_ab: Option<bool>,
 }
 
 fn default_dsb_set_ways() -> i64 {
