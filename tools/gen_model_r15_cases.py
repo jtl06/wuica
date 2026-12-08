@@ -12,8 +12,9 @@ mechanism, assembled here with `as`: every producer and consumer that the domain
 latencies, each flag-merging mnemonic with register, memory and fused forms, zero idioms with the same and with different registers,
 scalar moves with and without memory, the forms that read their destination, FMA, multi-cycle and 1-cycle results on the ports with
 write-back conflicts, multiply-class and flag-writing GPR uops on ADL-P's port 1, and the port assignment of ALU, vector, load and
-store uops). Some cases run with -minCycles 3000, the window at which the reference's ADL-E and ADL-P were scored. The -json output
-is kept for the first case of each variant whose block is small (the traces are most of the files' size)."""
+store uops; then EDGE, edges that only the trace or a carried chain shows, each with its -json output). Some cases run with
+-minCycles 3000, the window at which the reference's ADL-E and ADL-P were scored. Otherwise the -json output is kept for the first
+case of each variant whose block is small (the traces are most of the files' size)."""
 import gzip, json, os, subprocess, sys, tempfile
 from multiprocessing import Pool
 
@@ -270,6 +271,37 @@ LEAST_PARAMS = [('least', 'ADL-E', {}), ('least-off', 'ADL-E', {'portAssignment'
                 ('least', 'SKL', {'portAssignment': 'leastLoaded'}), ('least', 'ADL-P', {'portAssignment': 'leastLoaded'}),
                 ('least', 'ICX', {'portAssignment': 'leastLoaded'})]
 
+# edges of the rules that only the trace or a carried chain shows (each with its -json output when its block is at most 100 bytes)
+LD = [['int', 'fp', '', 3], ['fp', 'int', '', 3], ['xlane', 'fp', '', 3], ['fp', 'xlane', '', 3], ['int', 'xlane', '', 3], ['xlane', 'int', '', 3]]
+FLAG_X = FLAG_MERGE + ['BTS', 'BTR', 'BTC']
+WB06 = {'wbConflictPorts': '06', 'wbGprOnly': True, 'wbFmaOnly': True, 'wbLatClasses': True}
+EDGE = [
+   # a load uop with a domain as producer (a broadcast is one load uop in SKL, ADL-P and ZEN3; in ADL-E every vector load has an
+   # operation after it): no delay, on a chain through the load's address
+   ('edge-load', 'SKL', {'domainBypassDelayMap': LD}, 'vpbroadcastd', ['vpbroadcastd xmm0, dword ptr [rdi+rax]', 'addps xmm0, xmm1', 'cvttss2si eax, xmm0']),
+   ('edge-load', 'SKL', {'domainBypassDelayMap': LD}, 'vpbroadcastq', ['vpbroadcastq xmm0, qword ptr [rdi+rax]', 'addpd xmm0, xmm1', 'cvttsd2si rax, xmm0']),
+   ('edge-load', 'ADL-P', {'domainBypassDelayMap': LD}, 'vpbroadcastd', ['vpbroadcastd xmm0, dword ptr [rdi+rax]', 'addps xmm0, xmm1', 'cvttss2si eax, xmm0']),
+   ('edge-load', 'ZEN3', {'domainBypassDelayMap': LD}, 'vpbroadcastd', ['vpbroadcastd xmm0, dword ptr [rdi+rax]', 'addps xmm0, xmm1', 'cvttss2si eax, xmm0']),
+   # partial flag writers whose registers reach the new flag group later than in one cycle (the trace shows it)
+   ('edge-flag-lat', 'ADL-E', {}, 'bt_cmovs', ['bt rax, rbx', 'cmovs rax, rdx']),
+   ('edge-flag-lat', 'ADL-E', {}, 'adox_cmovc', ['adox rax, rbx', 'cmovc rax, rdx']),
+   ('edge-flag-lat', 'ADL-E', {}, 'adcx_cmovo', ['adcx rbx, rax', 'cmovo rax, rdx']),
+   ('edge-flag-lat', 'ADL-E', {'gmFlagMerge': FLAG_X}, 'bts_imm', ['bts rax, 5', 'cmovs rax, rdx']),
+   ('edge-flag-lat', 'ADL-P', {'gmFlagMerge': FLAG_X}, 'bt_cmovs', ['bt rax, rbx', 'cmovs rax, rdx']),
+   ('edge-flag-lat', 'ADL-P', {'gmFlagMerge': FLAG_X}, 'bt_mem', ['bt qword ptr [rdi], rax', 'cmovs rax, rdx']),
+   # 2-cycle results in the latency classes (with wbFmaOnly, classes 0 and 2 conflict, a class with itself does not)
+   ('edge-class2', 'ADL-P', WB06, 'bswap2_add4', ['bswap rax', 'bswap rbx', 'add rsi, 1', 'add rdi, 1', 'add r8, 1', 'add r9, 1']),
+   ('edge-class2', 'ADL-P', WB06, 'bextr2_add4', ['bextr rax, r12, r13', 'bextr rbx, r12, r13', 'add rsi, 1', 'add rdi, 1', 'add r8, 1', 'add r9, 1']),
+   ('edge-class2', 'ADL-E', {'wbConflictPorts': '0156'}, 'rolcl2_add4', ['rol rax, cl', 'rol rbx, cl', 'add rsi, 1', 'add rdi, 1', 'add r8, 1', 'add r9, 1']),
+   ('edge-class2', 'ADL-E', {'wbConflictPorts': '0156'}, 'rolcl_add6', ['rol rax, cl'] + ['add %s, 1' % r for r in ['rsi', 'rdi', 'r8', 'r9', 'r10', 'r11']]),
+   # stack-sync uops claim their result cycle
+   ('edge-sync', 'ADL-E', {'wbConflictPorts': '0156', 'wbGprOnly': True, 'wbFmaOnly': False, 'wbLatClasses': False}, 'shlx3_sync',
+    ['shlx rax, r12, r13', 'shlx rbx, r12, r13', 'shlx r8, r12, r13', 'push rdx', 'add rsi, rsp', 'pop rdx', 'add rdi, rsp']),
+   ('edge-sync', 'ADL-P', {'wbConflictPorts': '0156'}, 'imul_sync', ['imul rax, r12, 3', 'push rdx', 'add rsi, rsp', 'pop rdx', 'add rdi, rsp']),
+   ('edge-sync', 'ADL-P', {'wbConflictPorts': '1'}, 'imul2_sync', ['imul rax, r12, 3', 'imul rbx, r12, 3', 'push rdx', 'add rsi, rsp',
+                                                                    'pop rdx', 'add rdi, rsp']),
+]
+
 # (variant, base configuration, parameters, block name, block, options)
 BOUNDARY = ([(v, b, s, n, body + LOOP, {}) for n, body in MAP for v, b, s in MAP_PARAMS]
             + [(v, b, s, n, body + LOOP, {}) for n, body in GPRV for v, b, s in GPRV_PARAMS]
@@ -319,7 +351,7 @@ def write(path, lines, keep):
    with gzip.GzipFile(path, 'wb', mtime=0) as g:
       for l in lines:
          c = json.loads(l)
-         if 'json' in c and (not keep(c['variant']) or c['variant'] in seen):
+         if 'json' in c and (not keep(c['variant']) or (c['variant'] in seen and not c['variant'].startswith('edge'))):
             del c['json']
             l = json.dumps(c)
          elif 'json' in c:
@@ -344,6 +376,9 @@ if __name__ == '__main__':
       withJson = len(h) <= 120 and not o and small % JSON_EVERY == 0
       small += len(h) <= 120 and not o
       tasks.append((uicaDir, (v, b, p, name, h, o), withJson))
+   for v, b, p, name, body in EDGE:
+      h = assemble(body + LOOP)
+      tasks.append((uicaDir, (v, b, p, name, h, {}), len(h) <= 200))
    with Pool(int(os.environ.get('JOBS', '5')), maxtasksperchild=1) as pool:
       lines = pool.map(run, tasks, chunksize=1)
    write(os.path.join(outDir, 'model_r15.jsonl.gz'), lines[:n], lambda v: v in KEEP_JSON)

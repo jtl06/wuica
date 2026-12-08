@@ -255,6 +255,12 @@ pub(crate) fn is_scalar_vec_move(instr_str: &str) -> bool {
     matches!(m.split('_').next().unwrap_or(""), "MOVSS" | "MOVSD") && !(has(instr_str, "(M") || has(instr_str, ", M"))
 }
 
+/// `instrStr.upper().startswith(('VFM', 'VFNM'))`: an FMA uop for `wbFmaOnly`
+pub(crate) fn is_fma(instr_str: &str) -> bool {
+    let upper = instr_str.to_uppercase();
+    upper.starts_with("VFM") || upper.starts_with("VFNM")
+}
+
 /// the [`inf`] bit of a domain name of `domainBypassDelayMap` (0: none)
 fn domain_bit(name: &str) -> u32 {
     match name {
@@ -508,8 +514,7 @@ pub(crate) fn reg_file_kind(reg: &str) -> u32 {
 fn instr_prop_flags(instr: &Instr, flags: u32) -> u32 {
     let mut f = flags;
     let first = flags & pf::FIRST != 0;
-    let upper = instr.instr_str.to_uppercase();
-    if upper.starts_with("VFM") || upper.starts_with("VFNM") {
+    if is_fma(&instr.instr_str) {
         f |= pf::FMA;
     }
     if instr.is_load_serializing {
@@ -1073,7 +1078,7 @@ impl Prep {
 
 #[cfg(test)]
 mod tests {
-    use super::{inf, is_aes, is_vec_op, vector_domain};
+    use super::{inf, is_aes, is_fma, is_scalar_vec_move, is_vec_op, vector_domain};
     use std::io::{BufRead, BufReader};
 
     /// `vector_domain` against the reference's `vectorDomain` for every instruction string of every instruction table
@@ -1107,30 +1112,34 @@ mod tests {
         assert!(count.iter().sum::<usize>() >= 15_990 && count.iter().all(|&n| n > 0), "{count:?}");
     }
 
-    /// `is_aes` and `is_vec_op` against the reference's `isAES` and `isVecOp` for every instruction string of every instruction
-    /// table (`tests/instr_classes.txt.gz`: 'a' for an AES round, 'v' for a vector operation, 'av' or '-', a tab, the string;
-    /// written by `tools/export_instr_classes.py`)
+    /// `is_aes`, `is_vec_op`, `is_scalar_vec_move` and `is_fma` against the reference's `isAES`, `isVecOp`, `isScalarVecMove` and its
+    /// test for an FMA uop (`wbFmaOnly`) for every instruction string of every instruction table (`tests/instr_classes.txt.gz`: 'a'
+    /// for an AES round, 'v' for a vector operation, 's' for a scalar move between vector registers, 'f' for an FMA, in this order,
+    /// or '-', a tab, the string; written by `tools/export_instr_classes.py`)
     #[test]
-    fn the_aes_and_vector_classes_are_the_reference_s_for_every_instruction_string() {
+    fn the_instruction_classes_are_the_reference_s_for_every_instruction_string() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/instr_classes.txt.gz");
         let file = std::fs::File::open(path).expect("crates/wuica-core/tests/instr_classes.txt.gz");
-        let (mut n, mut n_aes, mut n_vec) = (0usize, 0usize, 0usize);
+        let mut n = 0usize;
+        let mut count = [0usize; 4]; // AES, vector, scalar move, FMA
         let mut wrong = Vec::new();
         for line in BufReader::new(flate2::read::GzDecoder::new(file)).lines() {
             let line = line.unwrap();
             let (class, instr_str) = line.split_once('\t').expect("class, tab, instruction string");
-            let (aes, vec) = (class.contains('a'), class.contains('v'));
-            assert!(matches!(class, "-" | "a" | "v" | "av"), "unknown class {class:?}");
+            assert!(class == "-" || (!class.is_empty() && class.chars().all(|c| "avsf".contains(c))), "unknown class {class:?}");
+            let expected = ['a', 'v', 's', 'f'].map(|c| class.contains(c));
+            let got = [is_aes(instr_str), is_vec_op(instr_str), is_scalar_vec_move(instr_str), is_fma(instr_str)];
             n += 1;
-            n_aes += aes as usize;
-            n_vec += vec as usize;
-            if is_aes(instr_str) != aes || is_vec_op(instr_str) != vec {
-                wrong.push(format!("{instr_str}: AES {}, vector {} (reference: {class})", is_aes(instr_str), is_vec_op(instr_str)));
+            for (k, &e) in expected.iter().enumerate() {
+                count[k] += e as usize;
+            }
+            if got != expected {
+                wrong.push(format!("{instr_str}: AES, vector, scalar move, FMA {got:?} (reference: {class})"));
             }
         }
-        println!("{n} instruction strings: {n_aes} AES rounds, {n_vec} vector operations");
+        println!("{n} instruction strings: {} AES rounds, {} vector operations, {} scalar moves, {} FMAs", count[0], count[1], count[2], count[3]);
         assert!(wrong.is_empty(), "{} of {n} strings differ:\n  {}", wrong.len(), wrong.join("\n  "));
-        // the file is the whole list (15,990 strings in round 14), with AES rounds and vector operations in it
-        assert!(n >= 15_990 && n_aes > 0 && n_vec > n_aes, "{n} {n_aes} {n_vec}");
+        // the file is the whole list (15,990 strings in rounds 14 and 15), with every class in it
+        assert!(n >= 15_990 && count.iter().all(|&c| c > 0) && count[1] > count[0], "{n} {count:?}");
     }
 }

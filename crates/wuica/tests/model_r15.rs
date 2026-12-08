@@ -12,7 +12,9 @@
 //!   fused forms and shifts by CL, zero idioms with the same and with different registers, legacy and VEX scalar moves, the forms
 //!   that read their destination, FMA, multi-cycle and 1-cycle results on ports with write-back conflicts, multiply-class,
 //!   flag-writing, stack-sync and divider uops on ADL-P's port 1, and the port assignment of ALU, vector, load and store uops; the
-//!   write-back cases also with `-minCycles 3000`.
+//!   write-back cases also with `-minCycles 3000`. At the end, 17 edge cases with their `-json` trace (EDGE: load uops with a domain
+//!   as producers, partial flag writers whose registers reach the new flag group late, 2-cycle results in the latency classes,
+//!   stack-sync uops on ports with write-back conflicts).
 //!
 //! wuica must give the same throughput, text and (where the case has it) `-json` trace, or the reference's input error.
 //!
