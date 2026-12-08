@@ -24,7 +24,7 @@ text, and errors with structured stderr.
 [{"id": "SKL", "name": "Skylake", "year": 2015, "prototype": false, "table": "SKL", "xedChip": "SKYLAKE"}, ...]
 ```
 
-The list is in order of release. `prototype` is true for ZEN3, ADL-P and ICX. `fields` (comma-separated, or an
+The list is in order of release. `prototype` is true for ZEN3, ADL-P, ICX and ADL-E. `fields` (comma-separated, or an
 array in the library) selects fields; the default is all fields (`list_archs` defaults to `id,name,year,prototype`).
 uiCA's ablation variants (ids containing `_`) are not listed, but `analyze` accepts them. Ids are matched exactly,
 or failing that case-insensitively with `-` optional (`adlp` → `ADL-P`). The default arch is `SKL`.
@@ -183,7 +183,7 @@ read-modify-write to an indexed address, whose store forwarding between iteratio
 conditional branch inside the block (an if/else, a second back edge), both of whose sides are simulated one after the
 other while a real iteration takes one (named by its source line). `exit` marks an exit before the loop's branch, whose
 mispredict is not modeled. `split` marks loads at an offset that is not a multiple of their width, which may cross a
-cache line; on the CPUs whose model charges line crossings (ZEN3, ADL-P, ICX: `splitLoadCycles` in uarch.json), it
+cache line; on the CPUs whose model charges line crossings (ZEN3, ADL-P, ICX, ADL-E: `splitLoadCycles` in uarch.json), it
 covers only the loads whose address the model cannot follow (an address register written other than by adding an
 immediate). With `options.details` (MCP: `details: true`), each instruction also has `allowedPorts`
 (`1*p0156+1*p23`), `uops`, `fusedUops`, `latencies` (`"RAX->RAX:1"`) and `frontEnd` (`length`, `offset`, `crosses`,

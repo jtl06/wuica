@@ -89,7 +89,7 @@ microarchitectures, the largest of their codes (also the JSON's "code"). A reade
 
 Throughput is in cycles per iteration of the loop as written (a compiler's unrolled loop does several elements per
 iteration: -per N). A block that ends with a branch is analyzed as a loop, otherwise as if repeated back to back.
-Assumes all data in L1 and no branch mispredictions. "-" in a table means unknown. ZEN3, ADL-P and ICX are
+Assumes all data in L1 and no branch mispredictions. "-" in a table means unknown. ZEN3, ADL-P, ICX and ADL-E are
 prototype models (from the fork jtl06/uiCA), less validated than the Intel models of uiCA.`;
 
 export const MCP_USAGE = `Usage: wuica-mcp   (or: wuica mcp)

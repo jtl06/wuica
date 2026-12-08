@@ -1,7 +1,7 @@
 // Display names, release years and order of the microarchitecture models (the keys of `configs` in uarch.json).
 
 // In order of release (explicit: several share a year).
-export const ARCH_ORDER = ['SNB', 'IVB', 'HSW', 'BDW', 'SKL', 'KBL', 'SKX', 'CFL', 'CLX', 'ICL', 'TGL', 'ZEN3', 'RKL', 'ICX', 'ADL-P'];
+export const ARCH_ORDER = ['SNB', 'IVB', 'HSW', 'BDW', 'SKL', 'KBL', 'SKX', 'CFL', 'CLX', 'ICL', 'TGL', 'ZEN3', 'RKL', 'ICX', 'ADL-P', 'ADL-E'];
 
 export const ARCH_INFO = {
   SNB: { name: 'Sandy Bridge', year: 2011 },
@@ -19,6 +19,7 @@ export const ARCH_INFO = {
   RKL: { name: 'Rocket Lake', year: 2021 },
   ICX: { name: 'Ice Lake server', year: 2021 },
   'ADL-P': { name: 'Alder Lake P-core', year: 2021 },
+  'ADL-E': { name: 'Alder Lake E-core', year: 2021 },
 };
 
 export const DEFAULT_ARCH = 'SKL';

@@ -74,12 +74,12 @@ test('-arch all prints a table', () => {
   assert.match(lines[0], /^Arch\s+Model\s+Year\s+TP\s+Bottlenecks\s+Notes$/);
   assert.match(r.out, /\nSKL\s+Skylake\s+2015\s+2\.00\s+Dependencies\n/);
   assert.match(r.out, /\nZEN3\s+AMD Zen 3\s+2020\s+2\.00\s+Dependencies\s+\[prototype\]\n/);
-  assert.equal(lines.filter((l) => /\d\.\d\d/.test(l)).length, 15);
+  assert.equal(lines.filter((l) => /\d\.\d\d/.test(l)).length, 16);
   const tp = run([HEX, '-arch', 'all', '-TPonly']);
-  assert.equal(tp.out.trim().split('\n').length, 15);
+  assert.equal(tp.out.trim().split('\n').length, 16);
   const j = JSON.parse(run([HEX, '-arch', 'all', '-json']).out);
   assert.equal(j.code, 0);
-  assert.equal(j.results.length, 15);
+  assert.equal(j.results.length, 16);
 });
 
 test('-arch all and lists: the same output on threads as one after another (-threads 1, WUICA_THREADS=1)', () => {
@@ -136,10 +136,10 @@ test('-list and -arch list', () => {
   const r = run(['-list']);
   assert.equal(r.code, 0);
   assert.match(r.out, /^SNB\s+Sandy Bridge \(2011\)\n/);
-  assert.match(r.out, /\nADL-P\s+Alder Lake P-core \(2021\)\s+\[prototype\]\n$/);
+  assert.match(r.out, /\nADL-E\s+Alder Lake E-core \(2021\)\s+\[prototype\]\n$/);
   assert.equal(run(['-arch', 'list']).out, r.out);
   const j = JSON.parse(run(['-list', '-json']).out);
-  assert.equal(j.length, 15);
+  assert.equal(j.length, 16);
   assert.equal(j[0].id, 'SNB');
 });
 

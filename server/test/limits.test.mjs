@@ -98,10 +98,10 @@ test('the trap input of the package\'s tests is refused by the caps', async () =
 });
 
 test('compare: at most all listed microarchitectures', async () => {
-  const r = await post(s.base, '/api/compare', { hex: HEX, archs: Array(16).fill('SKL') });
+  const r = await post(s.base, '/api/compare', { hex: HEX, archs: Array(17).fill('SKL') });
   assert.equal(r.status, 400);
-  assert.match(r.json.error, /at most 15/);
-  assert.equal((await post(s.base, '/api/compare', { hex: HEX, archs: Array(15).fill('SKL') })).json.code, 0);
+  assert.match(r.json.error, /at most 16/);
+  assert.equal((await post(s.base, '/api/compare', { hex: HEX, archs: Array(16).fill('SKL') })).json.code, 0);
 });
 
 async function mcpCall(name, args) {

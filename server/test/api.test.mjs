@@ -27,7 +27,7 @@ test('GET /api/archs: all fields, ?fields=, text', async () => {
   const a = await get(s.base, '/api/archs');
   assert.equal(a.status, 200);
   assert.deepEqual(a.json, w.archs());
-  assert.equal(a.json.length, 15);
+  assert.equal(a.json.length, 16);
   const f = await get(s.base, '/api/archs?fields=id,name');
   assert.deepEqual(f.json, w.archs('id,name'));
   assert.deepEqual(f.json[0], { id: 'SNB', name: 'Sandy Bridge' });
@@ -244,7 +244,7 @@ test('POST /api/compare: JSON, archs, text', async () => {
   const all = await post(s.base, '/api/compare', { hex: HEX });
   assert.equal(all.status, 200);
   assert.deepEqual(all.json, plain(await w.compare({ hex: HEX })));
-  assert.equal(all.json.results.length, 15);
+  assert.equal(all.json.results.length, 16);
   const some = await post(s.base, '/api/compare', { source: ASM, archs: ['SKL', 'zen3', 'K8'] });
   assert.deepEqual(some.json, plain(await w.compare({ source: ASM, archs: ['SKL', 'zen3', 'K8'] })));
   assert.equal(some.json.results[2].code, 1);

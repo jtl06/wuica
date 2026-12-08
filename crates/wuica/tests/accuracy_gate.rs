@@ -1,4 +1,4 @@
-//! The accuracy gate: the three prototype models (ZEN3, ADL-P, ICX) against the loops measured on their hardware.
+//! The accuracy gate: the prototype models ZEN3, ADL-P and ICX against the loops measured on their hardware (ADL-E has no such loops).
 //!
 //! `fixtures/generated/accuracy.jsonl.gz` (generated, in the CI data asset; made by `microbench/accuracy_export.py` of the fork, see
 //! docs/PORTING.md) holds the held-out random loops and BHive blocks of the last rounds and the dogfood loops, each with its machine code,

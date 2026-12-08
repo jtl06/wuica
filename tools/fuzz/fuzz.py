@@ -21,7 +21,7 @@ import argparse, collections, contextlib, gzip, hashlib, io, json, os, random, r
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-CPUS = ['SKL', 'SKX', 'KBL', 'CFL', 'CLX', 'HSW', 'BDW', 'IVB', 'SNB', 'ICL', 'TGL', 'RKL', 'ZEN3', 'ADL-P', 'ICX']
+CPUS = ['SKL', 'SKX', 'KBL', 'CFL', 'CLX', 'HSW', 'BDW', 'IVB', 'SNB', 'ICL', 'TGL', 'RKL', 'ZEN3', 'ADL-P', 'ICX', 'ADL-E']
 BIAS_TAGS = ['shuffle', 'lanecross', 'mul', 'rotate', 'narrowstore', 'sse', 'avx', 'high8', 'rip', 'lcp', 'zeroidiom', 'moveelim',
              'stack', 'micro', 'stlf', 'fpadd', 'vecwin']
 # minIterations, minCycles: the default, extremes, and ordinary values

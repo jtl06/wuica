@@ -130,7 +130,7 @@ try {
       const rows = [...document.querySelectorAll('table.cmp-cpus tbody tr')].map((t) => ({ k: t.dataset.arch, invalid: t.classList.contains('invalid'), fastest: t.classList.contains('fastest'), bar: t.querySelector('.gauge > span').style.width, bn: t.querySelector('.cmp-bn').textContent }));
       return { single, rows };`, { timeout: 200000 });
     check(!r.single.struck && !r.single.alert && r.single.note === '2 instructions without data' && /cost out/.test(r.single.title), 'gap: the headline stands, with "2 instructions without data"', js(r.single));
-    check(r.rows.length === 15 && r.rows.every((x) => !x.invalid && x.bar !== '0%' && /without data/.test(x.bn)) && r.rows.some((x) => x.fastest), 'gap: all 15 CPUs keep their numbers, bars and a fastest, with the note', js(r.rows));
+    check(r.rows.length === 16 && r.rows.every((x) => !x.invalid && x.bar !== '0%' && /without data/.test(x.bn)) && r.rows.some((x) => x.fastest), 'gap: all 16 CPUs keep their numbers, bars and a fastest, with the note', js(r.rows));
     check(page.take().length === 0, 'gap: no errors', '');
     await page.close();
   }

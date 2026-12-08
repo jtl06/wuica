@@ -278,7 +278,7 @@ export interface ArchInfo {
   /** Display name, e.g. "Skylake". */
   name: string;
   year: number | null;
-  /** An experimental model of the fork jtl06/uiCA (ZEN3, ADL-P, ICX). */
+  /** An experimental model of the fork jtl06/uiCA (ZEN3, ADL-P, ICX, ADL-E). */
   prototype: boolean;
   /** The instruction table it uses (data/arch/<table>.json). */
   table: string;

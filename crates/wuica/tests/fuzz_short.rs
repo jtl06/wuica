@@ -1,4 +1,4 @@
-//! A short run of the fuzzer (tests/fuzz/mod.rs; long runs: the example `fuzz`): random blocks with random options on all 15
+//! A short run of the fuzzer (tests/fuzz/mod.rs; long runs: the example `fuzz`): random blocks with random options on all 16
 //! CPUs; no case may panic or fail with "the reference implementation fails". `WUICA_FUZZ_SEED` and `WUICA_FUZZ_BLOCKS` change
 //! the seed (default: a fixed one) and the number of blocks (default 20000).
 mod fuzz;

@@ -22,7 +22,7 @@ export const CAPABILITIES = Object.freeze({ tools: { listChanged: true } });
 const ASSUMPTIONS =
   'tp is the predicted steady-state throughput in core cycles per iteration (lower is faster): a block that ends with a ' +
   'branch is simulated as a loop body, any other as if repeated back to back. Assumes all data in L1, no branch ' +
-  'mispredictions, nothing else on the core. ZEN3, ADL-P and ICX are prototype models (the fork jtl06/uiCA), less ' +
+  'mispredictions, nothing else on the core. ZEN3, ADL-P, ICX and ADL-E are prototype models (the fork jtl06/uiCA), less ' +
   "validated than uiCA's Intel models.";
 
 const INPUT_NOTE =
@@ -96,7 +96,7 @@ export function mcpTools(w) {
       title: 'List microarchitectures',
       description:
         'The microarchitecture models in order of release: id (the `arch` of the other tools), name, year, and `prototype` ' +
-        '(ZEN3, ADL-P, ICX: experimental models of the fork jtl06/uiCA). `fields` selects (also table, xedChip).',
+        '(ZEN3, ADL-P, ICX, ADL-E: experimental models of the fork jtl06/uiCA). `fields` selects (also table, xedChip).',
       inputSchema: obj({
         fields: { description: 'fields to return (default: id, name, year, prototype)', type: 'array', items: { type: 'string', enum: ['id', 'name', 'year', 'prototype', 'table', 'xedChip'] } },
       }),

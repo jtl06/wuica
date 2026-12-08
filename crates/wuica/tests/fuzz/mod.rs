@@ -17,7 +17,7 @@ use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 use wuica::{Engine, Request};
 
-pub const CPUS: [&str; 15] = ["SKL", "SKX", "KBL", "CFL", "CLX", "HSW", "BDW", "IVB", "SNB", "ICL", "TGL", "RKL", "ZEN3", "ADL-P", "ICX"];
+pub const CPUS: [&str; 16] = ["SKL", "SKX", "KBL", "CFL", "CLX", "HSW", "BDW", "IVB", "SNB", "ICL", "TGL", "RKL", "ZEN3", "ADL-P", "ICX", "ADL-E"];
 
 pub fn root() -> String {
     concat!(env!("CARGO_MANIFEST_DIR"), "/../..").to_string()

@@ -23,7 +23,7 @@
 //   split      loads at an offset that is not a multiple of their width (ymmword ptr [rdi+rax*4+0x4]): with a base
 //              aligned to the width, some of them cross a 64-byte line (split loads cost extra). Per CPU (`config`, its
 //              configuration in uarch.json): where splitLoadCycles is 0 (the stock Intel models) no crossing is charged,
-//              so every such load warns. Where it is > 0 (ZEN3, ADL-P, ICX) the model charges the crossings of a load
+//              so every such load warns. Where it is > 0 (ZEN3, ADL-P, ICX, ADL-E) the model charges the crossings of a load
 //              whose address registers change only by adding an immediate (add, sub, inc, dec; instr_builder.rs,
 //              split_load_patterns), assuming the start alignment with the fewest crossings; only loads with an
 //              address register written otherwise (mov, lea, a load, ...) warn, worded for that.
@@ -256,6 +256,7 @@ const ICL_LACKS = ['AMX', 'AVX-VNNI'];
 export const LACKS = Object.freeze({
   SNB: SNB_LACKS, IVB: SNB_LACKS, HSW: ['AMX', 'AVX-512', 'AVX-VNNI', 'SHA', 'ADX'], BDW: SKL_LACKS, SKL: SKL_LACKS, KBL: SKL_LACKS, CFL: SKL_LACKS,
   SKX: AVX512_LACKS, CLX: AVX512_LACKS, ICL: ICL_LACKS, TGL: ICL_LACKS, RKL: ICL_LACKS, ICX: ICL_LACKS, ZEN3: ['AMX', 'AVX-512', 'AVX-VNNI', 'TSX'], 'ADL-P': ['AMX', 'AVX-512', 'TSX'],
+  'ADL-E': ['AMX', 'AVX-512', 'TSX'],
 });
 
 const LEGACY = new Set([0x66, 0x67, 0xf0, 0xf2, 0xf3, 0x2e, 0x36, 0x3e, 0x26, 0x64, 0x65]);

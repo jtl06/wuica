@@ -46,4 +46,4 @@ separate Kaby Lake or Coffee Lake model, so KBL and CFL use Skylake's.
 | BDW | broadwell | RKL | rocketlake |
 | SKL, KBL, CFL | skylake | ICX | icelake-server |
 | SKX | skylake-avx512 | ADL-P | alderlake |
-| ZEN3 | znver3 | | |
+| ZEN3 | znver3 | ADL-E | gracemont (the P-core's scheduling model) |

@@ -35,10 +35,10 @@ const w = await createWuica();
 
 test('archs: order, names, prototypes, no ablation variants, fields', () => {
   const a = w.archs();
-  assert.equal(a.length, 15);
+  assert.equal(a.length, 16);
   assert.deepEqual(a.map((x) => x.id).slice(0, 5), ['SNB', 'IVB', 'HSW', 'BDW', 'SKL']);
   assert.ok(a.every((x) => !x.id.includes('_')));
-  assert.deepEqual(a.filter((x) => x.prototype).map((x) => x.id).sort(), ['ADL-P', 'ICX', 'ZEN3']);
+  assert.deepEqual(a.filter((x) => x.prototype).map((x) => x.id).sort(), ['ADL-E', 'ADL-P', 'ICX', 'ZEN3']);
   assert.deepEqual(a.find((x) => x.id === 'SKL'), { id: 'SKL', name: 'Skylake', year: 2015, prototype: false, table: 'SKL', xedChip: 'SKYLAKE' });
   assert.deepEqual(w.archs(['id', 'prototype'])[11], { id: 'ZEN3', prototype: true });
   assert.deepEqual(w.archs('id,name')[0], { id: 'SNB', name: 'Sandy Bridge' });
@@ -561,7 +561,7 @@ test('compare', async () => {
   const d = await w.compare({ hex: HEX, archs: ['SKL', 'zen3 ', 'skl', 'K8', 'ZEN3', ' K8'] });
   assert.deepEqual(d.results.map((r) => r.arch), ['SKL', 'ZEN3', 'K8']);
   const all = await w.compare({ hex: HEX });
-  assert.equal(all.results.length, 15);
+  assert.equal(all.results.length, 16);
   assert.ok(all.results.every((r) => typeof r.tp === 'number'));
   assert.equal((await w.compare({ source: 'frob' })).code, 2);
 });

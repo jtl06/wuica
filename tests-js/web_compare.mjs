@@ -194,7 +194,7 @@ if (fs.existsSync(wasmPath) && fs.existsSync(new URL('data/uarch.json', root))) 
     const res = new Map();
     for (const it of items) res.set(it.key, summarize(await e.analyze(makeRequest(ex.hex, it.key))));
     const rows = compareRows(items, res, { current: ex.arch });
-    check(rows.length === 15 && rows.every((r) => r.state === 'ok'), `real ${ex.id}: every CPU has a result`);
+    check(rows.length === 16 && rows.every((r) => r.state === 'ok'), `real ${ex.id}: every CPU has a result`);
     const own = res.get(ex.arch).tp;
     check(rows.find((r) => r.current).tp === own, `real ${ex.id}: the row of its CPU`);
     const pts = [];

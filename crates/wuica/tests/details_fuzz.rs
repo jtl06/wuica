@@ -1,4 +1,4 @@
-//! `"details": true` against the rest of the response on random blocks (tests/fuzz/mod.rs, all 15 CPUs, random options): the
+//! `"details": true` against the rest of the response on random blocks (tests/fuzz/mod.rs, all 16 CPUs, random options): the
 //! response with details is the default one plus `details` (byte for byte); the port set is the one an independent computation
 //! from the rows' `portData` finds (Facile's unions of two allowed port sets) and gives the "Ports" limit; a row's uops in the uop
 //! table run only on the allowed ports of its `uopList`, as many as it lists; the issue log's issued uops per iteration are the

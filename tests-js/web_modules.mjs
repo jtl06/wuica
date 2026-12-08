@@ -174,7 +174,7 @@ if (exists('target/wasm32-unknown-unknown/release/wuica_wasm.wasm')) {
   check(t.ICX.experimental && t.ZEN3.experimental && !t.ICL.experimental && !t.SKL.experimental, 'archs: prototypes are marked');
   check(t.NEW.table === 'NEWT' && t.NEW.chip === 'FUTURE', 'archs: table and chip come from the configuration');
   const years = ARCH_ORDER.map((k) => ARCH_INFO[k].year);
-  check(ARCH_ORDER.length === 15 && years.every((y, i) => i === 0 || y >= years[i - 1]), 'archs: the order is oldest to newest', years.join());
+  check(ARCH_ORDER.length === 16 && years.every((y, i) => i === 0 || y >= years[i - 1]), 'archs: the order is oldest to newest', years.join());
   check(archGroups(null).length === 0, 'archs: no data');
   if (exists('data/uarch.json')) {
     const real = archGroups(JSON.parse(fs.readFileSync(new URL('data/uarch.json', root))));

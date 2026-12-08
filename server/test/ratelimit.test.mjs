@@ -56,7 +56,7 @@ test('server: 429 with Retry-After per CF-Connecting-IP; /healthz, / and preflig
 });
 
 test('server: tokens in proportion to the analyses a request can start, the same in REST and /mcp', async () => {
-  // 15 microarchitectures, compareCost 3: 0.2 tokens per analysis, at least 1 per request, at most the burst (30)
+  // 16 microarchitectures, compareCost 3: 0.1875 tokens per analysis, at least 1 per request, at most the burst (30)
   const s = await start({ rateBurst: 30, ratePerMinute: NO_REFILL, compareCost: 3 });
   const left = async (headers) => { let n = 0; while ((await post(s.base, '/api/analyze/SKL', { hex: HEX }, headers)).status === 200) n++; return n; };
   const mcp = (headers, name, args) => post(s.base, '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, { ...headers, Accept: 'application/json, text/event-stream' });

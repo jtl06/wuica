@@ -14,11 +14,12 @@ import { h, sideTag } from './render.js';
 import { setCopy, waitCopy } from './copy-view.js';
 import { mcaText } from './markdown.js';
 
-// uiCA's microarchitectures -> llvm -mcpu (LLVM has no Kaby Lake or Coffee Lake model: they are Skylake)
+// uiCA's microarchitectures -> llvm -mcpu (LLVM has no Kaby Lake or Coffee Lake model: they are Skylake; its gracemont
+// uses the scheduling model of the Alder Lake P-core)
 export const MCPU = {
   SNB: 'sandybridge', IVB: 'ivybridge', HSW: 'haswell', BDW: 'broadwell', SKL: 'skylake', KBL: 'skylake', CFL: 'skylake',
   SKX: 'skylake-avx512', CLX: 'cascadelake', ICL: 'icelake-client', TGL: 'tigerlake', RKL: 'rocketlake',
-  ICX: 'icelake-server', 'ADL-P': 'alderlake', ZEN3: 'znver3',
+  ICX: 'icelake-server', 'ADL-P': 'alderlake', 'ADL-E': 'gracemont', ZEN3: 'znver3',
 };
 
 // llvm-mca's numbers from its default output

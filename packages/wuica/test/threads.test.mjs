@@ -29,7 +29,7 @@ const same = async (request, norm = (s) => s) => {
 
 test('threads: the same response as one after another', async () => {
   const all = await same({ hex: BIG });
-  assert.equal(all.results.length, 15);
+  assert.equal(all.results.length, 16);
   assert.ok(all.results.every((r) => r.code === 0));
   assert.ok(par.threads > 1 && par.threads <= 4, `threads: ${par.threads}`);
   await same({ hex: HEX });
@@ -65,7 +65,7 @@ test('threads: an input that traps', async () => {
   const gb = (s) => s.replace(/out of memory, \d+\.\d GB in use/g, 'out of memory, N GB in use');
   const r = await same({ hex: '48f7f1'.repeat(200), archs: ['SKL', 'ZEN3'], options: { minIterations: 10000, minCycles: 100000 } }, gb);
   assert.equal(r.results[0].code, 3);
-  assert.equal((await par.compare({ hex: HEX })).results.length, 15); // and the threads work afterwards
+  assert.equal((await par.compare({ hex: HEX })).results.length, 16); // and the threads work afterwards
 });
 
 test('close() stops the threads; the next compare starts them again', async () => {
@@ -100,7 +100,7 @@ test('threadLimit, threadsForWork and maxMemoryBytes', () => {
   assert.equal(threadOption(undefined, { WUICA_THREADS: '3' }), '3');
   // the default by work: a small block on every CPU, 50 small blocks on 3 CPUs: none; the SHA-256 block (2,949
   // instructions, 23,204 hex digits) on every CPU, or 20 of them on one: 4; never more than 8, the cores but one, the jobs
-  const ARCHS = ['SNB', 'IVB', 'HSW', 'BDW', 'SKL', 'KBL', 'CFL', 'SKX', 'CLX', 'ICL', 'TGL', 'RKL', 'ICX', 'ADL-P', 'ZEN3'];
+  const ARCHS = ['SNB', 'IVB', 'HSW', 'BDW', 'SKL', 'KBL', 'CFL', 'SKX', 'CLX', 'ICL', 'TGL', 'RKL', 'ICX', 'ADL-P', 'ADL-E', 'ZEN3'];
   const job = (table, n) => ({ table, request: { hex: 'x'.repeat(n) } });
   const small = 50, sha = 23204;
   assert.equal(threadsForWork(ARCHS.map((a) => job(a, small)), 16, 12), 1);

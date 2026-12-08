@@ -99,7 +99,7 @@ try {
         $('cpu-more').click(); await wait(50);
         out.again = boxes().length;
         return out;`);
-      check(r.shown.join() === 'SKL,ZEN3' && r.more === 'more' && r.all === 15 && r.less === 'less' && r.expanded === 'true' && r.again === 2 && r.over <= 0, `phone (${name}): only the checked CPUs, the rest behind "more"`, JSON.stringify(r));
+      check(r.shown.join() === 'SKL,ZEN3' && r.more === 'more' && r.all === 16 && r.less === 'less' && r.expanded === 'true' && r.again === 2 && r.over <= 0, `phone (${name}): only the checked CPUs, the rest behind "more"`, JSON.stringify(r));
       check(r.top < r.h, `phone (${name}): the result starts within the first screen`, JSON.stringify([r.top, r.h]));
     }
     check(page.take().length === 0, 'phone: no console errors');

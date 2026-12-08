@@ -495,5 +495,5 @@ SHA-256 of each uncompressed file.
   (MIT) and [zod](https://zod.dev) (MIT) as development dependencies; the remote server (`server/`) uses them at run time.
 
 uiCA is described in: Andreas Abel and Jan Reineke, *uiCA: Accurate Throughput Prediction of Basic Blocks on Recent
-Intel Microarchitectures*, ICS 2022. The Intel models are uiCA's; the ZEN3, ADL-P and ICX models are prototypes of the
+Intel Microarchitectures*, ICS 2022. The Intel models are uiCA's; the ZEN3, ADL-P, ICX and ADL-E models are prototypes of the
 fork [jtl06/uiCA](https://github.com/jtl06/uiCA) and are not part of that work.

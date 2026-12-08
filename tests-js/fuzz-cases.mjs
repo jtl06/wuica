@@ -41,7 +41,7 @@ export function fixtureBlocks() {
 }
 
 // The listed microarchitectures (the page's menu, the API's list).
-export const ARCHS = ['SNB', 'IVB', 'HSW', 'BDW', 'SKL', 'KBL', 'SKX', 'CFL', 'CLX', 'ICL', 'TGL', 'ZEN3', 'RKL', 'ICX', 'ADL-P'];
+export const ARCHS = ['SNB', 'IVB', 'HSW', 'BDW', 'SKL', 'KBL', 'SKX', 'CFL', 'CLX', 'ICL', 'TGL', 'ZEN3', 'RKL', 'ICX', 'ADL-P', 'ADL-E'];
 
 /** count requests; options within every interface's limits (page: alignment 0..63; server: minIterations <= 1000, minCycles <= 20000) */
 export function fuzzCases({ seed = 1, count = 100 } = {}) {

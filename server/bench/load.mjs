@@ -5,7 +5,7 @@
 //   node bench/load.mjs --url http://127.0.0.1:8787 --case analyze-asm -c 32 -d 10
 //   options: --workers N (started server), -c concurrency (default 2 x workers), -d seconds (default 5), --case NAME
 //
-// Cases: analyze-asm (the README's loop as assembly, SKL), analyze-hex (hex, SKL), compare (hex, all 15 models),
+// Cases: analyze-asm (the README's loop as assembly, SKL), analyze-hex (hex, SKL), compare (hex, all 16 models),
 // archs (GET /api/archs), mcp-analyze (tools/call analyze over /mcp).
 
 import http from 'node:http';

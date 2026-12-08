@@ -59,7 +59,7 @@ test('a busy worker: the compare is one job', async () => {
 });
 
 test('the parts share one time budget (a clock of the test\'s own): no part starts after it', async () => {
-  // 4 idle workers: 2 lanes; 15 microarchitectures: 8 parts; each part takes 300 ms of the clock, in parallel on the
+  // 4 idle workers: 2 lanes; 16 microarchitectures: 8 parts; each part takes 300 ms of the clock, in parallel on the
   // lanes (a part's result written by the test: no real work between the steps); the budget 400 ms: the first two parts
   // finish (300), the next two get the 100 ms left and time out, and nothing starts after them: 4 of the 8 parts (one
   // budget for all, not one per part)

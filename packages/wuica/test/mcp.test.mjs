@@ -162,9 +162,9 @@ test('analyze errors are tool errors', async () => {
 
 test('compare_archs', async () => {
   const all = await call('compare_archs', { hex: HEX });
-  assert.equal(all.json.results.length, 15);
+  assert.equal(all.json.results.length, 16);
   assert.equal(all.json.code, 0);
-  assert.ok(all.json.results.every((r) => r.tp === 2 && r.code === 0));
+  assert.ok(all.json.results.every((r) => r.tp === (r.arch === 'ADL-E' ? 2.04 : 2) && r.code === 0));
   const some = await call('compare_archs', { source: ASM, archs: ['SKL', 'ADL-P'] });
   assert.deepEqual(some.json.results.map((r) => [r.arch, r.prototype]), [['SKL', false], ['ADL-P', true]]);
   assert.equal(some.json.hex, HEX);
@@ -172,7 +172,7 @@ test('compare_archs', async () => {
 
 test('list_archs', async () => {
   const r = await call('list_archs', {});
-  assert.equal(r.json.length, 15);
+  assert.equal(r.json.length, 16);
   assert.deepEqual(r.json.find((a) => a.id === 'ICX'), { id: 'ICX', name: 'Ice Lake server', year: 2021, prototype: true });
   const f = await call('list_archs', { fields: ['id', 'xedChip'] });
   assert.deepEqual(f.json[0], { id: 'SNB', xedChip: 'SANDYBRIDGE' });

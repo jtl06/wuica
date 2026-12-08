@@ -293,7 +293,7 @@ try {
     const u = await page.eval(`${HELPERS}
       const out = { restored: [focused(), checkedCpus(), rows().map((x) => x[0]).join(), document.querySelector('table.cmp-cpus tr[aria-current=true]')?.dataset.arch, location.hash === ${JSON.stringify(hash)}] };
       // all / clear; the last checked CPU stays checked
-      $('cpu-all').click(); await until(() => tableDone() && rows().length === 15);
+      $('cpu-all').click(); await until(() => tableDone() && rows().length === 16);
       out.all = [checkedCpus().split(',').length, location.hash.includes('as=all'), focused()];
       $('cpu-clear').click(); await wait(100);
       out.clear = [checkedCpus(), focused(), $('cmp-cpus').hidden, location.hash.includes('as=')];
@@ -319,7 +319,7 @@ try {
       out.single = [!$('cmp-cpus').hidden, checkedCpus(), focused()];
       return out;`);
     check(u.restored[0] === 'ZEN3' && u.restored[1] === 'HSW,SKL,ZEN3' && u.restored[2] === 'HSW,SKL,ZEN3' && u.restored[3] === 'ZEN3' && u.restored[4], 'cpus: a link restores the checked CPUs and the focused one', JSON.stringify(u.restored));
-    check(u.all[0] === 15 && u.all[1] && u.all[2] === 'ZEN3', 'cpus: "all" checks every CPU ("as=all" in the URL)', JSON.stringify(u.all));
+    check(u.all[0] === 16 && u.all[1] && u.all[2] === 'ZEN3', 'cpus: "all" checks every CPU ("as=all" in the URL)', JSON.stringify(u.all));
     check(u.clear[0] === 'ZEN3' && u.clear[1] === 'ZEN3' && u.clear[2] && !u.clear[3], 'cpus: "clear" keeps the focused CPU only', JSON.stringify(u.clear));
     check(u.last[0] && u.last[1] === 'ZEN3', 'cpus: the last checked CPU cannot be unchecked', JSON.stringify(u.last));
     check(u.two[0] === 'SKL' && / · SKL · 2 CPUs · /.test(u.two[1]), 'cpus: a checked CPU becomes the focused one (with a table already there)', JSON.stringify(u.two));
@@ -334,7 +334,7 @@ try {
     await page.goto(`${origin}/?nosw=1#v=1&a=ICL&c=NDggODMgYzAgMDEgNDggODMgYzAgMDEgNDkgZmYgY2YgNzUgZjM`);
     await page.waitFor(`document.querySelector('.tp .value')`, 'an old link with one CPU');
     const o2 = await page.eval(`${HELPERS} return [focused(), checkedCpus(), $('cmp-cpus').hidden, $('mode-hex').checked];`);
-    check(o[0] === 'HSW' && o[1] === 15 && o[2] === 15 && o[3] && o2[0] === 'ICL' && o2[1] === 'ICL' && o2[2] && o2[3], 'cpus: old links (hex, one CPU; cmpcpu=1: all CPUs) keep their meaning', JSON.stringify([o, o2]));
+    check(o[0] === 'HSW' && o[1] === 16 && o[2] === 16 && o[3] && o2[0] === 'ICL' && o2[1] === 'ICL' && o2[2] && o2[3], 'cpus: old links (hex, one CPU; cmpcpu=1: all CPUs) keep their meaning', JSON.stringify([o, o2]));
   }
 
   // --- the showcase: SHA-256, 2,949 instructions -----------------------------------------------------------------------------

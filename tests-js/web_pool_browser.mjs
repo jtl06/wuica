@@ -150,7 +150,7 @@ try {
         await page.close();
       }
       const { single, pool } = got;
-      check(single.cpus.length === 15 && single.sweep.length === 64 && single.cost.filter(Boolean).length > 2, `${ex.id}: the views are complete`, JSON.stringify(single).slice(0, 300));
+      check(single.cpus.length === 16 && single.sweep.length === 64 && single.cost.filter(Boolean).length > 2, `${ex.id}: the views are complete`, JSON.stringify(single).slice(0, 300));
       check(!single.pool && pool.pool && pool.workers > 1, `${ex.id}: ?pool=0 has no pool; the default has one with several workers`, JSON.stringify([single.pool, pool.pool, pool.workers]));
       for (const k of ['tp', 'cpus', 'sweep', 'cost']) {
         check(JSON.stringify(single[k]) === JSON.stringify(pool[k]), `${ex.id}: ${k} the same with the pool`, JSON.stringify([single[k], pool[k]]).slice(0, 600));
@@ -194,7 +194,7 @@ try {
       const tables = r.stats.flatMap((s) => s.tables);
       check(r.before, 'lazy: no pool before a view needs one');
       // the focused CPU's row is the main result (not analyzed again): the other 14 tables, each in one worker
-    check(r.stats.length === r.size && tables.length === 14 && new Set(tables).size === 14 && !tables.includes(GEMM.arch), 'all CPUs: each table in one worker only; the focused CPU comes from the main analysis', JSON.stringify(r.stats));
+    check(r.stats.length === r.size && tables.length === 15 && new Set(tables).size === 15 && !tables.includes(GEMM.arch), 'all CPUs: each table in one worker only; the focused CPU comes from the main analysis', JSON.stringify(r.stats));
       const tableReqs = requests.filter((p) => p.startsWith('/data/arch/'));
       const wasm = r.stats.reduce((n, s) => n + s.wasmBytes, 0), kept = r.stats.reduce((n, s) => n + s.tableBytes, 0);
       console.log(`pool after the table of all CPUs (GEMM): ${r.stats.length} workers, tables ${JSON.stringify(r.stats.map((s) => s.tables))}`);
@@ -204,7 +204,7 @@ try {
       const ws = r.sweeps, wasmS = ws.reduce((n, s) => n + s.wasmBytes, 0), keptS = ws.reduce((n, s) => n + s.tableBytes, 0);
       console.log(`  after a sweep on each of the ${r.archs} CPUs (cap ${r.cap ?? 'none'}, ${r.recycles} recycles): tables per worker ${JSON.stringify(ws.map((s) => s.tables.length))}`);
       console.log(`  WebAssembly memory ${ws.map((s) => (s.wasmBytes / 1048576).toFixed(1)).join(' + ')} = ${(wasmS / 1048576).toFixed(1)} MiB; table bytes kept in the workers ${(keptS / 1048576).toFixed(1)} MiB`);
-      check(r.sweepsOk && r.archs === 15, 'sweeps on every CPU: every result', JSON.stringify([r.sweepsOk, r.archs, r.sweepError]));
+      check(r.sweepsOk && r.archs === 16, 'sweeps on every CPU: every result', JSON.stringify([r.sweepsOk, r.archs, r.sweepError]));
       if (r.cap !== null) check(ws.every((s) => s.tables.length <= r.cap) && r.recycles > 0, 'sweeps on every CPU: no worker over the cap', JSON.stringify([r.cap, r.recycles, r.tableLoads, ws.map((s) => s.tables)]));
       check(page.problems.length === 0, 'lazy: no console errors', page.problems.join('\n'));
       await page.close();

@@ -147,7 +147,7 @@ try {
       await tab('bound'); const b = await snap(); await tab('bytes'); const m = await snap();
       return { ...s, n: checkedCpus().split(',').length, bound: b.bound, codemap: m.codemap, tabs: [b.open, m.open] };`);
     const want = await ref(hex, 'SKL');
-    check(r.tp === want.tp.toFixed(2) && r.n === 15 && r.open.length === 1 && ['bound', 'codemap'].includes(r.open[0]) && /slots/.test(r.bound) && /add rax, 0x1 · 0x00/.test(r.codemap ?? '')
+    check(r.tp === want.tp.toFixed(2) && r.n === 16 && r.open.length === 1 && ['bound', 'codemap'].includes(r.open[0]) && /slots/.test(r.bound) && /add rax, 0x1 · 0x00/.test(r.codemap ?? '')
       && r.tabs.join('|') === 'bound|codemap', 'url: an old link with the CPU table and two views: one open, both there', JSON.stringify(r));
     check(p2.take().length === 0, 'url: the old link: no console errors');
     await p2.close();

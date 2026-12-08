@@ -212,7 +212,7 @@ try {
       return out;`);
     check(r.robots === null && r.canonical === 'https://wuica.jacen.li/' && /wuica/.test(r.title), 'mock: title, a canonical address and no robots restriction', JSON.stringify([r.robots, r.canonical]));
     check(/Mock mode/.test(r.notice), 'mock: the notice says so', r.notice);
-    check(r.groups[0] === 'SNB,IVB,HSW,BDW,SKL,KBL,SKX,CFL,CLX,ICL,TGL,ZEN3,RKL,ICX,ADL-P' && r.groups[1] === 'ZEN3,ICX,ADL-P' && r.groups[2] === 'ZEN3 · AMD Zen 3 (2020) · prototype' && /prototype/.test(r.groups[3])
+    check(r.groups[0] === 'SNB,IVB,HSW,BDW,SKL,KBL,SKX,CFL,CLX,ICL,TGL,ZEN3,RKL,ICX,ADL-P,ADL-E' && r.groups[1] === 'ZEN3,ICX,ADL-P,ADL-E' && r.groups[2] === 'ZEN3 · AMD Zen 3 (2020) · prototype' && /prototype/.test(r.groups[3])
       && r.arch[0] === 'SKL' && r.arch[1] === 'SKL', 'mock: the CPU checkboxes (in order of release; prototypes marked; names in the accessible name); SKL checked', JSON.stringify([r.groups, r.arch]));
     check(r.start[0] && r.start[1] === '  add rax, 1', 'mock: assembly is the default input, with the first example', JSON.stringify(r.start));
     check(r.examples === ',chain,loadstore,avx,stack,saxpy,dot1,dot4,popcnt,ptrchase,strlen,crc32,memcpy,gemm,sha256,synthetic,error' && r.exGroups === 'basics,classic loops,showcase,mock', 'mock: the examples menu', JSON.stringify([r.examples, r.exGroups]));
@@ -394,9 +394,9 @@ try {
       out.off = [Number($('results').dataset.run) === n1, $('result-body').classList.contains('stale'), localStorage.getItem('wuica-live')];
       await done(() => $('run').click()); out.manual = document.querySelector('#result-body .meta').title.includes('3 bytes');
       return out;`);
-    const menuOrder = 'SNB,IVB,HSW,BDW,SKL,KBL,SKX,CFL,CLX,ICL,TGL,ZEN3,RKL,ICX,ADL-P';
+    const menuOrder = 'SNB,IVB,HSW,BDW,SKL,KBL,SKX,CFL,CLX,ICL,TGL,ZEN3,RKL,ICX,ADL-P,ADL-E';
     check(c.menu.map((r) => r[0]).join() === menuOrder && c.menu.every((r) => /^\d+\.\d\d$/.test(r[1])) && c.open[0] && !c.open[1] && c.current === 'SKL', 'compare: an old link with the table of all CPUs checks them all: the table, in menu order, every one with a result', JSON.stringify(c.menu));
-    check(c.menu.find((r) => r[0] === 'SKL')[1] === c.tp && c.menu.find((r) => r[0] === 'ADL-P')[1] === '1.00' && c.protos === 'ZEN3,ICX,ADL-P', 'compare: the row of the selected CPU is the main result; prototypes are marked', JSON.stringify([c.tp, c.protos]));
+    check(c.menu.find((r) => r[0] === 'SKL')[1] === c.tp && c.menu.find((r) => r[0] === 'ADL-P')[1] === '1.00' && c.protos === 'ZEN3,ICX,ADL-P,ADL-E', 'compare: the row of the selected CPU is the main result; prototypes are marked', JSON.stringify([c.tp, c.protos]));
     check(c.byTp.every((v, i) => i === 0 || Number(v) >= Number(c.byTp[i - 1])) && c.sortAria === 'ascending' && c.sortFocus === 'sort-tp', 'compare: sortable by throughput (focus stays on the button)', JSON.stringify([c.byTp, c.sortAria, c.sortFocus]));
     check(c.picked.length === 2 && c.picked.every((p) => p[0] === p[3] && p[1] === p[4] && p[2] === p[5] && p[6] === p[0]) && c.notRerun, 'compare: a row selects that CPU; its single analysis gives the same throughput and bottleneck', JSON.stringify(c.picked));
     check(c.sweep.hits === 64 && c.sweep.pts === 64 && c.sweep.now === '0' && /as=all&cmpsweep=1/.test(c.sweep.hash) && !/cmpcpu/.test(c.sweep.hash), 'sweep: 64 points; the checked CPUs and the open sweep are in the fragment', JSON.stringify(c.sweep));

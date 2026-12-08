@@ -62,34 +62,34 @@ function world({ loadMs = 5, ms = () => 3, failSpawn = 0, recycle = true } = {})
   w.pool = (opts = {}) => createPool({ size: 4, spawn: w.spawn, tableOf: w.tableOf, tableBytes: w.tableBytes, ...opts });
   return w;
 }
-const ARCHS = ['SNB', 'IVB', 'HSW', 'BDW', 'SKL', 'KBL', 'SKX', 'CFL', 'CLX', 'ICL', 'TGL', 'ZEN3', 'RKL', 'ICX', 'ADL-P'];
+const ARCHS = ['SNB', 'IVB', 'HSW', 'BDW', 'SKL', 'KBL', 'SKX', 'CFL', 'CLX', 'ICL', 'TGL', 'ZEN3', 'RKL', 'ICX', 'ADL-P', 'ADL-E'];
 const req = (arch, k = 0, hex = '90') => ({ request: { hex, arch, alignmentOffset: k }, arch, k });
 const collect = () => { const got = []; return { got, onResult: (item, response, error) => got.push({ item, response, error }) }; };
 
-// all CPUs: 15 tables, one job each -> every table in one worker only, all workers used, at most `size` at once
+// all CPUs: 16 tables, one job each -> every table in one worker only, all workers used, at most `size` at once
 {
   const w = world();
   const pool = w.pool();
   const c = collect();
   const ok = await pool.run(ARCHS.map((a) => req(a)), c);
-  check(ok === true && c.got.length === 15 && c.got.every((g) => !g.error && g.response.arch === g.item.arch), 'cpus: every job has its result', JSON.stringify(c.got.slice(0, 2)));
+  check(ok === true && c.got.length === 16 && c.got.every((g) => !g.error && g.response.arch === g.item.arch), 'cpus: every job has its result', JSON.stringify(c.got.slice(0, 2)));
   check(w.engines.length === 4 && pool.workers === 4 && pool.counts.spawned === 4, 'cpus: 4 workers', String(w.engines.length));
   const loadedBy = new Map();
   for (const [e, t] of w.loads) loadedBy.set(t, [...(loadedBy.get(t) ?? []), e]);
-  check(loadedBy.size === 15 && [...loadedBy.values()].every((l) => l.length === 1), 'cpus: each table is loaded into one worker only', JSON.stringify([...loadedBy]));
+  check(loadedBy.size === 16 && [...loadedBy.values()].every((l) => l.length === 1), 'cpus: each table is loaded into one worker only', JSON.stringify([...loadedBy]));
   const per = w.engines.map((e) => e.tables.size);
-  check(Math.max(...per) - Math.min(...per) <= 2 && per.reduce((a, b) => a + b) === 15, 'cpus: the tables are spread', JSON.stringify(per));
+  check(Math.max(...per) - Math.min(...per) <= 2 && per.reduce((a, b) => a + b) === 16, 'cpus: the tables are spread', JSON.stringify(per));
   check(w.maxRunning === 4, 'cpus: 4 analyses at once', String(w.maxRunning));
   check(w.analyses.every(([e, arch]) => w.engines[e].tables.has(arch)), 'cpus: each job ran where its table is');
-  check(w.bytesAsked.length === 15 && new Set(w.bytesAsked).size === 15, 'cpus: each table\'s bytes asked for once');
+  check(w.bytesAsked.length === 16 && new Set(w.bytesAsked).size === 16, 'cpus: each table\'s bytes asked for once');
 
   // the next input: no table is loaded again, each job goes to the worker that has its table
   const loads = w.loads.length;
   const c2 = collect();
-  check(await pool.run(ARCHS.map((a) => req(a, 1)), c2) && c2.got.length === 15, 'cpus again: done');
+  check(await pool.run(ARCHS.map((a) => req(a, 1)), c2) && c2.got.length === 16, 'cpus again: done');
   check(w.loads.length === loads && w.engines.length === 4, 'cpus again: no table loaded, no worker started', `${w.loads.length - loads} loads`);
   const st = await pool.stats();
-  check(st.length === 4 && st.reduce((n, s) => n + s.tables.length, 0) === 15 && st.every((s) => s.wasmBytes === 1048576 * (1 + s.tables.length) && s.tableBytes === s.tables.reduce((n, t) => n + t.length * 1000, 0)), 'stats: tables, memory and bytes per worker', JSON.stringify(st));
+  check(st.length === 4 && st.reduce((n, s) => n + s.tables.length, 0) === 16 && st.every((s) => s.wasmBytes === 1048576 * (1 + s.tables.length) && s.tableBytes === s.tables.reduce((n, t) => n + t.length * 1000, 0)), 'stats: tables, memory and bytes per worker', JSON.stringify(st));
 
   // a sweep (64 jobs, one table) after that: the table goes into every worker, the jobs are spread
   const c3 = collect();
@@ -259,7 +259,7 @@ const collect = () => { const got = []; return { got, onResult: (item, response,
     pool.run(ARCHS.map((x) => req(x)), a),
     pool.run(Array.from({ length: 20 }, (_, k) => req('SKL', k)), b),
   ]);
-  check(ra && rb && a.got.length === 15 && b.got.length === 20 && b.got.every((g) => g.item.arch === 'SKL'), 'two batches: both complete');
+  check(ra && rb && a.got.length === 16 && b.got.length === 20 && b.got.every((g) => g.item.arch === 'SKL'), 'two batches: both complete');
 }
 
 // the cap on tables per worker: the table of all CPUs fits (each table once, no worker over the cap), and the next input
@@ -271,7 +271,7 @@ for (const size of [1, 3, 4, 6]) {
   const c = collect();
   await pool.run(ARCHS.map((a) => req(a)), c);
   const per = w.engines.map((e) => e.tables.size);
-  check(c.got.length === 15 && c.got.every((g) => !g.error) && w.loads.length === 15 && Math.max(...per) <= cap, `cap ${cap} (size ${size}): all CPUs: each table once, at most the cap per worker`, JSON.stringify([w.loads.length, per]));
+  check(c.got.length === 16 && c.got.every((g) => !g.error) && w.loads.length === 16 && Math.max(...per) <= cap, `cap ${cap} (size ${size}): all CPUs: each table once, at most the cap per worker`, JSON.stringify([w.loads.length, per]));
   const loads = w.loads.length;
   await pool.run(ARCHS.map((a) => req(a, 1)), collect());
   await pool.run(Array.from({ length: 64 }, (_, k) => req('SKL', k)), collect()); // and a sweep: the spare room
@@ -297,15 +297,15 @@ for (const size of [1, 3, 4, 6]) {
     return { w, pool, complete, peak };
   };
   const free = await sweeps({ pool: {} });
-  check(free.complete && free.peak === 15, 'no cap: 15 sweeps put every table in a worker', String(free.peak));
-  const cap = tableCap(15, 4);
+  check(free.complete && free.peak === 16, 'no cap: 16 sweeps put every table in a worker', String(free.peak));
+  const cap = tableCap(16, 4);
   const capped = await sweeps({ pool: { maxTables: cap } });
   const st = await capped.pool.stats();
-  check(capped.complete && capped.peak <= cap && st.every((s) => s.tables.length <= cap), `cap ${cap}: 15 sweeps: complete, at most ${cap} tables per worker`, JSON.stringify([capped.peak, st.map((s) => s.tables)]));
+  check(capped.complete && capped.peak <= cap && st.every((s) => s.tables.length <= cap), `cap ${cap}: 16 sweeps: complete, at most ${cap} tables per worker`, JSON.stringify([capped.peak, st.map((s) => s.tables)]));
   check(capped.pool.counts.recycles > 0 && capped.w.engines.reduce((n, e) => n + e.recycles, 0) === capped.pool.counts.recycles, 'cap: evicting recycles the worker', JSON.stringify(capped.pool.counts));
-  check(st.every((s) => s.tables.includes('ADL-P')), 'cap: the table of the last sweep is in every worker', JSON.stringify(st.map((s) => s.tables)));
+  check(st.every((s) => s.tables.includes('ADL-E')), 'cap: the table of the last sweep is in every worker', JSON.stringify(st.map((s) => s.tables)));
   const loads = capped.w.loads.length;
-  await capped.pool.run(Array.from({ length: 64 }, (_, k) => req('ADL-P', k)), collect());
+  await capped.pool.run(Array.from({ length: 64 }, (_, k) => req('ADL-E', k)), collect());
   check(capped.w.loads.length === loads, 'cap: the same sweep again loads nothing', String(capped.w.loads.length - loads));
   // an engine without recycle(): the cap still steers the jobs, nothing breaks
   const old = await sweeps({ world: { recycle: false }, pool: { maxTables: cap } });

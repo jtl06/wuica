@@ -69,7 +69,7 @@ test('a compare that traps on every microarchitecture holds one capped analyzer 
     const r = await post(s.base, '/api/compare', HEAVY);
     clearInterval(iv);
     assert.equal(r.json.code, 0);
-    assert.equal(r.json.results.length, 15);
+    assert.equal(r.json.results.length, 16);
     for (const row of r.json.results) {
       assert.equal(row.code, 3, row.arch);
       assert.match(row.error, /trapped/, row.arch); // each microarchitecture ran (on a fresh instance) and trapped
