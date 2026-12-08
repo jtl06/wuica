@@ -1,12 +1,12 @@
 # The data asset of the CI workflow (.github/workflows/ci.yml), written by ci/make-data-asset.sh. The workflow downloads
 # `file` from the release `tag`, checks `sha256` (of the .tar.xz), unpacks it and checks MANIFEST.txt inside.
 # tar_sha256 (of the uncompressed tar) is for checking a rebuild: xz versions may compress differently.
-tag=ci-data-v12
+tag=ci-data-v13
 file=wuica-ci-data.tar.xz
-sha256=88f93e3d031c4aff4edc5c2cd42378ac4166d4122728f05e54620fdbac1370e3
-bytes=70740360
-tar_sha256=c1c06318befaa84c8e8b9654abfe53cade0f92bfe6a58985623ab1d554cb6ade
-tar_bytes=118446080
-files=23
-wuica_commit=f4c733bc4976d7fae37f5e0933c9c0c8419e8fd6
-uica_commit=2af510d (improve-r14)
+sha256=4a9dba02510821ba47ebb0acddb8a7f9a4043e7a3338b6c635ef2876a9dc27e1
+bytes=79345344
+tar_sha256=c6c526578fcc1c221e8fd2f149e2a10be60c00d5333a0d2ef53924e1f634afe5
+tar_bytes=130252800
+files=24
+wuica_commit=1e64d0040f28f4a620487c0bddbd4f08e82402c5
+uica_commit=8b49ef2 (improve-r15)
