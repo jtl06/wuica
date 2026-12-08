@@ -12,10 +12,11 @@ import { jumpToRow } from './rowjump.js';
 import { annotateLatencies, slackOfAsync, fmtSlack } from './deps-slack.js'; // latency per arc, slack per instruction
 import { setCopy } from './copy-view.js';
 import { deps as depsText } from './markdown.js';
+import { DEFAULT_MIN_CYCLES } from './sim-window.js';
 
 // as the trace view (trace.js): a trace grows with instructions × iterations; above this many uops it waits for a click
 const TRACE_LIMIT = 20000;
-const traceEstimate = (instrs, request) => Math.max(instrs * Math.max(1, request?.minIterations ?? 10), 4 * (request?.minCycles ?? 500));
+const traceEstimate = (instrs, request) => Math.max(instrs * Math.max(1, request?.minIterations ?? 10), 4 * (request?.minCycles ?? DEFAULT_MIN_CYCLES));
 
 // {nodes: [{row, label}], edges: [{a, b, dist, critical}], round, lanes} or null.
 //   a, b: indices into nodes (producer, consumer); dist: iterations between them (0: the same iteration)

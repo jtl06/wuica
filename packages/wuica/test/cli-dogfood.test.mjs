@@ -179,7 +179,7 @@ test('7. flags: --version, --long spellings, =values, case-insensitive; -trace w
 
 test('8. the diagnosis after the report: the nearest limit, the next one, the caveats; a notes column', () => {
   const r = run([fx('count_u8.hsw.s'), '-loop', '0']);
-  assert.match(r.out, /^Bottleneck: unknown \(nearest Issue 3\.50; 0\.50 cycles\/iteration no single limit explains\)$/m);
+  assert.match(r.out, /^Bottleneck: unknown \(nearest Issue 3\.50; 0\.51 cycles\/iteration no single limit explains\)$/m);
   const h = run([fx('hist.hsw.s')]);
   assert.match(h.out, /^Next limit: Issue 8\.50 \(at most 1\.41x faster without Ports\)$/m);
   assert.match(h.out, /^Not modelled: store forwarding: a read-modify-write to an indexed address/m);

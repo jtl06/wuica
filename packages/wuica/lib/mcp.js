@@ -9,7 +9,7 @@
 
 import fs from 'node:fs';
 import readline from 'node:readline';
-import { createWuica, listLoops } from './index.js';
+import { OPTION_DEFAULTS, createWuica, listLoops } from './index.js';
 import { whatIfRequest, VARIANTS, OPT_IN_VARIANTS } from './web/whatif-core.js';
 import { diffRequest } from './web/block-diff.js';
 
@@ -61,7 +61,7 @@ const optionsShape = {
     noMicroFusion: bool('disable micro-fusion (default false)'),
     noMacroFusion: bool('disable macro-fusion (default false)'),
     minIterations: int('simulate at least this many iterations (default 10; the API server allows at most 1000)', 1, 100000),
-    minCycles: int('simulate at least this many cycles (default 500; the API server allows at most 20000)', 1, 1000000),
+    minCycles: int(`simulate at least this many cycles (default ${OPTION_DEFAULTS.minCycles}; uiCA's default is 500, which gives uiCA's result; the API server allows at most 20000)`, 1, 1000000),
   },
   additionalProperties: false,
 };

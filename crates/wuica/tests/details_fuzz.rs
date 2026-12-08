@@ -212,6 +212,7 @@ fn issue_slots_are_of_the_steady_state() {
             let mut req = Request::new(arch);
             req.hex = hex.into();
             req.details = true;
+            req.min_cycles = 500; // the window of finding D1 (wuica's default is longer now)
             let r = engine.analyze(&req).unwrap();
             let issue = r.details.as_ref().unwrap().issue.as_ref().unwrap();
             let cpi = issue.cycles as f64 / issue.iterations as f64;
@@ -232,6 +233,7 @@ fn issue_slots_are_of_the_steady_state() {
     let mut req = Request::new("ADL-P");
     req.hex = "488b0048ffc975f8".into();
     req.details = true;
+    req.min_cycles = 500;
     let r = engine.analyze(&req).unwrap();
     let s = &r.details.as_ref().unwrap().issue.as_ref().unwrap().slots;
     let lost = s.front_end + s.rob + s.rs + s.other;

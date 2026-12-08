@@ -28,12 +28,14 @@ const b64 = (s) => Buffer.from(s).toString('base64').replace(/=+$/, '').replace(
 
 // the trace the page will make, made here
 const ARCH = 'SKL';
+// uiCA's default window: with it the first cycles in view ('[' below) are outside the issue log (not so at the page's 1,000)
+const WINDOW = 500;
 const ex = EXAMPLES.find((e) => e.id === 'loadstore') ?? EXAMPLES[0];
 const engine = await WasmEngine.create(fs.readFileSync(enginePath(DIST, 'wuica_wasm.wasm')));
 const uarchBytes = fs.readFileSync(enginePath(DIST, 'data/uarch.json'));
 await engine.loadUarch(uarchBytes);
 await engine.loadArch(ARCH, zlib.gunzipSync(fs.readFileSync(tablePath(DIST, ARCH))));
-const request = makeRequest(ex.hex, ARCH);
+const request = makeRequest(ex.hex, ARCH, { minCycles: WINDOW });
 const response = await engine.analyze(request);
 const { model } = await loadTrace({ response, request }, { analyze: (q) => engine.analyze(q), config: () => JSON.parse(uarchBytes).configs[ARCH] });
 
@@ -56,7 +58,7 @@ try {
     await until(() => document.querySelector('.view-tab[aria-selected="true"]')?.textContent === '${name}');
     ${name === 'trace' ? `await until(() => panel().open && viewer() && viewer().viewW > 0);` : name === 'bound' ? `await until(() => $('bound').open && bodyB()?.querySelector('.bd-group'));` : ''}
     await wait(50);`);
-  await page.goto(`${host.origin}/?nosw=1#v=1&a=${ARCH}&c=${b64(ex.hex)}&trace=1`);
+  await page.goto(`${host.origin}/?nosw=1#v=1&a=${ARCH}&mc=${WINDOW}&c=${b64(ex.hex)}&trace=1`);
   await page.ready();
   await run(`await until(() => viewer() && viewer().viewW > 0);`);
   const chip0 = await run(`return chip()?.hidden;`);

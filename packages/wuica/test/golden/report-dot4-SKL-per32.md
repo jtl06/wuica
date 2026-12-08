@@ -10,11 +10,11 @@ critical chain (4 cycles of latency): `vfmadd231ps ymm0, ymm4, ymmword ptr [rsi+
 | `vmovups ymm5, ymmword ptr [rdi+rax*4+0x20]`           |       |   1 |      1 |     1 |        |        |        |      1 |        |        |
 | `vmovups ymm6, ymmword ptr [rdi+rax*4+0x40]`           |       |   1 |      1 |     1 |        |        |      1 |        |        |        |
 | `vmovups ymm7, ymmword ptr [rdi+rax*4+0x60]`           |       |   1 |      1 |     1 |        |        |        |      1 |        |        |
-| `vfmadd231ps ymm0, ymm4, ymmword ptr [rsi+rax*4]`      |       |   1 |      2 |     2 |   0.58 |   0.42 |      1 |        |        |        |
-| `vfmadd231ps ymm1, ymm5, ymmword ptr [rsi+rax*4+0x20]` |       |   1 |      2 |     2 |   0.58 |   0.42 |        |      1 |        |        |
-| `vfmadd231ps ymm2, ymm6, ymmword ptr [rsi+rax*4+0x40]` |       |   1 |      2 |     2 |   0.47 |   0.53 |      1 |        |        |        |
-| `vfmadd231ps ymm3, ymm7, ymmword ptr [rsi+rax*4+0x60]` |       |   1 |      2 |     2 |   0.38 |   0.62 |        |      1 |        |        |
+| `vfmadd231ps ymm0, ymm4, ymmword ptr [rsi+rax*4]`      |       |   1 |      2 |     2 |   0.63 |   0.37 |      1 |        |        |        |
+| `vfmadd231ps ymm1, ymm5, ymmword ptr [rsi+rax*4+0x20]` |       |   1 |      2 |     2 |   0.61 |   0.39 |        |      1 |        |        |
+| `vfmadd231ps ymm2, ymm6, ymmword ptr [rsi+rax*4+0x40]` |       |   1 |      2 |     2 |   0.48 |   0.52 |      1 |        |        |        |
+| `vfmadd231ps ymm3, ymm7, ymmword ptr [rsi+rax*4+0x60]` |       |   1 |      2 |     2 |   0.34 |   0.66 |        |      1 |        |        |
 | `add rax, 0x20`                                        |       |   1 |      1 |     1 |        |        |        |        |      1 |        |
 | `cmp rax, rdx`                                         |       |   1 |      1 |     1 |        |        |        |        |        |      1 |
 | `jb loop`                                              |   M   |     |        |       |        |        |        |        |        |        |
-| **Total**                                              |       |  10 |     14 |    14 |   2.02 |   1.98 |      4 |      4 |      1 |      1 |
+| **Total**                                              |       |  10 |     14 |    14 |   2.07 |   1.93 |      4 |      4 |      1 |      1 |

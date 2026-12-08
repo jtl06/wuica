@@ -24,8 +24,11 @@ sys.path.insert(0, HERE)
 CPUS = ['SKL', 'SKX', 'KBL', 'CFL', 'CLX', 'HSW', 'BDW', 'IVB', 'SNB', 'ICL', 'TGL', 'RKL', 'ZEN3', 'ADL-P', 'ICX', 'ADL-E']
 BIAS_TAGS = ['shuffle', 'lanecross', 'mul', 'rotate', 'narrowstore', 'sse', 'avx', 'high8', 'rip', 'lcp', 'zeroidiom', 'moveelim',
              'stack', 'micro', 'stlf', 'fpadd', 'vecwin']
-# minIterations, minCycles: the default, extremes, and ordinary values
-ITER_LEVELS = [(10, 500), (1, 0), (0, 0), (0, 200), (1, 1), (2, 30), (25, 100), (-3, 700), (60, 2000), (1, 5000), (150, 0)]
+# the reference's default minIterations and minCycles (wuica's default window is longer: every case names its window, so that both
+# sides simulate the same one)
+REFERENCE_WINDOW = (10, 500)
+# minIterations, minCycles: the reference's default, extremes, and ordinary values
+ITER_LEVELS = [REFERENCE_WINDOW, (1, 0), (0, 0), (0, 200), (1, 1), (2, 30), (25, 100), (-3, 700), (60, 2000), (1, 5000), (150, 0)]
 # the -json output is compared when the reference's is at most this large (bytes); larger ones (long simulations of large
 # blocks) are counted, and their throughput and report text are still compared
 MAX_TRACE = 4 << 20
@@ -64,6 +67,11 @@ def _alarm(*_):
    raise Timeout()
 
 
+def window(level):
+   """the options of a window (minIterations, minCycles): always given, never left to a default"""
+   return {'minIterations': level[0], 'minCycles': level[1]}
+
+
 def case_base(case):
    return {'file': case['file'], 'arch': case['arch'], 'options': case['options'], 'hex': case['hex']}
 
@@ -82,8 +90,8 @@ def run_ref(case, timeout):
    try:
       with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
          tp = uiCA.runSimulation(disas, c, o.get('alignmentOffset', 0), o.get('initPolicy', 'diff'), o.get('noMicroFusion', False),
-                                 o.get('noMacroFusion', False), o.get('simpleFrontEnd', False), o.get('minIterations', 10),
-                                 o.get('minCycles', 500), True, None, None, None, jf)
+                                 o.get('noMacroFusion', False), o.get('simpleFrontEnd', False), o.get('minIterations', REFERENCE_WINDOW[0]),
+                                 o.get('minCycles', REFERENCE_WINDOW[1]), True, None, None, None, jf)
       signal.alarm(0)
       r = {'TP': tp, 'stdout': buf.getvalue()}
       with open(jf) as f:
@@ -371,7 +379,7 @@ class Generator:
 
    def options(self, i):
       if i % 4 == 0:
-         return self.cpus[(i // 4) % len(self.cpus)], {}
+         return self.cpus[(i // 4) % len(self.cpus)], window(REFERENCE_WINDOW)
       row = self.rows[(i - i // 4 - 1) % len(self.rows)]
       arch, align, init, sfe, nmicro, nmacro, it = row
       o = {}
@@ -380,8 +388,7 @@ class Generator:
       if sfe: o['simpleFrontEnd'] = True
       if nmicro: o['noMicroFusion'] = True
       if nmacro: o['noMacroFusion'] = True
-      if ITER_LEVELS[it] != (10, 500):
-         o['minIterations'], o['minCycles'] = ITER_LEVELS[it]
+      o.update(window(ITER_LEVELS[it]))
       return arch, o
 
    def block(self, r, cpu):
@@ -554,9 +561,13 @@ def minimize(case, target, check, budget=400):
       if key == 'minCycles':
          continue
       o = dict(cur['options'])
-      o.pop(key)
       if key == 'minIterations':
-         o.pop('minCycles', None)
+         # the simpler window is the reference's default, given explicitly (wuica's default differs)
+         if (o.get('minIterations'), o.get('minCycles')) == REFERENCE_WINDOW:
+            continue
+         o.update(window(REFERENCE_WINDOW))
+      else:
+         o.pop(key)
       c = dict(cur, options=o)
       if test(c):
          cur = c
@@ -672,7 +683,7 @@ def finalize_chunk(a, say, t_start, start, done, cases, ref_file, proc, t0, t1, 
             n = len(c['body'])
             feats['40+ instructions'] += n >= 40
             feats['loop' if c['end']['kind'] != 'none' else 'no branch'] += 1
-            feats['options: defaults'] += not c['options']
+            feats['options: defaults'] += c['options'] == window(REFERENCE_WINDOW)
             feats['trace compared'] += ', "json": ' in line  # the -json output comes last (a string value cannot contain this)
             for t in c['tags']:
                feats[t] += 1

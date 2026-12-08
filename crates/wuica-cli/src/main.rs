@@ -5,7 +5,7 @@ mod compare;
 use std::path::PathBuf;
 use wuica::{Engine, Request};
 
-const USAGE: &str = "Usage: wuica [options] (HEX | -raw FILE)
+const USAGE_TEMPLATE: &str = "Usage: wuica [options] (HEX | -raw FILE)
 
 Analyzes x86-64 machine code given as hex bytes (e.g. 4801d84801c349ffcf75f5, \"48 01 d8\" or 0x48,0x01,0xd8) or as a
 raw binary file.
@@ -24,9 +24,15 @@ Options:
   -simpleFrontEnd        simulate a front end that is only limited by the issue width
   -noMicroFusion, -noMacroFusion
   -minIterations N       simulate at least N iterations (default: 10)
-  -minCycles N           simulate at least N cycles (default: 500)
+  -minCycles N           simulate at least N cycles (default: @MIN_CYCLES@; uiCA's default is 500: -minCycles 500
+                         gives uiCA's result)
   -compare FILE|-        compare with the reference's results (tools/fuzz; the format of the simulation fixtures, one case
                          per line): one verdict per case as a JSON line";
+
+/// The help text, with the default window of wuica-core
+fn usage() -> String {
+    USAGE_TEMPLATE.replace("@MIN_CYCLES@", &wuica_core::sim::DEFAULT_MIN_CYCLES.to_string())
+}
 
 /// The configuration key for an architecture name: the exact key, else the key that matches ignoring case and `-` (as the
 /// npm package, the API server and the page accept them: `adlp` and `adl-p` are `ADL-P`); whitespace around it is ignored.
@@ -59,7 +65,7 @@ fn main() {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" | "-help" => {
-                println!("{USAGE}");
+                println!("{}", usage());
                 return;
             }
             "-arch" => request.arch = value(&mut args, "-arch"),
@@ -81,7 +87,7 @@ fn main() {
             "-noMacroFusion" => request.no_macro_fusion = true,
             "-minIterations" => request.min_iterations = value(&mut args, "-minIterations").parse().unwrap_or_else(|_| fail("-minIterations: not a number")),
             "-minCycles" => request.min_cycles = value(&mut args, "-minCycles").parse().unwrap_or_else(|_| fail("-minCycles: not a number")),
-            other if other.starts_with('-') => fail(&format!("unknown option {other}\n\n{USAGE}")),
+            other if other.starts_with('-') => fail(&format!("unknown option {other}\n\n{}", usage())),
             other => hex = Some(other.to_string()),
         }
     }
@@ -110,7 +116,7 @@ fn main() {
         compare::run(&engine, &path).unwrap_or_else(|e| fail(&e));
         return;
     }
-    let hex = hex.unwrap_or_else(|| fail(USAGE));
+    let hex = hex.unwrap_or_else(|| fail(&usage()));
     if request.details && !json {
         eprintln!("-details: shown only with -json; ignored");
     }

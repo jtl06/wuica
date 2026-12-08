@@ -2,12 +2,12 @@
 
 | iteration | instruction                      | port   | predecoded | IDQ | issued | ready | dispatched | executed | retired | waited for                                |
 |----------:|----------------------------------|--------|-----------:|----:|-------:|------:|-----------:|---------:|--------:|-------------------------------------------|
-|       123 | add rax, 0x1                     | Port 6 |            | 124 |    163 |   253 |        253 |      255 |     256 | add rax, 0x1 [it 122]                     |
-|       123 | add rax, 0x1                     | Port 0 |            | 124 |    163 |   254 |        254 |      256 |     257 | add rax, 0x1 [it 123]                     |
-|       123 | dec r15 + jnz 0xfffffffffffffff5 | Port 6 |            | 124 |    163 |   170 |        170 |      172 |     257 | dec r15 + jnz 0xfffffffffffffff5 [it 122] |
-|       124 | add rax, 0x1                     | Port 5 |            | 126 |    166 |   255 |        255 |      257 |     258 | add rax, 0x1 [it 123]                     |
-|       124 | add rax, 0x1                     | Port 0 |            | 126 |    166 |   256 |        256 |      258 |     259 | add rax, 0x1 [it 124]                     |
-|       124 | dec r15 + jnz 0xfffffffffffffff5 | Port 6 |            | 126 |    166 |   172 |        173 |      175 |     259 | dec r15 + jnz 0xfffffffffffffff5 [it 123] |
-|       125 | add rax, 0x1                     | Port 0 |            | 128 |    166 |   257 |        257 |      259 |     260 | add rax, 0x1 [it 124]                     |
-|       125 | add rax, 0x1                     | Port 6 |            | 128 |    168 |   258 |        258 |      260 |     261 | add rax, 0x1 [it 125]                     |
-|       125 | dec r15 + jnz 0xfffffffffffffff5 | Port 6 |            | 128 |    168 |   175 |        175 |      177 |     261 | dec r15 + jnz 0xfffffffffffffff5 [it 124] |
+|       248 | add rax, 0x1                     | Port 5 |            | 374 |    414 |   503 |        503 |      505 |     506 | add rax, 0x1 [it 247]                     |
+|       248 | add rax, 0x1                     | Port 0 |            | 374 |    414 |   504 |        504 |      506 |     507 | add rax, 0x1 [it 248]                     |
+|       248 | dec r15 + jnz 0xfffffffffffffff5 | Port 6 |            | 374 |    414 |   421 |        421 |      423 |     507 | dec r15 + jnz 0xfffffffffffffff5 [it 247] |
+|       249 | add rax, 0x1                     | Port 0 |            | 376 |    414 |   505 |        505 |      507 |     508 | add rax, 0x1 [it 248]                     |
+|       249 | add rax, 0x1                     | Port 5 |            | 376 |    416 |   506 |        506 |      508 |     509 | add rax, 0x1 [it 249]                     |
+|       249 | dec r15 + jnz 0xfffffffffffffff5 | Port 6 |            | 376 |    416 |   423 |        423 |      425 |     509 | dec r15 + jnz 0xfffffffffffffff5 [it 248] |
+|       250 | add rax, 0x1                     | Port 5 |            | 377 |    416 |   507 |        507 |      509 |     510 | add rax, 0x1 [it 249]                     |
+|       250 | add rax, 0x1                     | Port 6 |            | 377 |    416 |   508 |        508 |      510 |     511 | add rax, 0x1 [it 250]                     |
+|       250 | dec r15 + jnz 0xfffffffffffffff5 | Port 6 |            | 377 |    419 |   425 |        425 |      427 |     511 | dec r15 + jnz 0xfffffffffffffff5 [it 249] |

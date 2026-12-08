@@ -27,7 +27,8 @@ fn request(case: &Value, trace: bool) -> Result<Request, String> {
     r.no_micro_fusion = o["noMicroFusion"].as_bool().unwrap_or(false);
     r.no_macro_fusion = o["noMacroFusion"].as_bool().unwrap_or(false);
     r.min_iterations = o["minIterations"].as_i64().unwrap_or(10);
-    r.min_cycles = o["minCycles"].as_i64().unwrap_or(500);
+    // a case without a window was run at the reference's default, which is not wuica's
+    r.min_cycles = o["minCycles"].as_i64().unwrap_or(wuica_core::sim::REFERENCE_MIN_CYCLES);
     r.include_trace = trace;
     Ok(r)
 }

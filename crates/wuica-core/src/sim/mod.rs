@@ -40,9 +40,19 @@ pub struct SimOptions {
     pub min_cycles: i64,
 }
 
+/// The default simulation window (`minCycles`) of every interface of wuica: the request's default ([`crate::analyze::Request`])
+/// and [`SimOptions::default`]. It is not uiCA's: uiCA simulates at least [`REFERENCE_MIN_CYCLES`] cycles by default. wuica's
+/// output equals uiCA's at equal options, so `-minCycles 500` (`"minCycles": 500`) gives uiCA's result. The longer window makes the
+/// result depend less on where the window ends (docs/ACCURACY.md, "The simulation window").
+pub const DEFAULT_MIN_CYCLES: i64 = 1000;
+
+/// uiCA's default simulation window (`-minCycles` of the reference). The fixtures were made with the reference's defaults, so
+/// every comparison with the reference uses this window when a case names none.
+pub const REFERENCE_MIN_CYCLES: i64 = 500;
+
 impl Default for SimOptions {
     fn default() -> SimOptions {
-        SimOptions { alignment_offset: 0, init_policy: InitPolicy::Diff, simple_front_end: false, min_iterations: 10, min_cycles: 500 }
+        SimOptions { alignment_offset: 0, init_policy: InitPolicy::Diff, simple_front_end: false, min_iterations: 10, min_cycles: DEFAULT_MIN_CYCLES }
     }
 }
 

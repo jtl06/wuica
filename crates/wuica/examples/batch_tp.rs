@@ -4,7 +4,8 @@
 //!
 //! Each input line is `NAME HEX` or `NAME HEX ALIGNMENT_OFFSET`; each output line is `NAME TP` (or `NAME error: ...`). The blocks are
 //! analyzed in parallel with the default options of the command-line tool (and the line's alignment offset, if it has one). MIN_CYCLES
-//! is the simulation window (`-minCycles` of the reference; default 500, as in the command-line tool).
+//! is the simulation window (`-minCycles`; default `DEFAULT_MIN_CYCLES` of wuica-core, 1,000, as in the command-line tool; 500 is
+//! the reference's default).
 use std::io::{BufRead, Write};
 use std::sync::Mutex;
 use wuica::{Engine, Request};

@@ -79,7 +79,7 @@ test('-files LIST and -files -: the names from a file or stdin, with the argumen
   const dir = tmpDir('wuica-files-');
   const list = path.join(dir, 'list.txt');
   fs.writeFileSync(list, `# kernels\n${path.join(FX, 'divmod.hsw.s')}\n\n${path.join(FX, 'hist.hsw.s')}\n`);
-  assert.equal(run(['dot.hsw.s', '-files', list, '-TPonly']).out, `dot.hsw.s\t32.00\n${path.join(FX, 'divmod.hsw.s')}\t94.00\n${path.join(FX, 'hist.hsw.s')}\t11.95\n`);
+  assert.equal(run(['dot.hsw.s', '-files', list, '-TPonly']).out, `dot.hsw.s\t32.00\n${path.join(FX, 'divmod.hsw.s')}\t94.00\n${path.join(FX, 'hist.hsw.s')}\t11.97\n`);
   assert.equal(run(['-files', '-', '-TPonly'], 'dot.hsw.s\ndivmod.hsw.s\n').out, 'dot.hsw.s\t32.00\ndivmod.hsw.s\t94.00\n');
   assert.equal(run(['-files', '-', '-', '-TPonly'], 'x').code, 1); // stdin once
   fs.writeFileSync(list, '\n# none\n');

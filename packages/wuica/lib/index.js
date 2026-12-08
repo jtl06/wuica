@@ -19,6 +19,7 @@ import { instrDetails, detailInsights } from './details.js';
 export { detailInsights };
 import { readMaybeCompressed, readMaybeCompressedSync, tableFile } from './files.js';
 import { readObject, objdumpText, resolveFunction, objectKind } from './objfile.js';
+import { DEFAULT_MIN_CYCLES } from './web/sim-window.js';
 import { CODES, WARM_HEX, failure, tableFailure, analysisResult, compareFields } from './core.js';
 import { ThreadPool, threadLimit, threadOption, threadsForWork } from './threads.js';
 // the web page's reading of pasted assembly (copies of web/js in lib/web: tests-js/web_pkg_copies.mjs): the loop of a whole function, objdump lines,
@@ -61,7 +62,7 @@ export const OPTION_DEFAULTS = Object.freeze({
   noMicroFusion: false,
   noMacroFusion: false,
   minIterations: 10,
-  minCycles: 500,
+  minCycles: DEFAULT_MIN_CYCLES, // not uiCA's 500: minCycles 500 gives uiCA's result
   includeTrace: false,
   details: false,      // per instruction allowed ports, latencies, front-end facts; port set; issue slots (docs/WASM-API.md)
 });

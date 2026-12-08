@@ -197,7 +197,7 @@ try {
     check(JSON.stringify(r.items.map((x) => [x[0], x[1]])) === JSON.stringify(expItems), 'bound: every limit and used port, as % of the throughput', JSON.stringify([r.items, expItems]));
     check(r.items.filter((x) => x[2] === 'true').map((x) => x[0]).join() === 'Dependencies', 'bound: the bottleneck is selected');
     check(r.hot.join() === '0:1.000,1:1.000' && r.desc === '50% of Dependencies' && r.top.join('|') === 'add rax, 0x1 50%|add rax, 0x1 50%', 'bound: the chain rows are shaded, with their share', JSON.stringify([r.hot, r.desc, r.top]));
-    check(r.rowText[0] === 'add rax, 0x1 1 1 1 0.22 0.22 0.29 0.27', 'bound: the table keeps its cells and text', r.rowText[0]);
+    check(r.rowText[0] === 'add rax, 0x1 1 1 1 0.23 0.28 0.3 0.2', 'bound: the table keeps its cells and text', r.rowText[0]);
     const p6 = want.rows.map((x) => x.values[want.columns.indexOf('Port 6')]);
     const p6max = Math.max(...p6);
     check(r.p6.items.join() === 'col:Port 6' && r.p6.hot.join() === p6.map((v, i) => (v > 0 ? `${i}:${(v / p6max).toFixed(3)}` : null)).filter(Boolean).join() && r.p6.top[0] === `dec r15 ${pct(p6[2] / p6.reduce((s, x) => s + x, 0))}`, 'bound: port 6 selected: its rows shaded by their uops there', JSON.stringify([r.p6, p6]));

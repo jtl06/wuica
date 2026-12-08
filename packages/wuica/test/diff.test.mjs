@@ -46,15 +46,15 @@ test('diff: throughput, per element, bottlenecks, limits, ports, instructions', 
 test('diff: each instruction\'s uop change is B - A, from two separate analyses, rounded as the uop table', async () => {
   const ra = await w.analyze('SKL', { source: DOT1 }), rb = await w.analyze('SKL', { source: DOT4 });
   const port0 = ra.columns.indexOf('Port 0');
-  // the second vfmadd231ps: ymm0 in A, ymm1 in B (row 5 of both), Port 0 0.4 in A, 0.58 in B (written out)
-  assert.deepEqual([ra.rows[5].values[port0], rb.rows[5].values[port0]].map((v) => Math.round(v * 100) / 100), [0.4, 0.58]);
+  // the second vfmadd231ps: ymm0 in A, ymm1 in B (row 5 of both), Port 0 0.43 in A, 0.61 in B (written out)
+  assert.deepEqual([ra.rows[5].values[port0], rb.rows[5].values[port0]].map((v) => Math.round(v * 100) / 100), [0.43, 0.61]);
   const r = await w.diff('SKL', REQ);
   const x = r.instructions.changes.find((c) => c.status === 'modified' && /ymm1, ymm5/.test(c.b));
   assert.equal(x.uops['Port 0'], 0.18);
   assert.equal(x.uops['Port 0'], Math.round((rb.rows[5].values[port0] - ra.rows[5].values[port0]) * 100) / 100);
   assert.ok(r.instructions.changes.every((c) => Object.values(c.uops).every((v) => Math.round(v * 100) / 100 === v)));
   // the ports: A's and B's totals (written out from the two uop tables)
-  assert.deepEqual(r.ports.find((p) => p.port === 'Port 5'), { port: 'Port 5', a: 0.2, b: 1, delta: 0.8 });
+  assert.deepEqual(r.ports.find((p) => p.port === 'Port 5'), { port: 'Port 5', a: 0, b: 1, delta: 1 });
 });
 
 test('diff: decode errors and warnings of each side; a loop against an unrolled block is not comparable', async () => {

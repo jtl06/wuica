@@ -6,10 +6,10 @@
 | Issue        | issue |             0.75 |  38% |         |
 | Ports        | ports |             1.00 |  50% |         |
 | Dependencies | deps  |             2.00 | 100% |   yes   |
-| p0           | ports |             0.50 |  25% |         |
-| p1           | ports |             0.52 |  26% |         |
+| p0           | ports |             0.53 |  26% |         |
+| p1           | ports |             0.51 |  26% |         |
 | p5           | ports |             0.52 |  26% |         |
-| p6           | ports |             1.47 |  73% |         |
+| p6           | ports |             1.44 |  72% |         |
 
 top of Dependencies (by cycles):
 

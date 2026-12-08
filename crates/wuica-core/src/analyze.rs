@@ -17,7 +17,7 @@ fn default_min_iterations() -> i64 {
     10
 }
 fn default_min_cycles() -> i64 {
-    500
+    crate::sim::DEFAULT_MIN_CYCLES
 }
 
 /// The request of an analysis (docs/WASM-API.md). `hex` is not used by [`analyze`], which gets the decoded instructions.

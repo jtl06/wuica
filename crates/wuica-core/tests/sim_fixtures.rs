@@ -177,7 +177,8 @@ fn simulator_reproduces_the_simulation_fixtures() {
                     },
                     simple_front_end: o["simpleFrontEnd"].as_bool().unwrap_or(false),
                     min_iterations: o["minIterations"].as_i64().unwrap_or(10),
-                    min_cycles: o["minCycles"].as_i64().unwrap_or(500),
+                    // (the reference's default window, not wuica's: a case without one was run at it)
+                    min_cycles: o["minCycles"].as_i64().unwrap_or(wuica_core::sim::REFERENCE_MIN_CYCLES),
                 };
                 let config = &uarch.configs[&h.arch];
 
@@ -298,5 +299,8 @@ fn unsupported_inputs_are_errors() {
     assert!(matches!(simulate(&empty, &uarch.configs["CLX_SimplePorts"], &uarch, &SimOptions::default()), Err(SimError::Unsupported(_))));
     let defaults = SimOptions::default();
     assert_eq!((defaults.alignment_offset, defaults.init_policy, defaults.simple_front_end), (0, InitPolicy::Diff, false));
-    assert_eq!((defaults.min_iterations, defaults.min_cycles), (10, 500));
+    // wuica's default window is 1,000 cycles on purpose (docs/ACCURACY.md, "The simulation window"); the reference's default
+    // is 500, the window of every fixture without a minCycles
+    assert_eq!((defaults.min_iterations, defaults.min_cycles), (10, 1000));
+    assert_eq!(wuica_core::sim::REFERENCE_MIN_CYCLES, 500);
 }

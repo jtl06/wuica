@@ -27,7 +27,7 @@ if (!chrome) { console.log('Chrome not found (use --chrome PATH): skipped'); pro
 const check = checker('page interface');
 
 const dir = copyDist();
-const { WasmEngine, makeRequest } = await import(pathToFileURL(path.join(ROOT, 'web/js/engine.js')).href);
+const { WasmEngine, makeRequest, REQUEST_DEFAULTS } = await import(pathToFileURL(path.join(ROOT, 'web/js/engine.js')).href);
 const engine = await WasmEngine.create(fs.readFileSync(enginePath(dir, 'wuica_wasm.wasm')));
 const uarchBytes = fs.readFileSync(enginePath(dir, 'data/uarch.json'));
 await engine.loadUarch(uarchBytes);
@@ -85,7 +85,7 @@ try {
   const pcases = fuzzCases({ seed: SEED + 1000, count: PAGE_CASES });
   for (const c of pcases) {
     const want = await reference(c);
-    const o = { alignmentOffset: 0, initPolicy: 'diff', simpleFrontEnd: false, noMicroFusion: false, noMacroFusion: false, minIterations: 10, minCycles: 500, ...c.options };
+    const o = { ...REQUEST_DEFAULTS, ...c.options }; // the defaults of the reference request (makeRequest), set on the page
     const r = await page.eval(`${HELPERS}
       const o = ${JSON.stringify(o)};
       if (focused() !== ${JSON.stringify(c.arch)} || checkedCpus() !== ${JSON.stringify(c.arch)}) cpus(${JSON.stringify(c.arch)});

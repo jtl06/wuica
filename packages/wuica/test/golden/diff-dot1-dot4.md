@@ -16,13 +16,13 @@ bottleneck: A Dependencies → B Dependencies, Ports
 |     | `vmovups ymm5, ymmword ptr [rdi+rax*4+0x20]`           | `vmovups ymm5, ymmword ptr [rdi+rax*4+0x20]`           |        |          |          |          |          |          |          |
 |     | `vmovups ymm6, ymmword ptr [rdi+rax*4+0x40]`           | `vmovups ymm6, ymmword ptr [rdi+rax*4+0x40]`           |        |          |          |          |          |          |          |
 |     | `vmovups ymm7, ymmword ptr [rdi+rax*4+0x60]`           | `vmovups ymm7, ymmword ptr [rdi+rax*4+0x60]`           |        |          |          |          |          |          |          |
-|  •  | `vfmadd231ps ymm0, ymm4, ymmword ptr [rsi+rax*4]`      | `vfmadd231ps ymm0, ymm4, ymmword ptr [rsi+rax*4]`      |        |    −0.08 |    +0.08 |          |          |          |          |
+|     | `vfmadd231ps ymm0, ymm4, ymmword ptr [rsi+rax*4]`      | `vfmadd231ps ymm0, ymm4, ymmword ptr [rsi+rax*4]`      |        |          |          |          |          |          |          |
 |  ~  | `vfmadd231ps ymm0, ymm5, ymmword ptr [rsi+rax*4+0x20]` | `vfmadd231ps ymm1, ymm5, ymmword ptr [rsi+rax*4+0x20]` |        |    +0.18 |    −0.18 |          |          |          |          |
-|  ~  | `vfmadd231ps ymm0, ymm6, ymmword ptr [rsi+rax*4+0x40]` | `vfmadd231ps ymm2, ymm6, ymmword ptr [rsi+rax*4+0x40]` |        |    +0.13 |    −0.13 |          |          |          |          |
-|  ~  | `vfmadd231ps ymm0, ymm7, ymmword ptr [rsi+rax*4+0x60]` | `vfmadd231ps ymm3, ymm7, ymmword ptr [rsi+rax*4+0x60]` |        |    −0.35 |    +0.35 |          |          |          |          |
-|  •  | `add rax, 0x20`                                        | `add rax, 0x20`                                        |        |          |          |          |          |     +0.8 |     −0.8 |
+|  ~  | `vfmadd231ps ymm0, ymm6, ymmword ptr [rsi+rax*4+0x40]` | `vfmadd231ps ymm2, ymm6, ymmword ptr [rsi+rax*4+0x40]` |        |    +0.15 |    −0.15 |          |          |          |          |
+|  ~  | `vfmadd231ps ymm0, ymm7, ymmword ptr [rsi+rax*4+0x60]` | `vfmadd231ps ymm3, ymm7, ymmword ptr [rsi+rax*4+0x60]` |        |    −0.29 |    +0.29 |          |          |          |          |
+|  •  | `add rax, 0x20`                                        | `add rax, 0x20`                                        |        |          |          |          |          |       +1 |       −1 |
 |     | `cmp rax, rdx`                                         | `cmp rax, rdx`                                         |        |          |          |          |          |          |          |
 |     | `jb loop`                                              | `jb loop`                                              |        |          |          |          |          |          |          |
-|     | **Total**                                              |                                                        |        |    −0.12 |    +0.12 |          |          |     +0.8 |     −0.8 |
+|     | **Total**                                              |                                                        |        |    +0.07 |    −0.07 |          |          |       +1 |       −1 |
 
-• same instruction, other uops · ~ changed operands; Δ: B − A, uops per iteration
+• same instruction, other uops · ~ changed operands; Δ: B − A, uops per iteration; changes under 0.05 uops not shown (1 instruction)

@@ -164,7 +164,7 @@ test('compare_archs', async () => {
   const all = await call('compare_archs', { hex: HEX });
   assert.equal(all.json.results.length, 16);
   assert.equal(all.json.code, 0);
-  assert.ok(all.json.results.every((r) => r.tp === (r.arch === 'ADL-E' ? 2.04 : 2) && r.code === 0));
+  assert.ok(all.json.results.every((r) => r.tp === (r.arch === 'ADL-E' ? 2.03 : 2) && r.code === 0));
   const some = await call('compare_archs', { source: ASM, archs: ['SKL', 'ADL-P'] });
   assert.deepEqual(some.json.results.map((r) => [r.arch, r.prototype]), [['SKL', false], ['ADL-P', true]]);
   assert.equal(some.json.hex, HEX);

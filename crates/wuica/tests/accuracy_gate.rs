@@ -95,7 +95,8 @@ fn read_table() -> (Header, Vec<Row>) {
 fn prototype_models_keep_their_accuracy() {
     let start = std::time::Instant::now();
     let (header, rows) = read_table();
-    // the options of the table must be the defaults of the command-line tool, which Request::new has
+    // the options of the table must be the reference's defaults (those of uiCA's command line): Request::new has them, except
+    // for the window (wuica's default is DEFAULT_MIN_CYCLES), which the requests below take from the table
     let defaults: BTreeMap<&str, serde_json::Value> = [
         ("alignmentOffset", 0.into()),
         ("initPolicy", "diff".into()),
@@ -103,13 +104,15 @@ fn prototype_models_keep_their_accuracy() {
         ("noMacroFusion", false.into()),
         ("simpleFrontEnd", false.into()),
         ("minIterations", 10.into()),
-        ("minCycles", 500.into()),
+        ("minCycles", wuica_core::sim::REFERENCE_MIN_CYCLES.into()),
     ]
     .into_iter()
     .collect();
     for (k, v) in &header.options {
-        assert_eq!(defaults.get(k.as_str()), Some(v), "accuracy table option {k}: the scorer uses the command-line defaults");
+        assert_eq!(defaults.get(k.as_str()), Some(v), "accuracy table option {k}: the scorer uses the reference's defaults");
     }
+    // the predictions of the table were made at the reference's window
+    let window = header.options.get("minCycles").and_then(|v| v.as_i64()).unwrap_or(wuica_core::sim::REFERENCE_MIN_CYCLES);
 
     let uarch = std::fs::read_to_string(format!("{}/data/uarch.json", root())).expect("data/uarch.json");
     let mut probe = Engine::new();
@@ -149,6 +152,7 @@ fn prototype_models_keep_their_accuracy() {
                     let (i, cpu) = jobs[j];
                     let mut request = Request::new(cpu);
                     request.hex = rows[i].hex.clone();
+                    request.min_cycles = window;
                     let r = engine.analyze(&request).unwrap_or_else(|e| panic!("{} {} on {cpu}: {e}", rows[i].set, rows[i].name));
                     results.lock().unwrap()[j] = Some((r.tp, r.mode));
                 }

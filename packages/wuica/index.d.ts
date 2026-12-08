@@ -12,7 +12,7 @@ export interface AnalysisOptions {
   noMacroFusion?: boolean;
   /** Simulate at least this many iterations. Default 10. */
   minIterations?: number;
-  /** Simulate at least this many cycles. Default 500. */
+  /** Simulate at least this many cycles. Default 1000 (uiCA's default is 500: 500 gives uiCA's result). */
   minCycles?: number;
   /** Include uiCA's cycle-by-cycle events (`trace`; large). Default false. */
   includeTrace?: boolean;

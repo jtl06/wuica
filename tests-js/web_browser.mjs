@@ -462,6 +462,9 @@ try {
       out.start = [$('mode-asm').checked, $('code').value.split('\\n')[1]];
       await run(); // the default example, in assembly
       out.asmFirst = tp();
+      // the results below are compared with the reference's (uiCA's): at its default window, 500 cycles (the page's is
+      // longer); "reset" below goes back to the page's default
+      set($('opt-cycles'), '500');
       $('mode-hex').click(); await wait(400); // the rest in hex
       await run();
       out.first = { tp: tp(), mock: !!document.querySelector('.mock-tag'), text: $('result-body').innerText, metaTitle: document.querySelector('#result-body .meta').title,

@@ -8,6 +8,7 @@
 // `includeTrace`, and the response's `trace` must equal it (numbers by value, the order of object keys ignored, as jsoncmp::diff).
 import fs from 'node:fs'; import zlib from 'node:zlib'; import readline from 'node:readline';
 import { tablePath } from './dist-files.mjs';
+import { REFERENCE_MIN_CYCLES } from '../web/js/sim-window.js';
 const every = Number(process.argv[2] || 7);
 // WUICA_SHARD=k/n (scripts/check.sh runs shards in parallel): only the k-th of every n sampled cases
 const [shard, shards] = (process.env.WUICA_SHARD || '0/1').split('/').map(Number);
@@ -60,7 +61,7 @@ for (const set of ['sim_fixtures', 'extra_sim_fixtures']) {
     const c = JSON.parse(cut < 0 || withTrace ? line : line.slice(0, cut) + '}');
     const t = performance.now();
     let r;
-    try { r = call('wuica_analyze', JSON.stringify({ hex: c.hex, arch: c.arch, ...c.options, ...details, ...(withTrace ? { includeTrace: true } : {}) })); }
+    try { r = call('wuica_analyze', JSON.stringify({ hex: c.hex, arch: c.arch, minCycles: REFERENCE_MIN_CYCLES, ...c.options, ...details, ...(withTrace ? { includeTrace: true } : {}) })); }
     catch (err) { r = { error: 'trap: ' + err.message }; }
     tAnalyze += performance.now() - t;
     if (c.error) {

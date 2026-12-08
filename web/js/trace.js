@@ -19,6 +19,7 @@ import { ISSUE_H, issueLog, issueShare, drawIssueStrip, issueText } from './trac
 import { attachRange } from './trace-range-view.js'; // a cycle range for the bound view (viewer.ext: its hooks)
 import { setCopy, waitCopy } from './copy-view.js';
 import { traceRange } from './markdown.js';
+import { DEFAULT_MIN_CYCLES } from './sim-window.js';
 
 // ---- the model (no DOM) ----------------------------------------------------------------------------------------
 
@@ -527,7 +528,7 @@ export function abWindow(ma, mb, { choice = 'steady', scale = 1, n = 3, span = c
 // A trace grows with instructions x iterations; above this many uops it is not requested without asking.
 export const TRACE_LIMIT = 20000;
 export function traceEstimate(instrCount, request) {
-  return Math.max(instrCount * Math.max(1, request?.minIterations ?? 10), 4 * (request?.minCycles ?? 500));
+  return Math.max(instrCount * Math.max(1, request?.minIterations ?? 10), 4 * (request?.minCycles ?? DEFAULT_MIN_CYCLES));
 }
 
 // ---- the view (DOM) --------------------------------------------------------------------------------------------

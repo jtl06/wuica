@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { createWuica, normalizeHex, listLoops, whatIf, WHAT_IF_VARIANTS, WHAT_IF_OPT_IN_VARIANTS, CODES, examples, findExample, objectKind, markdown } from './index.js';
+import { OPTION_DEFAULTS, createWuica, normalizeHex, listLoops, whatIf, WHAT_IF_VARIANTS, WHAT_IF_OPT_IN_VARIANTS, CODES, examples, findExample, objectKind, markdown } from './index.js';
 import { analyzedLines } from './web/branch-label.js';
 import { whatIfPerElement, whatIfText } from './web/whatif-core.js';
 import { diffAnalyses, diffMarkdown, diffText } from './web/block-diff.js';
@@ -73,7 +73,8 @@ Simulation (as in uiCA):
   -simpleFrontEnd        simulate a front end that is only limited by the issue width
   -noMicroFusion, -noMacroFusion
   -minIterations N       simulate at least N iterations (default: 10)
-  -minCycles N           simulate at least N cycles (default: 500)
+  -minCycles N           simulate at least N cycles (default: ${OPTION_DEFAULTS.minCycles}; uiCA's default is 500: -minCycles 500
+                         gives uiCA's result)
 
 Other:
   -threads N             with several microarchitectures or files: up to N threads (default: the environment variable

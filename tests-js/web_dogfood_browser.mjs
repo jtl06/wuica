@@ -408,6 +408,8 @@ try {
   {
     const page = await fresh();
     const r = await page.eval(`${W}
+      // at 500 cycles (uiCA's default window) the 8 accumulators simulate under their Ports limit (at the page's 1,000: at it)
+      set($('opt-cycles'), '500'); await settle();
       const s = $('examples'); s.value = 'dot1'; s.dispatchEvent(new Event('change', { bubbles: true })); await settle();
       document.querySelector('.view-tab[data-tab="try"]').click();
       await until(() => /★/.test($('whatif')?.innerText ?? ''), 60000); await wait(300);

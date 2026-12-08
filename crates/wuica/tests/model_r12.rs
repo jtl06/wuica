@@ -50,7 +50,7 @@ fn request(arch: &str, c: &Case) -> Request {
     r.no_micro_fusion = o["noMicroFusion"].as_bool().unwrap_or(false);
     r.no_macro_fusion = o["noMacroFusion"].as_bool().unwrap_or(false);
     r.min_iterations = o["minIterations"].as_i64().unwrap_or(10);
-    r.min_cycles = o["minCycles"].as_i64().unwrap_or(500);
+    r.min_cycles = o["minCycles"].as_i64().unwrap_or(wuica_core::sim::REFERENCE_MIN_CYCLES); // the reference's default window
     r.include_trace = c.json.is_some();
     r
 }

@@ -103,7 +103,8 @@ test('cpuTable: the batch form, files x CPUs, with a failing file', async () => 
 });
 
 test('whatIf: dot1 on SKL, and per element', async () => {
-  const x = await whatIf(analyze, 'SKL', { source: ex('dot1') }, WHAT_IF_VARIANTS, tools);
+  // at uiCA's default window (500 cycles) the 8 accumulators simulate under their Ports limit: the note the golden shows
+  const x = await whatIf(analyze, 'SKL', { source: ex('dot1'), options: { minCycles: 500 } }, WHAT_IF_VARIANTS, tools);
   golden('whatif-dot1-SKL', markdown.whatIf(x));
   golden('whatif-dot1-SKL-per8', markdown.whatIf({ ...x, elementsPerIteration: 8 }));
 });
@@ -154,7 +155,7 @@ test('wuica -md: a single run, -arch A,B,C, -whatif, -loops, several files, -per
   const cpus = run(['-example', 'saxpy', '-arch', 'SKL,ZEN3,ADL-P', '-md']);
   assert.equal(cpus.code, 0);
   assert.equal(cpus.out, fs.readFileSync(path.join(GOLDEN, 'cpus-saxpy.md'), 'utf8'), 'the CPU table as the library makes it');
-  const wi = run(['-example', 'dot1', '-whatif', '-md']);
+  const wi = run(['-example', 'dot1', '-whatif', '-md', '-minCycles', '500']); // (as the golden: see above)
   assert.equal(wi.code, 0);
   wellFormed(wi.out, '-whatif -md');
   assert.ok(wi.out.endsWith(fs.readFileSync(path.join(GOLDEN, 'whatif-dot1-SKL.md'), 'utf8')), 'the report, then the what-if table');

@@ -255,7 +255,7 @@ try {
     check(bad.length === 0, 'every port column fits, exactly (GEMM and 13 ports; 1440 and 1920; single and A–B with the Δ table; ZEN3 and ADL-P; the input open)', JSON.stringify(bad));
     // the diff tab shows what differs: dot product, one accumulator against four, on ZEN3
     await page.size(1440, 900);
-    await page.goto(`${srv.origin}/?nosw=1#${encodeState({ mode: 'asm', text: ex('dot1').text.intel, arch: 'ZEN3', ab: true, bMode: 'asm', bText: ex('dot4').text.intel })}`);
+    await page.goto(`${srv.origin}/?nosw=1#${encodeState({ mode: 'asm', text: ex('dot1').text.intel, arch: 'ZEN3', minCycles: 500, ab: true, bMode: 'asm', bText: ex('dot4').text.intel })}`);
     await page.waitFor(`document.querySelector('#ab-main table.uops')`, 'the diff tab', 60000);
     const dm = await page.eval(`${W} const side = (s) => document.querySelector('#ab-main .ab-col[data-side="' + s + '"] table.uops');
       const marks = (s) => ({ rows: [...side(s).tBodies[0].rows].map((tr) => tr.classList.contains('abd-chg') ? 'c' : tr.classList.contains('abd-only') ? 'o' : '-').join(''), cells: side(s).querySelectorAll('td.abd-cell').length });

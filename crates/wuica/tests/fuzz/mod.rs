@@ -124,6 +124,8 @@ pub fn case(encodings: &[Vec<u8>], seed: u64, index: u64) -> Request {
     req.simple_front_end = r.pct(10);
     req.no_micro_fusion = r.pct(10);
     req.no_macro_fusion = r.pct(10);
+    // the reference's window, as before wuica's default became longer: case `i` of seed `s` stays what it was
+    req.min_cycles = wuica_core::sim::REFERENCE_MIN_CYCLES;
     if r.pct(10) {
         req.min_iterations = 1 + r.below(30) as i64;
         req.min_cycles = r.below(600) as i64;
@@ -132,7 +134,8 @@ pub fn case(encodings: &[Vec<u8>], seed: u64, index: u64) -> Request {
     req
 }
 
-/// The options of a request, as in the fixtures
+/// The options of a request, as in the fixtures; the window always (minIterations and minCycles), since wuica's default window is
+/// not the reference's
 pub fn options_json(req: &Request) -> serde_json::Value {
     let mut o = serde_json::Map::new();
     if req.alignment_offset != 0 {
@@ -150,10 +153,8 @@ pub fn options_json(req: &Request) -> serde_json::Value {
     if req.no_macro_fusion {
         o.insert("noMacroFusion".into(), true.into());
     }
-    if req.min_iterations != 10 || req.min_cycles != 500 {
-        o.insert("minIterations".into(), req.min_iterations.into());
-        o.insert("minCycles".into(), req.min_cycles.into());
-    }
+    o.insert("minIterations".into(), req.min_iterations.into());
+    o.insert("minCycles".into(), req.min_cycles.into());
     serde_json::Value::Object(o)
 }
 

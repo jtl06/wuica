@@ -4,6 +4,7 @@
 //
 // The methods return promises although the calls are synchronous today, so that the engine can move into a
 // worker later without changing its users.
+import { DEFAULT_MIN_CYCLES } from './sim-window.js';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -203,7 +204,7 @@ export const REQUEST_DEFAULTS = Object.freeze({
   noMicroFusion: false,
   noMacroFusion: false,
   minIterations: 10,
-  minCycles: 500,
+  minCycles: DEFAULT_MIN_CYCLES,
   includeTrace: false,
 });
 

@@ -68,7 +68,7 @@ fn reproduces_the_text_output_of_the_reference() {
                 request.no_micro_fusion = o["noMicroFusion"].as_bool().unwrap_or(false);
                 request.no_macro_fusion = o["noMacroFusion"].as_bool().unwrap_or(false);
                 request.min_iterations = o["minIterations"].as_i64().unwrap_or(10);
-                request.min_cycles = o["minCycles"].as_i64().unwrap_or(500);
+                request.min_cycles = o["minCycles"].as_i64().unwrap_or(wuica_core::sim::REFERENCE_MIN_CYCLES); // the reference's default window
                 let expected_trace = other_file.as_ref().and_then(|_| serde_json::from_str::<serde_json::Value>(line).ok()?.get("json").cloned());
                 request.include_trace = expected_trace.is_some();
                 let name = format!("{} {} {}", c.file, c.arch, c.options);

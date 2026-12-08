@@ -2,6 +2,7 @@
 // a fragment is not sent to the server. No DOM; btoa/atob exist in browsers and in Node.
 
 import { LEGACY_AUTO } from './loop-find.js';
+import { DEFAULT_MIN_CYCLES } from './sim-window.js';
 
 /**
  * The page's state (app.js keeps one, the URL fragment holds it).
@@ -27,7 +28,7 @@ export const DEFAULT_STATE = Object.freeze({
   noMicroFusion: false,
   noMacroFusion: false,
   minIterations: 10,
-  minCycles: 500,
+  minCycles: DEFAULT_MIN_CYCLES,
   cmpSweep: false,        // the alignment sweep is open (compare-view.js)
   // A–B comparison (ab.js): the fields above are side A and the shared options; these are side B
   ab: false,              // true: A–B mode
