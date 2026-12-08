@@ -39,7 +39,7 @@ Request:
   "syntax": "intel",
   "options": {
     "alignmentOffset": 0, "initPolicy": "diff", "simpleFrontEnd": false, "noMicroFusion": false,
-    "noMacroFusion": false, "minIterations": 10, "minCycles": 500, "includeTrace": false, "details": false
+    "noMacroFusion": false, "minIterations": 10, "minCycles": 1000, "includeTrace": false, "details": false
   }
 }
 ```
@@ -86,7 +86,9 @@ Request:
   and there is none when it does not (`sum += a[i]`). A line the assembler rejects inside the analyzed code is an error
   with its line number (objdump lines outside the picked loop that the assembler rejects, such as padding, are left
   out).
-- Every field of `options` is optional; the defaults are shown. Unknown options and unknown request fields are an
+- Every field of `options` is optional; the defaults are shown. They are uiCA's, except `minCycles`: wuica simulates at least
+  1,000 cycles by default, uiCA 500. At equal options the result is uiCA's, so `"minCycles": 500` gives uiCA's default window
+  and its result. Unknown options and unknown request fields are an
   error (code 1), not ignored. The library also accepts the options at the top level of the request
   (`{hex, arch, minIterations}`); `options` takes precedence. The MCP tools accept only the nested form.
 - The source must be 64-bit code: `.code16`, `.code16gcc` and `.code32` are an error (code 1), since the analyzer

@@ -2,7 +2,8 @@
 
 Throughput prediction for x86-64 basic blocks, running locally in Node. **wuica** (WebAssembly uiCA) is an independent
 Rust/WebAssembly port of [uiCA](https://github.com/andreas-abel/uiCA). Its reports are bit-identical to the Python uiCA on the
-port's test corpus. The package contains:
+port's test corpus, at equal options. One default differs: wuica simulates at least 1,000 cycles, uiCA 500; `-minCycles 500`
+(`minCycles: 500`) gives uiCA's default window and its result. The package contains:
 
 - a **library**: `import { createWuica } from 'wuica-cli'`
 - a **command-line tool**: `npx wuica-cli loop.s -arch SKL`
@@ -104,7 +105,8 @@ wuica --version
 ```
 
 The simulation options are uiCA's: `-alignmentOffset N`, `-initPolicy diff|same|stack`, `-simpleFrontEnd`,
-`-noMicroFusion`, `-noMacroFusion`, `-minIterations N`, `-minCycles N`, and `-trace` (with `-json`). Every flag can
+`-noMicroFusion`, `-noMacroFusion`, `-minIterations N`, `-minCycles N` (default 1,000; uiCA's default is 500), and `-trace`
+(with `-json`). Every flag can
 also be written `--flag` or `--flag=value`, in any letter case (`--tponly`, `--arch=zen3`). With several
 microarchitectures or files, the number of threads depends on the amount of work (see Library); `-threads N` uses at
 most N threads (`-threads 1` runs the analyses one after another).

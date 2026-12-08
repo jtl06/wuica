@@ -305,6 +305,9 @@ Before a release, on the reference machine: `tools/fuzz/run.sh --cases 100000 --
 
 ## Speed
 
+- The times below were measured at the default window of their time, 500 cycles. The default is 1,000 cycles now
+  (`docs/ACCURACY.md`, "The simulation window"): an analysis at the default simulates about twice as many cycles; give
+  `minCycles` 500 to compare with them.
 - `cargo run --release -p wuica --example phases -- ARCH N HEXFILE...`: the time and the allocations of each phase (native).
 - `cargo run --release -p wuica --example load -- [N] [TABLE...]`: the time of `load_uarch` and of `load_arch` for each table.
 - The WebAssembly module: `node --cpu-prof` on a script that calls `wuica_analyze` in a loop, with
@@ -490,8 +493,10 @@ with `"error": "InputError: <message>"` must give an error with the text `<messa
   or one of `{"alignmentOffset": n}`, `{"noMicroFusion": true}`, `{"noMacroFusion": true}`.
 - `fixtures/generated/sim_fixtures.jsonl.gz`: `{file, arch, options, hex, TP, stdout[, json]}`: the result of
   `runSimulation(..., printDetails=True)`: the throughput, the text it prints, and for some cases the content of the `-json`
-  file. `options` can also contain `initPolicy`, `simpleFrontEnd`, `minIterations`, `minCycles` (defaults: alignmentOffset 0,
-  initPolicy "diff", simpleFrontEnd false, minIterations 10, minCycles 500). Blocks of more than 2000 bytes have simulation cases
+  file. `options` can also contain `initPolicy`, `simpleFrontEnd`, `minIterations`, `minCycles` (defaults: those of the reference,
+  alignmentOffset 0, initPolicy "diff", simpleFrontEnd false, minIterations 10, minCycles 500; wuica's own default window is
+  1,000 cycles, so every reader of the fixtures sets 500 when a case has no `minCycles`: `REFERENCE_MIN_CYCLES` of
+  `crates/wuica-core/src/sim/mod.rs`, `web/js/sim-window.js` for `tests-js/analyze_fixtures.mjs`). Blocks of more than 2000 bytes have simulation cases
   but no instruction-object cases.
 
 **Extra set** (same formats; files `fixtures/decode_fixtures_extra.jsonl.gz`, `fixtures/generated/extra_instr_fixtures.jsonl.gz`,
@@ -700,11 +705,21 @@ its chunk. `gen_model_r11_cases.py` and `gen_model_r15_cases.py` pass `chunksize
 15's reference is byte-identical to the repository's, and its boundary file differs in one ADL-P case (the write-back rule).
 
 **Exactness on the development loops.** `crates/wuica/examples/batch_tp.rs` takes the simulation window as an optional third
-argument (`DATA_DIR ARCH [MIN_CYCLES]`; the default stays 500, as in the command-line tool and the reference). The fork scored ADL-E
-and ADL-P with `-minCycles 3000` in round 15; the library, the CLI (`-minCycles`), the server and the page take the same window
-through the existing `minCycles` option, whose default is unchanged. On the development split of the real-loop benchmark wuica's
-predictions equal the reference's on all 874 ADL-E and all 874 ADL-P loops at 3,000 cycles, and on all 961 ZEN3 and 1,029 ICX loops
-at 500.
+argument (`DATA_DIR ARCH [MIN_CYCLES]`; the default is wuica's, 1,000 cycles, as in the command-line tool; the reference's is
+500). The fork scored ADL-E and ADL-P with `-minCycles 3000` in round 15; the library, the CLI (`-minCycles`), the server and
+the page take any window through the `minCycles` option. On the development split of the real-loop benchmark wuica's predictions
+equal the reference's on all 874 ADL-E and all 874 ADL-P loops at 3,000 cycles, and on all 961 ZEN3 and 1,029 ICX loops at 500.
+
+**The default window.** wuica's default `minCycles` is 1,000, uiCA's 500 (`docs/ACCURACY.md`, "The simulation window"). Each
+language has one constant for it: `DEFAULT_MIN_CYCLES` in `crates/wuica-core/src/sim/mod.rs` (the request's default and
+`SimOptions::default`; the WebAssembly module's default) and in `web/js/sim-window.js` (the page's request and link defaults,
+the "min cycles" field, and through `packages/wuica/lib/web` the package's `OPTION_DEFAULTS`, its CLI and MCP help; the server
+uses the package's). `web/index.html` repeats the value for the field before the script runs. `REFERENCE_MIN_CYCLES` (500) is
+the reference's default, which every comparison with the reference uses when a case names no window: `wuica -compare`, the
+fixture tests, the one-parameter tests of rounds 11 to 15, the accuracy gate and both fuzzers (`tools/fuzz/fuzz.py` and
+`crates/wuica/tests/fuzz` write `minIterations` and `minCycles` into every case, so both sides simulate the same window).
+A link of the page leaves out values equal to the defaults: a link without `mc=` made before the change (at 500 cycles) now
+opens at 1,000.
 
 
 The decoded records of a case are found in the decode fixtures by `file` and the chip `configs[arch].XEDName`.
@@ -732,9 +747,11 @@ run it under `perfq ssh aethia --mode shared --resumable`. A rerun with the same
   an immediate and a displacement, RIP-relative ones, a 10-byte compare that with a rel32 branch makes a pair longer than 15
   bytes, INC/DEC and a read-modify-write, and the conditions include JBE. Case `i` of seed `S` depends only on `(S, i)`, the
   pool and `--arch`.
-- Options: a quarter of the cases with the defaults, the others from a pairwise covering array (960 rows) of CPU ×
+- Options: a quarter of the cases with the reference's defaults, the others from a pairwise covering array (960 rows) of CPU ×
   `alignmentOffset` 0..63 × `initPolicy` × `simpleFrontEnd` × `noMicroFusion` × `noMacroFusion` × 11 `minIterations`/`minCycles`
-  pairs (0 and negative values among them).
+  pairs (0 and negative values among them). Every case names its `minIterations` and `minCycles` (the reference's 10 and 500 for
+  the default ones), since wuica's default window is not the reference's; the fuzzer does not run wuica's default window of
+  1,000 cycles against the reference.
 - Reference: worker processes (as in the exporter), an alarm per case (120 s), a fork per case with ZMM registers (the reference
   changes its tables in place for them). `fuzz.py calibrate UICA_DIR FIXTURES N` checks that the runner reproduces the fixture lines
   (all fields, compared as values). A `-json` output above 4 MB (about one case in ten: long simulations of large blocks) is not compared (counted as such; throughput and text still are).

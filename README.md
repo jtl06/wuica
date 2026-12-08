@@ -89,7 +89,7 @@ count but names no bottleneck.
 
 The prototype models are tested on a benchmark of 1,844 hot loops from 175 open-source libraries, each measured with
 performance counters. The libraries are split into a development set and a held-out set. Share of held-out loops predicted
-within 10 % of the measurement, averaged per library:
+within 10 % of the measurement, averaged per library (scored at uiCA's default simulation window of 500 cycles):
 
 | Model | Measured on | Loops | wuica | llvm-mca 22 |
 |---|---|---:|---:|---:|
@@ -100,9 +100,10 @@ within 10 % of the measurement, averaged per library:
 The `ZEN3` share is from the second scoring of the held-out set, after model round 12 (the first, after round 11, gave 64 %).
 Model round 13, which corrected a few instruction forms of `ZEN3`, was not scored on it again. Neither was model round 14, which
 changed only `ICX`: its share is that of round 11's model, and on the development part of the benchmark round 14 took `ICX` from
-77 to 84 %. Model round 15 added `ADL-E` (the E-cores of the same Core i7-12650H; 76 % of the development loops within 10 %, at a
-simulation window of 3,000 cycles; not scored on the held-out set) and write-back conflicts for `ADL-P` (development 87 to 88 %
-at that window; the held-out share above is round 11's model).
+77 to 84 %. Model round 15 added `ADL-E` (the E-cores of the same Core i7-12650H; 76 % of the development loops within 10 %, at
+wuica's default simulation window of 1,000 cycles as at the 3,000 cycles the fork's round was scored with; not scored on the
+held-out set) and write-back conflicts for `ADL-P` (development 87 to 88 % at 3,000 cycles, 89 % at 1,000; the held-out share
+above is round 11's model).
 
 Treat a prediction as an estimate to reason with, not as a measurement. It says where the limit is and whether a change
 should help; check the changes that matter with `perf`. The model assumes data in the L1 cache and perfectly predicted
@@ -123,8 +124,12 @@ Microarchitectures*, ICS 2022. Its official web version is [uiCA.uops.info](http
 and not affiliated with it.
 
 - **The port is exact.** wuica reproduces the complete report of the Python uiCA, in the fork's version, on all 20,843 cases
-  of the port's test corpus, natively and as WebAssembly. It is about 40 times faster (1 ms per analysis against 40–55 ms).
-  How that is checked: [docs/VERIFICATION.md](docs/VERIFICATION.md).
+  of the port's test corpus, natively and as WebAssembly. It is about 40 times faster (1 ms per analysis against 40–55 ms, at
+  the same options). How that is checked: [docs/VERIFICATION.md](docs/VERIFICATION.md).
+- **One default differs: the simulation window.** wuica simulates at least 1,000 cycles by default, uiCA 500, because the
+  shorter window makes more results depend on where it ends ([docs/ACCURACY.md](docs/ACCURACY.md), "The simulation window").
+  At equal options the output is uiCA's: `-minCycles 500` (`"minCycles": 500` in the library, the API and MCP, "min cycles" on
+  the page) gives uiCA's default window and its result.
 - **The 12 models from Sandy Bridge to Rocket Lake are uiCA's.** The `ZEN3`, `ICX`, `ADL-P` and `ADL-E` models are prototypes of
   the fork [jtl06/uiCA](https://github.com/jtl06/uiCA) and are not part of that work.
 - **The instruction data** (latencies, throughputs, port usage) comes from [uops.info](https://www.uops.info). The port usage of

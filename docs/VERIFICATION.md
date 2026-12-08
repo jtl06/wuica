@@ -5,7 +5,9 @@ of each part. How close the models are to real CPUs is a separate question, answ
 
 wuica turns machine code (or assembly) into uiCA's complete report in about 1 ms per analysis; the Python reference needs
 40–55 ms plus startup. Natively and as WebAssembly, the report is identical to the Python reference on all 20,843 simulation
-cases of both fixture sets (all options) and on 3,419 more in the optional set `more`. The counts are from the logs of
+cases of both fixture sets (all options) and on 3,419 more in the optional set `more`. The comparison is at equal options: a
+case without a window runs at the reference's default of 500 cycles, not at wuica's default of 1,000 (`REFERENCE_MIN_CYCLES`
+of `crates/wuica-core/src/sim/mod.rs`; `docs/ACCURACY.md`, "The simulation window"). The counts are from the logs of
 `scripts/check.sh full`: `target/check/wuica_end_to_end.log` and `target/check/analyze_fixtures_*.log`. See
 [DESIGN.md](DESIGN.md) for the structure and the rules of the port.
 

@@ -33,12 +33,14 @@ call, and create typed-array views only then: the call can have grown the memory
   "noMicroFusion": false,
   "noMacroFusion": false,
   "minIterations": 10,
-  "minCycles": 500,
+  "minCycles": 1000,
   "includeTrace": false
 }
 ```
 
-Only `hex` and `arch` are required; the other values shown are the defaults. `arch` is a key of `configs` in `uarch.json`;
+Only `hex` and `arch` are required; the other values shown are the defaults. They are uiCA's, except `minCycles`: wuica's default
+window is 1,000 cycles, uiCA's 500 (`docs/ACCURACY.md`, "The simulation window"). At equal options the response is uiCA's, so
+`"minCycles": 500` gives uiCA's default window and its result. `arch` is a key of `configs` in `uarch.json`;
 keys that contain `_` are uiCA's ablation variants. A configuration has the fields of uiCA's `MicroArchConfig`, among them
 `name` (the instruction table it needs), `XEDName` and `experimental` (true for the models added by the fork: ZEN3, ADL-P,
 ICX, ADL-E). `uarch.json` and the instruction table that the configuration needs (`configs[arch].name`) must have been loaded.

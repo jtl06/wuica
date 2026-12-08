@@ -1,6 +1,8 @@
 # Accuracy of the experimental models
 
-wuica reproduces the Python uiCA of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA) exactly, so these numbers hold for both.
+wuica reproduces the Python uiCA of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA) exactly at equal options, so these numbers
+hold for both when both run with the same simulation window. wuica's default window is 1,000 cycles, uiCA's 500 (`-minCycles 500`
+gives uiCA's default in wuica); each table says which window it was scored at ("The simulation window" below).
 They cover the four models that the fork adds: **ZEN3** (AMD Zen 3), **ADL-P** (Alder Lake P-cores), **ICX** (Ice Lake
 server) and, since round 15, **ADL-E** (Alder Lake E-cores, Gracemont). Each was measured on one machine. The rounds below do not change uiCA's original Intel models: their predictions on the
 test corpus are identical before and after. Those models are not measured here. "Original uiCA" in the tables is the upstream
@@ -19,7 +21,8 @@ two: a development part, which model rounds 11 to 14 worked from, and a held-out
 round 11, after that round was finished, and once again for round 12, under the same rule (tune on the development part, score
 the held-out part once after the model is frozen). For round 12 it is therefore a second use of the same loops, not a fresh test;
 a further round needs loops from new libraries. Each share in the table is the share of loops predicted within 10 % of the measured cycles per iteration, at the
-loop's own alignment, averaged per library so that a library with many loops counts once.
+loop's own alignment, averaged per library so that a library with many loops counts once. The held-out rows of wuica were
+scored at uiCA's default simulation window of 500 cycles, the development rows of wuica at wuica's default of 1,000 cycles.
 
 | Split | Model | Tool | Loops | ≤10% |
 |---|---|---|---:|---:|
@@ -31,16 +34,19 @@ loop's own alignment, averaged per library so that a library with many loops cou
 | | | upstream uiCA, `ICL` | 579 | 62.4% |
 | held out | ZEN3 | wuica | 558 | 71.7% |
 | | | llvm-mca 22, `znver3` | 558 | 45.2% |
-| development | ADL-E | wuica, at 3,000 cycles | 829 | 76.0% |
-| development | ADL-P | wuica | 874 | 86.9% |
-| | | wuica, at 3,000 cycles | 874 | 88.3% |
+| development | ADL-E | wuica | 829 | 75.6% |
+| development | ADL-P | wuica | 874 | 88.9% |
 | | | llvm-mca 22, `alderlake` | 874 | 54.6% |
-| development | ICX | wuica | 1029 | 84.3% |
+| development | ICX | wuica | 1029 | 84.4% |
 | | | llvm-mca 22, `icelake-server` | 1029 | 55.6% |
-| development | ZEN3 | wuica | 961 | 76.1% |
+| development | ZEN3 | wuica | 961 | 77.4% |
 | | | llvm-mca 22, `znver3` | 961 | 44.8% |
 
 How to read it:
+
+- **The window.** The held-out rows were scored at uiCA's default window of 500 cycles (the held-out part is scored only once per
+  model, so they were not scored again). The development rows of wuica are at wuica's default window of 1,000 cycles, with the
+  model of round 15. "The simulation window" below has the development rows at 500, 1,000 and 3,000 cycles.
 
 - **The machines.** ADL-P: Core i7-12650H, P-core. ADL-E: the same chip, E-core. ICX: Xeon Gold 6314U. ZEN3: Ryzen 7 7735U, a Zen 3+ laptop chip; the model
   has not been checked on a desktop or server Zen 3.
@@ -65,10 +71,12 @@ How to read it:
   per loop from 7.5 to 6.2 %. A paired bootstrap over the 111 development libraries gives +7.2 points, with a 95 % interval of +3.8
   to +11.2. The development loops are the ones the round worked from, so this is not a test.
 - **Round 15** added ADL-E and changed ADL-P ("Round 15" below). The held-out part was not scored for either: ADL-E has no
-  held-out row, and the held-out ADL-P row is that of round 11's model. The development rows marked "at 3,000 cycles" were scored
-  with `-minCycles 3000`, as the round was; the other rows use the default of 500. ADL-P's development row at 500 cycles is round
-  11's model and was not scored again. ADL-E's development set is the 829 of the 874 loops whose two measurement passes on the
-  E-core agree within 3 %.
+  held-out row, and the held-out ADL-P row is that of round 11's model. The round itself was scored with `-minCycles 3000`, as the
+  fork's round was: 76.0 % for ADL-E and 88.3 % for ADL-P (from 86.9 % with round 11's model at 500 cycles; "Round 15" below).
+  The development rows above are those of the same model at wuica's default window of 1,000 cycles. ADL-E's development set is the
+  829 of the 874 loops whose two measurement passes on the E-core agree within 3 %.
+- **Earlier rounds' figures** in these notes (and in the sections of the rounds below) were scored at 500 cycles, the default of
+  wuica then and of uiCA.
 - **The other tools' rows** (llvm-mca and upstream uiCA) were not run again for rounds 12 to 15: they do not depend on the fork's
   model. There is no llvm-mca row for ADL-E (LLVM's `gracemont` uses the P-core's scheduling model).
 - **Before round 11** the held-out shares were 76.1 % (ADL-P), 68.0 % (ICX) and 50.7 % (ZEN3). The mean absolute error per library
@@ -76,6 +84,31 @@ How to read it:
 - **The data.** [wuica-calibrate](https://github.com/jtl06/wuica-calibrate) publishes the loops as prebuilt binaries (1,814 of
   them, from 173 of the libraries), the measurements from the three machines and wuica's predictions. It also runs the benchmark
   on any other x86-64 Linux machine. The llvm-mca and upstream uiCA predictions are not published yet.
+
+## The simulation window
+
+uiCA simulates at least 500 cycles by default (`-minCycles`) and takes the throughput from the iterations that retire within
+them. Where that window ends matters: of the 1,180 development loops, the prediction at 500 cycles is more than 3 % from the one
+at 6,000 cycles for 33 loops on SKL, 73 on ADL-E, 56 on ADL-P, 114 on ICX and 60 on ZEN3; at 1,000 cycles for 14, 30, 18, 64 and
+11. wuica's default window is therefore 1,000 cycles, in every interface (the library, both command-line tools, the API and MCP
+servers, the page; `DEFAULT_MIN_CYCLES` in `crates/wuica-core/src/sim/mod.rs` and `web/js/sim-window.js`). It is a choice of
+wuica, not a change of the model: the output equals uiCA's at equal options, and `-minCycles 500` (`"minCycles": 500`) gives
+uiCA's default window and its result. Every comparison with the reference (the fixtures, the accuracy gate, the fuzzer) runs at
+the reference's window, 500 cycles unless the case names another. The simulation runs about twice as many cycles: predicting
+the 1,180 loops on SKL with `batch_tp` took 2.9 s of CPU time instead of 2.5 s (the loading of the tables included).
+
+The development loops at three windows (the model of round 15; within 10 %, averaged per library, and in loops):
+
+| Model | Loops | 500 cycles | 1,000 cycles (default) | 3,000 cycles |
+|---|---:|---:|---:|---:|
+| ADL-E | 829 | 74.1% (609) | 75.6% (619) | 76.0% (621) |
+| ADL-P | 874 | 88.2% (776) | 88.9% (780) | 88.3% (776) |
+| ICX | 1029 | 84.3% (859) | 84.4% (861) | 85.1% (869) |
+| ZEN3 | 961 | 76.1% (719) | 77.4% (732) | 76.6% (727) |
+
+The predictions come from `crates/wuica/examples/batch_tp.rs` (`DATA_DIR ARCH [MIN_CYCLES]`; without `MIN_CYCLES`, the default
+window) at each loop's own alignment. The accuracy gate and the tables of the older test sets below stay at 500 cycles: they
+compare with predictions the reference made at its default.
 
 The rounds below are scored on the older test sets (random loops and BHive blocks). These sets are easier than real loops and
 are now a guard against regressions.
@@ -276,7 +309,8 @@ whose model is that of `ea69a4a`: `8b49ef2` only adds the entry in `CHANGES.md`.
 ICX are unchanged. Each mechanism was measured with probe loops on the Core i7-12650H and checked on a batch of random loops
 generated after it was frozen; the fork's commit messages and `CHANGES.md` have the measurements. The development split was
 scored with `-minCycles 3000` (from `084ced3` on): with write-back conflicts the default window of 500 cycles can end in a
-transient. The default stays 500 in the reference and in wuica.
+transient. The reference's default stays 500; wuica's default window became 1,000 cycles after the round ("The simulation
+window").
 
 **ADL-E** (on an E-core; the 829 development loops whose two measurement passes agree within 3 %, 111 libraries):
 
