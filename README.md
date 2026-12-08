@@ -67,9 +67,9 @@ Cycles per number, without → with `restrict`:
 
 | CPU | wuica | measured | llvm-mca 22 |
 |---|---|---|---|
-| `ICX`, Xeon Gold 6314U | 9.04 → 3.63 | 8.91 → 3.78 | 4.18 → 3.50 |
-| `ADL-P`, Core i7-12650H | 4.00 → 3.32 | 4.04 → 3.26 | 4.69 → 4.01 |
-| `ZEN3`, Ryzen 7 7735U | 4.00 → 3.41 | 4.54 → 4.01 | 5.01 → 2.76 |
+| `ICX`, Xeon Gold 6314U | 8.85 → 3.59 | 8.91 → 3.78 | 4.18 → 3.50 |
+| `ADL-P`, Core i7-12650H | 4.00 → 3.35 | 4.04 → 3.26 | 4.69 → 4.01 |
+| `ZEN3`, Ryzen 7 7735U | 4.01 → 3.39 | 4.54 → 4.01 | 5.01 → 2.76 |
 
 Without `restrict`, each load on the Xeon has to wait for the store of the previous iteration. The Core i7 and the Ryzen
 forward the stored value without that delay. So the change makes the loop 2.4 times faster on the Xeon and 13 to 24 % faster

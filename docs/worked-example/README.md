@@ -15,9 +15,13 @@ the three machines that the prototype models were built on. Everything here can 
   `icelake-server`, `-iterations=1000`. The reported value is total cycles / 1000.
 - `loops/`: the loops as cut out, to paste into the web page or pass to `wuica`.
 
-wuica's predictions are from version 0.1.11, on the disassembly of the measured binary (`objdump -d bench | wuica -arch
-ICX,ADL-P,ZEN3`), so each loop is analyzed at the alignment it has in that binary. The `ZEN3` predictions of the two after loops are
-from model round 12, which changed them (0.1.11 gave 3.49 for gcc and 3.41 for clang); it changed no other prediction here.
+wuica's predictions are those of model round 15 at wuica's default simulation window of 1,000 cycles, on the loops in
+`loops/` (e.g. `wuica loops/gcc-15-fill_before.s -arch ICX,ADL-P,ZEN3`; clang's after loop with `-per 2`). The disassembly
+of the measured binary (`objdump -d bench | wuica -arch ICX,ADL-P,ZEN3`), which analyzes each loop at the alignment it has in
+that binary (gcc's before loop at offset 16 of its 64-byte line, clang's at 48, clang's after loop at 16, the others at 0),
+gives the same numbers. They were first published with version 0.1.11 at uiCA's window of 500 cycles. Since then the model
+changed the `ICX` numbers (round 14) and clang's after loop on `ZEN3` (3.39 to 3.38 at 500 cycles), and the longer window
+moves the others by at most 0.04.
 
 ## xoshiro256++ filling an array
 
@@ -29,30 +33,32 @@ gcc 15 (25 and 15 instructions per iteration; the counters give 25.01 and 15.03 
 
 | CPU | wuica | measured (spread) | llvm-mca 22 |
 |---|---|---|---|
-| `ICX`, Xeon Gold 6314U | 9.04 → 3.63 | 8.91 (0.0 %) → 3.78 (0.1 %) | 4.18 → 3.50 |
-| `ADL-P`, Core i7-12650H, P-core | 4.00 → 3.32 | 4.04 (1.2 %) → 3.26 (0.0 %) | 4.69 → 4.01 |
-| `ZEN3`, Ryzen 7 7735U | 4.00 → 3.41 | 4.54 (0.6 %) → 4.01 (0.1 %) | 5.01 → 2.76 |
+| `ICX`, Xeon Gold 6314U | 8.85 → 3.59 | 8.91 (0.0 %) → 3.78 (0.1 %) | 4.18 → 3.50 |
+| `ADL-P`, Core i7-12650H, P-core | 4.00 → 3.35 | 4.04 (1.2 %) → 3.26 (0.0 %) | 4.69 → 4.01 |
+| `ZEN3`, Ryzen 7 7735U | 4.01 → 3.39 | 4.54 (0.6 %) → 4.01 (0.1 %) | 5.01 → 2.76 |
 
 clang 22 (it unrolls the after loop twice; still per number):
 
 | CPU | wuica | measured (spread) | llvm-mca 22 |
 |---|---|---|---|
-| `ICX` | 8.81 → 3.82 | 8.98 (0.0 %) → 3.90 (0.0 %) | 3.84 → 3.13 |
-| `ADL-P` | 3.65 → 3.56 | 3.72 (3.6 %) → 3.52 (0.0 %) | 5.02 → 4.01 |
-| `ZEN3` | 4.00 → 3.39 | 4.87 (0.1 %) → 3.04 (0.1 %) | 5.01 → 2.50 |
+| `ICX` | 9.09 → 3.80 | 8.98 (0.0 %) → 3.90 (0.0 %) | 3.84 → 3.13 |
+| `ADL-P` | 3.68 → 3.60 | 3.72 (3.6 %) → 3.52 (0.0 %) | 5.02 → 4.01 |
+| `ZEN3` | 3.99 → 3.40 | 4.87 (0.1 %) → 3.04 (0.1 %) | 5.01 → 2.50 |
 
 What holds and what does not:
 
 - **The Xeon.** Without `restrict`, each reload waits for the store of the previous iteration. wuica's report names no
-  bottleneck for the before loop ("unknown": no static limit explains 9.04); the wait comes out of the simulation. With the
-  four loads moved to other addresses, wuica predicts 5.02 on `ICX` and still 4.00 on `ADL-P` and `ZEN3`. `probe.c` measures
+  bottleneck for the before loop ("unknown": no static limit explains 8.85); the wait comes out of the simulation. With the
+  four loads moved to other addresses (displacements 256 to 280, so that nothing forwards), wuica predicts 5.00 on `ICX` and
+  still 4.00 on `ADL-P` and `ZEN3`. `probe.c` measures
   the round trip itself.
 - **The other two CPUs** forward the stored value without that delay, in the model and on the hardware, so the change helps
   much less there.
 - **llvm-mca** assumes by default that loads and stores do not alias, and predicts 4.18 for the Xeon's before loop. With
   `-noalias=false` it is no closer.
 - **wuica is 12 and 15 % low on `ZEN3`** with gcc (before and after), and 18 % low on clang's before loop. In an earlier build with
-  that loop at another offset in its cache line, the Ryzen measured 5.01 instead of 4.87; wuica gives 4.00 at both offsets.
+  that loop at another offset in its cache line (16 instead of 48), the Ryzen measured 5.01 instead of 4.87; wuica gives 3.99
+  at both offsets.
 - **The gain depends on the compiler:** with clang the Core i7 gains 5 %.
 
 [The gcc loops as an A-B comparison in the browser](https://wuica.jacen.li/#v=1&m=asm&s=att&a=ICX&as=ICX,ADL-P,ZEN3&c=LkwzOgoJbW92cQkoJXJkaSksICVyY3gKCW1vdnEJOCglcmRpKSwgJXJkeAoJYWRkcQkkOCwgJXI4Cgltb3ZxCTE2KCVyZGkpLCAlcjkKCW1vdnEJMjQoJXJkaSksICVyYXgKCW1vdnEJJXJkeCwgJXIxMAoJeG9ycQklcmN4LCAlcjkKCW1vdnEJJXJheCwgJXJzaQoJYWRkcQklcmN4LCAlcmF4Cgl4b3JxCSVyOSwgJXIxMAoJeG9ycQklcmR4LCAlcnNpCglyb2xxCSQyMywgJXJheAoJbW92cQklcjEwLCA4KCVyZGkpCglzYWxxCSQxNywgJXJkeAoJbW92cQklcmN4LCAlcjEwCglhZGRxCSVyY3gsICVyYXgKCXhvcnEJJXJzaSwgJXIxMAoJeG9ycQklcjksICVyZHgKCXJvcnEJJDE5LCAlcnNpCgltb3ZxCSVyMTAsICglcmRpKQoJbW92cQklcmR4LCAxNiglcmRpKQoJbW92cQklcnNpLCAyNCglcmRpKQoJbW92cQklcmF4LCAtOCglcjgpCgljbXBxCSVyOCwgJXIxMQoJam5lCS5MMwo&ab=1&bm=asm&bs=att&bc=Lkw4OgoJbGVhcQkoJXJheCwlcmRpKSwgJXJkeAoJbW92cQklcjgsICVyOQoJeG9ycQklcmRpLCAlcmN4Cgl4b3JxCSVyOCwgJXJheAoJcm9scQkkMjMsICVyZHgKCXNhbHEJJDE3LCAlcjkKCWFkZHEJJDgsICVyc2kKCXhvcnEJJXJjeCwgJXI4CglhZGRxCSVyZGksICVyZHgKCXhvcnEJJXI5LCAlcmN4Cgl4b3JxCSVyYXgsICVyZGkKCXJvcnEJJDE5LCAlcmF4Cgltb3ZxCSVyZHgsIC04KCVyc2kpCgljbXBxCSVyc2ksICVyMTEKCWpuZQkuTDgK)
