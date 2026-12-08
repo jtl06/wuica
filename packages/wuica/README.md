@@ -15,7 +15,8 @@ This is **not the official uiCA** (that is [uiCA.uops.info](https://uiCA.uops.in
 [uiCA repository](https://github.com/andreas-abel/uiCA)). The instruction data (latencies, throughputs, port usage) comes
 from [uops.info](https://www.uops.info). Besides uiCA's Intel models (Sandy Bridge to Rocket Lake), wuica includes the
 experimental models of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA): **AMD Zen 3 (ZEN3), Alder Lake P-core
-(ADL-P) and Ice Lake server (ICX)**. They are marked `prototype` and are less validated than the models from uiCA.
+(ADL-P) and E-core (ADL-E), and Ice Lake server (ICX)**. They are marked `prototype` and are less validated than the models
+from uiCA. The port usage of ADL-E is the fork's estimate (uops.info has none for the E-cores).
 
 Everything runs offline. The two WebAssembly modules (the analyzer, and LLVM's x86 assembler for assembly input) and the
 instruction tables are shipped brotli-compressed. A table is loaded the first time its microarchitecture is used.

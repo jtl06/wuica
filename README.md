@@ -125,9 +125,10 @@ and not affiliated with it.
 - **The port is exact.** wuica reproduces the complete report of the Python uiCA, in the fork's version, on all 20,843 cases
   of the port's test corpus, natively and as WebAssembly. It is about 40 times faster (1 ms per analysis against 40–55 ms).
   How that is checked: [docs/VERIFICATION.md](docs/VERIFICATION.md).
-- **The 12 models from Sandy Bridge to Rocket Lake are uiCA's.** The `ZEN3`, `ICX` and `ADL-P` models are prototypes of the fork
-  [jtl06/uiCA](https://github.com/jtl06/uiCA) and are not part of that work.
-- **The instruction data** (latencies, throughputs, port usage) comes from [uops.info](https://www.uops.info).
+- **The 12 models from Sandy Bridge to Rocket Lake are uiCA's.** The `ZEN3`, `ICX`, `ADL-P` and `ADL-E` models are prototypes of
+  the fork [jtl06/uiCA](https://github.com/jtl06/uiCA) and are not part of that work.
+- **The instruction data** (latencies, throughputs, port usage) comes from [uops.info](https://www.uops.info). The port usage of
+  `ADL-E` does not: uops.info has none for the E-cores, and the fork estimates it from the operands of each instruction.
 
 ## Building and contributing
 
@@ -148,5 +149,5 @@ both numbers.
   `assembler/LICENSE-LLVM.txt`; the changes are in `assembler/llvm-22.1.2-wasi.patch`).
 - The web page uses IBM Plex Mono (SIL Open Font License 1.1, `web/fonts/OFL.txt`).
 - The instruction data (latencies, throughputs and port usage) comes from [uops.info](https://www.uops.info) by Andreas Abel and
-  Jan Reineke. It is not part of this repository: the tables are generated locally from a uiCA installation with
-  `tools/export_data.py`.
+  Jan Reineke (the port usage of `ADL-E` is the fork's estimate). It is not part of this repository: the tables are generated
+  locally from a uiCA installation with `tools/export_data.py`.
