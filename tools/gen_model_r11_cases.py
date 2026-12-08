@@ -64,7 +64,7 @@ if __name__ == '__main__':
    uicaDir, objDir, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3]
    tasks = [(uicaDir, objDir, (v, b, p, f, o)) for v, b, p, f, opts in CASES for o in opts]
    with Pool(8, maxtasksperchild=1) as pool:
-      lines = pool.map(run, tasks)
+      lines = pool.map(run, tasks, chunksize=1)  # (one case per process: a case sets parameters in its process)
    seen = set()
    with gzip.GzipFile(out, 'wb', mtime=0) as g:
       for l in lines:

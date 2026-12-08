@@ -470,7 +470,7 @@ fn uarch() -> UArch {
 fn assert_no_failures(stats: &Stats, min_cases: usize) {
     stats.assert_no_failures();
     assert!(stats.counts["compared"] >= min_cases, "only {} cases", stats.counts["compared"]);
-    assert_eq!(stats.counts.keys().filter(|k| k.starts_with("  compared for ")).count(), 19, "configurations");
+    assert_eq!(stats.counts.keys().filter(|k| k.starts_with("  compared for ")).count(), 20, "configurations");
 }
 
 #[test]
