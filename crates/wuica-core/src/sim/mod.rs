@@ -11,6 +11,7 @@ mod output;
 mod prep;
 mod renamer;
 mod scheduler;
+mod trace;
 
 pub use issue::IssueLog;
 pub use output::{canonicalize_instr_string, get_terminal_hyperlink, get_url, TableValue};

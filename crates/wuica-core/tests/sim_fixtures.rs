@@ -230,7 +230,7 @@ fn simulator_reproduces_the_simulation_fixtures() {
                             }
                             if let Some(expected) = &c.json {
                                 json_checked = 1;
-                                if let Some(d) = jsoncmp::diff(&r.to_json(), expected) {
+                                if let Some(d) = jsoncmp::diff(&serde_json::from_str(r.trace_json().get()).unwrap(), expected) {
                                     failures.push(("json", format!("{name}: {d}")));
                                 }
                             }

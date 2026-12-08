@@ -88,6 +88,35 @@ pub struct Row {
     pub values: Vec<f64>,
 }
 
+/// The trace of a response: uiCA's `-json` output as JSON text ([`crate::sim::SimResult::trace_json`]), written into the
+/// response as it is. [`TraceJson::value`] parses it (for tests and tools that look into it).
+#[derive(Debug, Clone)]
+pub struct TraceJson(Box<serde_json::value::RawValue>);
+
+impl TraceJson {
+    /// the JSON text
+    pub fn json(&self) -> &str {
+        self.0.get()
+    }
+
+    /// the trace as a value (keys in the order of the text)
+    pub fn value(&self) -> serde_json::Value {
+        serde_json::from_str(self.0.get()).expect("the trace is valid JSON")
+    }
+}
+
+impl PartialEq for TraceJson {
+    fn eq(&self, other: &TraceJson) -> bool {
+        self.json() == other.json()
+    }
+}
+
+impl Serialize for TraceJson {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(s)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Response {
     pub arch: String,
@@ -105,7 +134,8 @@ pub struct Response {
     /// the report with the terminal hyperlinks of the reference (what uiCA prints)
     #[serde(skip)]
     pub text_with_hyperlinks: String,
-    pub trace: Option<serde_json::Value>,
+    /// uiCA's `-json` output (`"includeTrace": true`), as JSON text
+    pub trace: Option<TraceJson>,
     /// the loop-carried dependency cycle that gives the "Dependencies" limit; only if that limit is not 0
     #[serde(rename = "criticalPath", skip_serializing_if = "Option::is_none")]
     pub critical_path: Option<CriticalPath>,
@@ -424,7 +454,7 @@ pub fn analyze(decoded: &[DecodedInstr], decode_errors: u32, request: &Request, 
             rows,
             text: strip_hyperlinks(&text_with_hyperlinks),
             text_with_hyperlinks,
-            trace: request.include_trace.then(|| r.to_json()),
+            trace: request.include_trace.then(|| TraceJson(r.trace_json())),
             critical_path: critical_path_for(&instrs, &dep_cycle, &row_of_instr),
             details,
         })

@@ -17,6 +17,8 @@ wuica-xed = { path = "../wuica-xed" }
 serde_json = { version = "1", features = ["preserve_order"] }
 
 [dev-dependencies]
+# the old trace builder, the oracle of tests/trace_oracle.rs
+wuica-core = { path = "../wuica-core", features = ["trace-oracle"] }
 wuica-testkit = { path = "../wuica-testkit" }
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }

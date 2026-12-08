@@ -93,7 +93,7 @@ fn reproduces_the_text_output_of_the_reference() {
                         } else if r.rows.iter().any(|row| row.values.len() != r.columns.len()) || r.text.contains('\x1b') {
                             failures.lock().unwrap().push(format!("{name}: malformed response"));
                         } else if let (Some(expected), Some(trace)) = (&expected_trace, &r.trace) {
-                            if let Some(d) = wuica_core::jsoncmp::diff(trace, expected) {
+                            if let Some(d) = wuica_core::jsoncmp::diff(&trace.value(), expected) {
                                 failures.lock().unwrap().push(format!("{name}: trace differs: {d}"));
                             }
                         }

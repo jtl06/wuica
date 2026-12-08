@@ -1,9 +1,13 @@
 //! The results of a simulation: the uop table (`getUopsTableColumns`, `printUopsTable`) and the `-json` output
 //! (`generateJSONOutput`).
 
-use super::prep::{pf, NONE};
+use super::prep::pf;
+#[cfg(feature = "trace-oracle")]
+use super::prep::NONE;
 use super::{opt, FusedUop, InstrInstance, InstrSummary, LaminatedUop, Sim, SimResult, Uop, UopSource, NO_PORT};
-use serde_json::{json, Map, Value};
+use serde_json::json;
+#[cfg(feature = "trace-oracle")]
+use serde_json::{Map, Value};
 
 /// `canonicalizeInstrString`: `re.sub('[(){}, ]+', '_', instrString).strip('_')`
 pub fn canonicalize_instr_string(instr_string: &str) -> String {
@@ -598,7 +602,10 @@ impl SimResult {
         out
     }
 
-    /// The content of the `-json` output (`generateJSONOutput`).
+    /// The content of the `-json` output (`generateJSONOutput`) as a tree of values: the tests' oracle for
+    /// [`SimResult::trace_json`] (`crates/wuica/tests/trace_oracle.rs`), which writes the same text without building the tree.
+    /// Only with the feature `trace-oracle` (the tests turn it on; the module and the command-line tool do not have it).
+    #[cfg(feature = "trace-oracle")]
     pub fn to_json(&self) -> Value {
         let max_cycle = self.max_cycle;
         let mut instr_list = Vec::new();

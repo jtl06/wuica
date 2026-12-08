@@ -8,7 +8,12 @@ license.workspace = true
 [dependencies]
 indexmap = { version = "2", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+
+[features]
+# SimResult::to_json, the tree of values the trace was built from before SimResult::trace_json: the oracle of
+# crates/wuica/tests/trace_oracle.rs (a dev-dependency of wuica turns it on; nothing that ships has it)
+trace-oracle = []
 
 [dev-dependencies]
 wuica-testkit = { path = "../wuica-testkit" }

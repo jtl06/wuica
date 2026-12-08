@@ -100,7 +100,7 @@ fn check(engine: &Engine, key: &str, c: &Case) -> Option<String> {
     } else if Some(&r.text_with_hyperlinks) != c.stdout.as_ref() {
         Some("text differs".to_string())
     } else if let (Some(expected), Some(trace)) = (&c.json, &r.trace) {
-        wuica_core::jsoncmp::diff(trace, expected).map(|d| format!("trace differs: {d}"))
+        wuica_core::jsoncmp::diff(&trace.value(), expected).map(|d| format!("trace differs: {d}"))
     } else {
         None
     }
@@ -129,7 +129,7 @@ fn each_round_11_parameter_alone_matches_the_reference() {
         // the parameter matters for this block: the base configuration gives another result
         let base = engine.analyze(&request(&c.base, c)).unwrap();
         let same_trace = match (&c.json, &base.trace) {
-            (Some(expected), Some(trace)) => wuica_core::jsoncmp::diff(trace, expected).is_none(),
+            (Some(expected), Some(trace)) => wuica_core::jsoncmp::diff(&trace.value(), expected).is_none(),
             _ => true,
         };
         if Some(&base.text_with_hyperlinks) == c.stdout.as_ref() && same_trace {

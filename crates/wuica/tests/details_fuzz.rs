@@ -225,7 +225,7 @@ fn issue_slots_are_of_the_steady_state() {
             let t = engine.analyze(&req).unwrap();
             assert_eq!((t.tp, &t.rows), (r.tp, &r.rows), "{arch} {hex}");
             let tl = t.details.as_ref().unwrap().issue.as_ref().unwrap();
-            let max_cycle = t.trace.as_ref().unwrap()["cycles"].as_array().unwrap().len() as i64;
+            let max_cycle = t.trace.as_ref().unwrap().value()["cycles"].as_array().unwrap().len() as i64;
             assert!(tl.first + tl.issued.len() as i64 <= max_cycle + 1, "{arch} {hex}: the trace's issue log is beyond its cycles");
         }
     }

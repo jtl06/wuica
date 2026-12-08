@@ -224,6 +224,7 @@ fn verdict_of(engine: &Engine, line: &str, split: bool) -> Value {
         match &r.trace {
             None => return differs("json", "wuica has no trace".to_string()),
             Some(trace) => {
+                let trace = &trace.value();
                 let mut text = String::with_capacity(raw.len() + 16);
                 python_json(trace, &mut text);
                 if text != raw {

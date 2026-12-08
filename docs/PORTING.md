@@ -87,6 +87,12 @@ it changes what the suite reads. `WUICA_CHECK_TRACE=0` turns records and tracing
   Not compared there: the other fields of the response (`rows`, `columns`, `limits`, `bottlenecks`, ... are derived from the
   same simulation and checked natively by `wuica:end_to_end`, `details` and the interface suites), the remaining traces (all
   2,204 are compared natively by `wuica-core:sim_fixtures`), and the set `more`.
+- The trace's text: `SimResult::trace_json` writes uiCA's `-json` output directly (no tree of `serde_json::Value`s; about 85 % of
+  the time of a request with a trace went into building that tree). `wuica:trace_oracle` compares its text byte for byte with
+  the tree's (`SimResult::to_json`, kept behind the feature `trace-oracle`, which only the tests turn on) on every trace of the
+  simulation fixtures (the sets main, extra and, if present, more: 5,979 traces) and on blocks of unusual shapes on every CPU,
+  and fails if a shape it is meant to reach (merge, stack-sync and eliminated uops, the LSD, unrolled blocks, a port dispatched
+  twice in a cycle, a fractional execution cycle) did not occur. `WUICA_TRACE_ORACLE_ALL=1` compares every case (26,399).
 - `typecheck` (in `full`): `scripts/typecheck.mjs` runs `tsc --noEmit --checkJs` with the root `tsconfig.json` (strict, without
   `noImplicitAny`) over `packages/wuica/lib` and `bin`, `server/lib`, the page modules listed in
   `packages/wuica/web-modules.json`, and `packages/wuica/typecheck/api.ts`. That file uses the public API through `index.d.ts`

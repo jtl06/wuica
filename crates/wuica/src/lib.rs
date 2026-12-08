@@ -1,7 +1,7 @@
 //! wuica: machine code in, analysis out. Combines the decoder (`wuica-xed`) and the core (`wuica-core`).
 
 use wuica_core::LookupMap;
-pub use wuica_core::analyze::{Request, Response};
+pub use wuica_core::analyze::{Request, Response, TraceJson};
 pub use wuica_core::config::UArch;
 pub use wuica_core::data::ArchData;
 
