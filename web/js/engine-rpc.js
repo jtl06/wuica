@@ -74,7 +74,10 @@ export function createHandler() {
     },
     decode: ({ code, chip }) => engine.decode(code, chip),
     memory: () => engine.memory(),
-    warmUp: async ({ arch }) => { await engine.analyze(makeRequest(WARM_HEX, arch)); }, // the result is not used
+    // (the result is not used.) Then the trace view's module is loaded, not awaited: the first time the trace was opened, the
+    // worker's import of trace.js (and the modules it imports) took 13-18 ms of the 60-80 ms the view took to appear. The page
+    // sends warmUp after its first result, so neither the first analysis nor the first paint waits for it.
+    warmUp: async ({ arch }) => { await engine.analyze(makeRequest(WARM_HEX, arch)); import('./trace.js').catch(() => {}); },
   };
   /** @type {Promise<unknown>} */
   let queue = Promise.resolve(); // one message at a time, in order
