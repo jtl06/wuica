@@ -7,9 +7,9 @@
     "bhive5 ADL-P": {
       "loops": 1896,
       "within5": 1692,
-      "within10": 1770,
-      "within20": 1806,
-      "mape": 3.8988741858213967
+      "within10": 1772,
+      "within20": 1807,
+      "mape": 3.8830832544582434
     },
     "bhive5 ICX": {
       "loops": 1928,
@@ -28,9 +28,9 @@
     "bhive6 ADL-P": {
       "loops": 1837,
       "within5": 1640,
-      "within10": 1691,
+      "within10": 1692,
       "within20": 1731,
-      "mape": 3.5175523594772464
+      "mape": 3.515744197935231
     },
     "bhive6 ICX": {
       "loops": 1869,
@@ -48,10 +48,10 @@
     },
     "holdout7 ADL-P": {
       "loops": 1933,
-      "within5": 1602,
-      "within10": 1757,
-      "within20": 1872,
-      "mape": 2.8018616810931913
+      "within5": 1606,
+      "within10": 1761,
+      "within20": 1873,
+      "mape": 2.766195567188272
     },
     "holdout7 ICX": {
       "loops": 1879,
@@ -69,10 +69,10 @@
     },
     "holdout8 ADL-P": {
       "loops": 1923,
-      "within5": 1609,
-      "within10": 1746,
+      "within5": 1614,
+      "within10": 1748,
       "within20": 1866,
-      "mape": 2.6078116113117202
+      "mape": 2.601269585804011
     },
     "holdout8 ICX": {
       "loops": 1867,
