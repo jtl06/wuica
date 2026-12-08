@@ -41,7 +41,7 @@ call, and create typed-array views only then: the call can have grown the memory
 Only `hex` and `arch` are required; the other values shown are the defaults. `arch` is a key of `configs` in `uarch.json`;
 keys that contain `_` are uiCA's ablation variants. A configuration has the fields of uiCA's `MicroArchConfig`, among them
 `name` (the instruction table it needs), `XEDName` and `experimental` (true for the models added by the fork: ZEN3, ADL-P,
-ICX). `uarch.json` and the instruction table that the configuration needs (`configs[arch].name`) must have been loaded.
+ICX, ADL-E). `uarch.json` and the instruction table that the configuration needs (`configs[arch].name`) must have been loaded.
 `initPolicy` is `"diff"`, `"same"` or `"stack"`.
 
 ## Failures and traps
@@ -53,7 +53,7 @@ the error "the reference implementation fails"; the checks that would give it re
 why no input reaches it.
 
 No known input makes the module panic. A fuzzer (`crates/wuica/examples/fuzz.rs`, and the suite `wuica:fuzz_short` of
-`scripts/check.sh`) checks this: it analyzes random blocks of real encodings with random options on all 15 CPUs.
+`scripts/check.sh`) checks this: it analyzes random blocks of real encodings with random options on all 16 CPUs.
 
 A call can still **trap** (the module throws a `WebAssembly.RuntimeError`) when it runs out of memory: e.g. 200 × `div rcx` with
 `minIterations` 10000 and `minCycles` 100000, or a 5,000-instruction block at the server's limits (about 2 GB). After a trap, the

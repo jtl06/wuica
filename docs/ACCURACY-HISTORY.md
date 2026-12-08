@@ -1,7 +1,66 @@
-# Accuracy of the experimental models: rounds 6 to 13
+# Accuracy of the experimental models: rounds 6 to 14
 
 The results, changes and method of the model rounds before the current one, as they were written at the time. The current
 numbers, the policy and the known errors are in [ACCURACY.md](ACCURACY.md).
+
+## Round 14
+
+"Before" is the fork's `improve-r13` at `ba47b19` (branch `model-r13`), "after" is `improve-r14` at `2af510d` (branch `model-r14`),
+whose model is that of `aced137`: `2af510d` only adds the entry in `CHANGES.md`. Round 14 changed only ICX. Each mechanism was
+measured with probe loops on the Xeon Gold 6314U and kept because it reproduces them; the fork's commit messages and `CHANGES.md`
+have the measurements. The three mechanisms, with the development split (1,029 loops) after each:
+
+| Step (cumulative) | Fork commit | Within 10 %, per library | Loops within 10 % | within 5 % | MAPE |
+|---|---|---:|---:|---:|---:|
+| round 13 | `ba47b19` | 77.1 % | 790 | 579 | 7.5 % |
+| three scheduler queues: ALU and vector uops 84, loads and store-address uops 46, store-data uops 38 | `c421e94` | 81.0 % | 837 | 633 | 6.6 % |
+| an AES round next to another vector operation takes a cycle more in each direction; `sha1rnds4` has latency 6 and 2 cycles more on its second source | `6f4722f` | 82.8 % | 850 | 641 | 6.4 % |
+| the uop cache holds a loop body per set: 64 sets of 6 entries, an overfilled set keeps 4 | `aced137` | 84.3 % | 859 | 652 | 6.2 % |
+
+- **Scheduler queues.** Window probes (two independent multiply chains separated by N uops that wait for the first; 717 loops): the
+  slowdown starts at 64 waiting ALU or vector uops, 48 loads, 48 store-address uops and 36 store-data uops, and the kinds do not
+  share one pool. The model had one pool of 160. Probes with waiting uops within 5 %: 184 to 446 of 507. A side effect is not
+  understood: 191 development predictions get faster (the model picks other ports at issue when issue stops earlier), 136 of them
+  away from the measurement.
+- **AES and SHA chains.** 14 of the 78 missed core-bound loops have their error in the carried chain, all with AES rounds or
+  `sha1rnds4`. AES and SHA chain probes within 5 %: 23 to 52 of 56.
+- **Uop cache.** Bodies larger than the uop cache were 8 to 48 % too fast (SHA-256, Keccak, chacha20). The capacity is per set:
+  three 64-byte blocks 4 KiB apart overflow with 9 entries in all, two do not. On a batch of 54 bodies of real instruction mixes
+  that was predicted before it was measured, 52 are within 5 % (11 before). The line written in advance asked for 10 of the 11
+  bodies of 360 to 439 entries; 9 are within 5 % (two at -5.2 and -5.5 %), so that group missed it by one loop. The rule was taken
+  with this known: 12 of the 13 development loops it changes have 440 entries or more, where 35 of 35 probes are within 5 %, and the
+  hardware counters put 64 to 85 % of their uops on the legacy decoders. The 13th (blake3's SSE4.1 kernel, a smaller body that
+  overfills a set) moves by +0.9 %; the counters put 2 % of its uops there.
+
+The numbers below are those of the accuracy gate (the held-out sets of rounds 9 and 10), which wuica reproduces exactly; 957 of
+the 7,543 ICX predictions changed. The share within 10 % falls by 0.2 to 0.3 points on three of the four sets and the share within
+5 % rises on all four: the gate's numbers were accepted with this change.
+
+### ICX — measured on a Xeon Gold 6314U (Ice Lake-SP)
+
+| Set | Loops | Tool | ≤5% | ≤10% | ≤20% | MAPE |
+|---|---:|---|---:|---:|---:|---:|
+| random loops (holdout8) | 1867 | uiCA ICX, before | 70.8% | 86.0% | 98.5% | 3.6% |
+|  |  | uiCA ICX, after | 70.9% | 86.0% | 98.3% | 3.6% |
+| real-code blocks (bhive6) | 1869 | uiCA ICX, before | 81.3% | 88.6% | 96.3% | 3.3% |
+|  |  | uiCA ICX, after | 81.6% | 88.3% | 96.3% | 3.3% |
+| random loops (holdout7) | 1879 | uiCA ICX, before | 70.7% | 85.9% | 98.0% | 3.9% |
+|  |  | uiCA ICX, after | 71.0% | 85.8% | 97.8% | 3.9% |
+| real-code blocks (bhive5) | 1928 | uiCA ICX, before | 81.8% | 89.8% | 96.8% | 3.0% |
+|  |  | uiCA ICX, after | 82.1% | 89.5% | 97.0% | 3.0% |
+
+### ZEN3 and ADL-P
+
+Round 14 changed no prediction of these models: ZEN3's numbers are those of round 13, ADL-P's those of round 11.
+
+| Set | ZEN3: loops | ≤5% | ≤10% | ≤20% | MAPE | ADL-P: loops | ≤5% | ≤10% | ≤20% | MAPE |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| random loops (holdout8) | 1956 | 77.1% | 86.4% | 94.9% | 3.7% | 1923 | 83.7% | 90.8% | 97.0% | 2.6% |
+| real-code blocks (bhive6) | 1895 | 85.9% | 89.6% | 93.4% | 3.7% | 1837 | 89.3% | 92.1% | 94.2% | 3.5% |
+| random loops (holdout7) | 1960 | 76.2% | 85.6% | 94.9% | 3.9% | 1933 | 82.9% | 90.9% | 96.8% | 2.8% |
+| real-code blocks (bhive5) | 1941 | 85.7% | 88.6% | 93.8% | 3.7% | 1896 | 89.2% | 93.4% | 95.3% | 3.9% |
+
+The 21 dogfood loops (ZEN3, not gated): within 10 % 81.0 % (MAPE 5.1 %).
 
 ## Round 13
 

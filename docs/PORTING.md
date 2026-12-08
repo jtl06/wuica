@@ -163,7 +163,12 @@ numbers on bhive5 and bhive6 changed, and none of ADL-P and ICX. Round 14 ran it
 (output in `/data/projects/wuica-r14/acc`): the table is byte-identical again, and only ICX's numbers changed (within 10 %: holdout7
 1,615 to 1,612 of 1,879 loops, bhive5 1,731 to 1,726 of 1,928, holdout8 1,606 of 1,867 unchanged, bhive6 1,655 to 1,651 of 1,869;
 within 5 %: 1,328 to 1,335, 1,578 to 1,583, 1,322 to 1,323, 1,519 to 1,525). The gate failed on them, was accepted, and its
-accepted numbers equal the reference's for all 12 gated pairs of set and CPU. The table's first line is
+accepted numbers equal the reference's for all 12 gated pairs of set and CPU. Round 15 ran it the same way in
+`/data/projects/wuica-r15/uica/microbench` (output in `/data/projects/wuica-r15/acc`): the table is byte-identical again, and only
+ADL-P's numbers changed (within 10 %: holdout7 1,757 to 1,761 of 1,933 loops, bhive5 1,770 to 1,772 of 1,896, holdout8 1,746 to
+1,748 of 1,923, bhive6 1,691 to 1,692 of 1,837; within 5 %: 1,602 to 1,606, 1,692 unchanged, 1,609 to 1,614, 1,640 unchanged; 146
+of the 7,589 ADL-P predictions change). The gate failed on them, was accepted, and its accepted numbers equal the reference's for
+all 12 gated pairs. ADL-E has no set in the table (it was not measured on these loops). The table's first line is
 a header (format, analysis options, and per set the rounding of the prediction); then comes one line per loop: set, name,
 machine code, analysis mode, and the measured cycles per CPU where the loop counts. When the model changes on purpose, accept
 the gate's new numbers with `WUICA_ACCURACY_ACCEPT=1 cargo test --release -p wuica --test accuracy_gate` (this rewrites
@@ -220,7 +225,7 @@ suites are skipped there and `--no-skip` counts them as failures; `runner-setup.
 ## The site: build, engine files, updates
 
 `web/build.sh` assembles `web/dist` (`WUICA_OUT` selects another output directory, `WUICA_DATA` another data directory). The
-engine files (the analyzer, `uarch.json`, the 15 tables) get names that hold the first 16 hex digits of the sha256 of their
+engine files (the analyzer, `uarch.json`, the 16 tables) get names that hold the first 16 hex digits of the sha256 of their
 content (`wuica_wasm.<hash>.wasm`, `data/uarch.<hash>.json`, `data/arch/<NAME>.<hash>.bin.gz`; `web/tools/manifest.mjs`).
 `manifest.json` lists them under `engine` (plain name -> path, size, sha256), next to `version` (the build id, also stamped into
 `sw.js` and `index.html`), `files` (what the page can request, with sizes: the service worker's list) and `tables`. The hashed
@@ -287,7 +292,7 @@ builds web/dist again) leaves the live build's open pages without their files: e
 
 After a deploy, `scripts/smoke-live.sh VERSION` checks what is live, reading only. In headless Chrome it checks the site: the
 footer's version, the service worker's cache named after the stamp in `/sw.js`, one analysis, and the bytes on the wire of the
-first visit and of the 15 tables against `tests-js/budgets.mjs`, which `web_host_browser` checks for the build. That check
+first visit and of the 16 tables against `tests-js/budgets.mjs`, which `web_host_browser` checks for the build. That check
 would have caught the uncompressed tables of 0.1.9; the script also checks that the analyzer, the assembler and the
 tables arrive compressed. It checks the engine files of the manifest (each served with its size and sha256) and the legacy
 files: none listed fails, unless `--no-legacy`; each must be served byte-identical to what the release before served (the size
@@ -438,10 +443,12 @@ Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 
 
 ## The reference
 
-The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `improve-r14` (commit `2af510d`, pushed; worktree
-`/data/projects/icx-r14/uica-queues` on the reference machine, branch `icx-r14-queues` at the same commit): the three ICX mechanisms
-of round 14 (`c421e94`, `6f4722f`, the model at `aced137`; `2af510d` only adds the entry in `CHANGES.md`; see `docs/ACCURACY.md` and
-the fork's `CHANGES.md`) on top of `improve-r13` (`ba47b19`, pushed: the corrections of round 13, the data at `d30a604`, the model at
+The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `improve-r15` (commit `8b49ef2`; worktree
+`/data/projects/gracemont/uica-r15` on the reference machine): the new ADL-E model (`27366e1`, `6de47d2`, `80cf4ea`, `9f26f27`,
+`66e9311`, `084ced3`) and ADL-P's write-back conflicts (`ea69a4a`) of round 15 (`8b49ef2` only adds the entry in `CHANGES.md`; see
+`docs/ACCURACY.md` and the fork's `CHANGES.md`) on top of `improve-r14` (`2af510d`, pushed; worktree
+`/data/projects/icx-r14/uica-queues`, branch `icx-r14-queues` at the same commit: the three ICX mechanisms of round 14, `c421e94`,
+`6f4722f`, the model at `aced137`) on top of `improve-r13` (`ba47b19`, pushed: the corrections of round 13, the data at `d30a604`, the model at
 `a28292c`) on top of `improve-r12` (`aee92a7`,
 pushed: the model changes of round 12, model at `377cf6a`; `a42d97a` and `aee92a7` only add the probe loops and `CHANGES.md`) on top of
 `improve-r11` (model and data at
@@ -459,8 +466,8 @@ All fixtures in `fixtures/generated` are exported from the reference (`tools/exp
   `~/uica-zen/venv/bin/python`. The fixed reference is in `~/uica-zen/uiCA-crashfix` (branch `crash-fixes`), the unfixed one in
   `~/uica-zen/uiCA-perf`, `improve-r6` in `~/uica-zen/uiCA-r6`, `improve-r7` in `~/uica-zen/uiCA-r7`, `improve-r8` in
   `~/uica-zen/uiCA-r8`, `improve-r9` in `/data/projects/uica-r9`, `improve-r10` in `/data/projects/uica-r10`, `improve-r11` in
-  `/data/projects/uica-r11`, `improve-r12` in `/data/projects/uica-r12`, `improve-r13` in `/data/projects/uica-r13`, and the reference of this branch,
-  `improve-r14`, in `/data/projects/icx-r14/uica-queues`. Never modify any of them. To add debug output, copy the directory
+  `/data/projects/uica-r11`, `improve-r12` in `/data/projects/uica-r12`, `improve-r13` in `/data/projects/uica-r13`, `improve-r14` in
+  `/data/projects/icx-r14/uica-queues`, and the reference of this branch, `improve-r15`, in `/data/projects/gracemont/uica-r15`. Never modify any of them. To add debug output, copy the directory
   (e.g. to `~/uicaspeed/<name>/uiCA`, 60 MB) and edit the copy. Example:
   `cd ~/uica-zen/uiCA-perf && ~/uica-zen/venv/bin/python -c "import xed, uiCA; ..."`; the functions take the list returned by
   `xed.disasHex(hexString, chip=config.XEDName)`.
@@ -490,9 +497,10 @@ with `"error": "InputError: <message>"` must give an error with the text `<messa
 **Extra set** (same formats; files `fixtures/decode_fixtures_extra.jsonl.gz`, `fixtures/generated/extra_instr_fixtures.jsonl.gz`,
 `fixtures/generated/extra_sim_fixtures.jsonl.gz`; sources in `fixtures/extra-src/x_*.s`): 36 hand-written blocks, six more
 since round 9 (`x_r9_*.s`), four more since round 10 (`x_r10_*.s`), six more since round 11 (`x_r11_*.s`), five more since round 12
-(`x_r12_*.s`), four more since round 13 (`x_r13_*.s`) and three more since round 14 (`x_r14_*.s`), all for paths that the main corpus does not reach (ZMM registers, stack operations, high-8 registers, LCP, lock, rep, fences, microcode, x87,
+(`x_r12_*.s`), four more since round 13 (`x_r13_*.s`), three more since round 14 (`x_r14_*.s`) and five more since round 15
+(`x_r15_*.s`), all for paths that the main corpus does not reach (ZMM registers, stack operations, high-8 registers, LCP, lock, rep, fences, microcode, x87,
 ..., and four blocks for the crash fixes: `x_dsb_fused_mid*.s`, `x_push_mem_pair.s`, `x_stack_init.s`). Each block has all
-option variants and, for some cases, the `-json` output: 10944 simulation cases, 1216 of them with the `-json` output, and 6080
+option variants and, for some cases, the `-json` output: 12420 simulation cases, 1380 of them with the `-json` output, and 6900
 instruction-object cases. Every case was run in a new process (`FRESH=1`), like a run of the command-line tool, because the
 reference modifies its instruction tables in place for code that uses ZMM registers: within one process, earlier cases can
 change later ones (the main set has no ZMM code).
@@ -502,21 +510,22 @@ options, each with the `-json` output; made with `REPLAY=<the previous file> too
 simulation fixture test reads it with `WUICA_SET=more WUICA_MORE_SIM_FIXTURES=<path>`; `scripts/check.sh full` runs it if the file
 is present.
 
-Current sets: exported from the fork's `improve-r14` (`2af510d`) on the reference machine with `/data/projects/wuica-r14/export_r14.sh`
-(`PYTHONHASHSEED=0`) into `/data/projects/wuica-r14/r14` (`data/`, `fix/`, the accuracy table in `/data/projects/wuica-r14/acc`, the
-one-parameter case files in `cases` and `r11cases`; a copy on the development Mac in `~/Documents/blackedge/wuica-r14-exports/r14`,
-with the archive of the data asset beside it). The uiCA tree is `/data/projects/wuica-r14/uica`, a `git archive` of `2af510d` with the
-`xed` module and `instrData/` of round 13's tree (round 14 changes no table: all 15 exported tables are byte-identical to round 13's,
-and `uarch.json` differs in the six new keys of every configuration and in ICX's `schedulerQueues`). Against round 13's fixtures
-(`tools/fixcmp14.py` in that folder) every case of a configuration other than ICX is byte-identical; of ICX's simulation cases 246 of
-the main set, 355 of the extra set and 109 of the set `more` differ, and no instruction-object case does. The sources of the extra
-blocks are those of round 13 plus three of round 14 (`x_r14_*.s`; the extra set now has 64 blocks, 285 more instruction-object and 513
-more simulation cases, and its decoder fixtures go from 732 to 768 cases): `x_r14_aes.s`, legacy AES rounds between integer,
-floating-point and shuffle operations, with a memory source, a store, `aesimc` and a hop through a general-purpose register;
-`x_r14_aes_vex.s`, the VEX forms with three operands, a memory source, a store and `vpextrq`/`vpinsrq`; `x_r14_sha.s`, `sha1rnds4`
-fed through its destination and through its second source by `paddd`, `sha1nexte`, an eliminated move, itself and a load, with
-`sha1msg1` and `sha1msg2`. The per-set uop cache has no block in the extra set (a body that overfills one of ICX's 64 sets is 4 KiB
-or more); its bodies are in the one-parameter cases below.
+Current sets: exported from the fork's `improve-r15` (`8b49ef2`) on the reference machine with `/data/projects/wuica-r15/export_r15.sh`
+(`PYTHONHASHSEED=0`) into `/data/projects/wuica-r15/r15` (`data/`, `fix/`, the accuracy table in `/data/projects/wuica-r15/acc`, the
+one-parameter case files in `cases` and `r11cases`; a copy on the development Mac in `~/Documents/blackedge/wuica-r15-exports/r15`,
+with the archive of the data asset beside it). The uiCA tree is `/data/projects/wuica-r15/uica`, a copy of `8b49ef2` with the `xed`
+module and `instrData/` of the fork's worktree (all 15 tables of round 14 are byte-identical; `ADL-E.json` is new, and `uarch.json`
+differs in the new keys of every configuration, the ADL-E configuration and ADL-P's `wbConflictPorts` and `wbGprOnly`). Against
+round 14's fixtures (`tools/fixcmp15.py` in that folder) every case of a configuration other than ADL-P and ADL-E is byte-identical
+or new with a new block; of ADL-P's simulation cases 14 of the main set, 19 of the extra set and 6 of the set `more` differ, and no
+instruction-object case does. ADL-E adds 424 instruction-object and 521 simulation cases to the main set and 345 and 621 to the
+extra set (the set `more` replays round 14's cases and has none). The sources of the extra blocks are those of round 14 plus five
+of round 15 (`x_r15_*.s`; the extra set now has 69 blocks, and its decoder fixtures go from 768 to 828 cases): `x_r15_domain.s`,
+crossings between the floating-point and integer domains after `mulps`, the logic operations and other producers, scalar moves
+and GPR-vector moves; `x_r15_flags.s`, the flag-merging mnemonics (`inc`, `dec`, rotates, `bt`, `clc`/`stc`/`cmc`, `sahf`,
+`adcx`/`adox`) with register, memory and fused forms; `x_r15_vec.s`, zero idioms, `roundps`/`vpermq` and legacy and VEX scalar
+moves; `x_r15_wb.s`, FMA, multiply and 1-cycle vector results side by side; `x_r15_gpr.s`, multi-cycle GPR results (`imul`, `popcnt`, `pext`,
+`lzcnt`, `mul`) beside 1-cycle operations, flag writers and a stack sync. Every case of the main, extra and `more` sets passes.
 
 Round 13's sets were exported from the fork's `improve-r13` (`ba47b19`) on the reference machine with `/data/projects/wuica-r13/export_r13.sh`
 into `/data/projects/wuica-r13/r13` (`data/`, `fix/`, and the accuracy table in `/data/projects/wuica-r13/acc`; a copy on the
@@ -641,6 +650,61 @@ The two string rules of the AES delay are also checked on every instruction stri
 (`crates/wuica-core/src/sim/prep.rs`) compares them with the reference's `isAES` and `isVecOp` for the 15,990 distinct instruction
 strings of all tables (`crates/wuica-core/tests/instr_classes.txt.gz`, made with `tools/export_instr_classes.py UICA_DIR OUT`; 48
 AES rounds, 13,789 vector operations). The fuzzer was not run for this round.
+
+**Model round 15, one parameter at a time** (`crates/wuica/tests/model_r15.rs`; `model_r15.jsonl.gz` and `model_r15_boundary.jsonl.gz`,
+both made by `tools/gen_model_r15_cases.py UICA_DIR EXTRA_OBJ_DIR OUT_DIR` on the reference machine, each case in a new process;
+`EXTRA_OBJ_DIR`: the object files of `x_r15_*.s`). The first file has 43 cases: `domainBypassDelayMap` switched on in ADL-P (also
+with the simple front end), SKL and ZEN3, off and with one entry in ADL-E; `scalarMoveIntDomain` off in ADL-E;
+`gprVecLatencyOverrides` on in ADL-P and ICX, off in ADL-E; `gmFlagMerge` on in ADL-P (also with `initPolicy` 'same'), SKL and ZEN3,
+off in ADL-E (also without macro-fusion); `gmZeroIdiomNoPort` on in ZEN3, off in ADL-E; `gmDestFalseDep` on in ADL-P and ZEN3, off
+in ADL-E; `movssMergeLatency` 1 in ADL-P, 3 in SKL, off in ADL-E; `wbConflictPorts` in SKL and ZEN3, with `wbFmaOnly` in SKL, off in
+ADL-P (also with the simple front end and at 3,000 cycles) and in ADL-E; `wbGprOnly` off in ADL-P and on in ADL-E, `wbFmaOnly` and
+`wbLatClasses` off in ADL-E; `portAssignment` 'leastLoaded' in SKL, ADL-P and ICX, off in ADL-E. Each case must change the result
+of its block. The boundary file has 1,132 small blocks: 20 producer-consumer chains of the domain map (`MULP` and the other
+prefixes, `ANDN` behind `AND`, the default entry, integer to floating point, lane crossings, FMA, load-op and load producers, a
+store, legacy and VEX scalar moves with and without memory, `movq`, `shufps`) with ADL-E's map, none, a single entry, six entries
+of every direction, a negative delay, without the scalar rule, and in ADL-P, SKL and ZEN3; 10 GPR-vector round trips with ADL-E's
+overrides, none, a string given twice and an override of 0, in ADL-P and in SKL (with a memory form); 19 flag blocks (each
+mnemonic in register, memory, 8-bit, 32-bit and fused forms, rotates by CL, a full writer before a partial one) with ADL-E's list,
+none, two shorter lists and in ADL-P, SKL and ZEN3; 10 zero-idiom blocks, 9 scalar-move blocks and 12 blocks that read their
+destination, each with ADL-E's values, none, other values and in other configurations; 13 vector blocks at the port bound (FMA,
+add, multiply, logic, divide and blend mixes) with nine settings of the write-back parameters in ADL-E and SKL, and 14 GPR blocks
+(a 1-cycle chain beside one to three 3-cycle uops, flag writers, `mul`, a stack sync, a divide, shifts by CL) with nine settings in
+ADL-P, SKL, ZEN3 and ADL-E, both groups at 500 and 3,000 cycles; 5 port-assignment blocks with six settings; and 17 edge cases,
+each with its `-json` trace: broadcast loads (one load uop with a domain) as producers in SKL, ADL-P and ZEN3, partial flag
+writers whose registers reach the new flag group late (`bt`, `adox`, `adcx`, `bts`, a memory `bt`), 2-cycle results in the
+latency classes (`bswap`, `bextr`, `rol` by CL) and stack-sync uops on ports with write-back conflicts. With each of 22 deliberate
+changes of the port the test fails (`tools/r15_breaks/`; failing cases of the first file and of the boundary file): the last
+matching map entry winning 6 and 58; a load uop counted as producer 0 and 4; the prefix matched with the leading V 1 and 17;
+`VMOVSS`/`VMOVSD` not scalar moves 3 and 7; the GPR-vector value for every register pair 5 and 3; the first entry of a string
+winning 0 and 1; zero idioms with different registers taking no port either 6 and 19; the merged destination first among the
+inputs 0 and 1; `movss` of a register to itself merging 0 and 3; the destination read with latency 1 3 and 20; the destination
+added twice 0 and 1; the new flag groups 1 cycle from the registers 0 and 6; the old flags an input of the register outputs 2 and
+109; two-uop `inc`/`dec` not split 7 and 177; flags and vector results counted with `wbGprOnly` 7 and 106; results of one class
+conflicting 11 and 31; every claim dropped at the cleanup 8 and 205; no claim taken 21 and 255; class 2 from 3 cycles 0 and 4;
+the newest conflict-free uop first 22 and 457; stack-sync uops without a result cycle 0 and 2; 'leastLoaded' ignored 21 and 607.
+Two other changes cannot be seen in a simulation, so they are not in the list: a store-data uop given the map delay (in every
+table the store-data uop of an instruction with a domain, `pextr*`, the masked stores and AVX-512's down-converting stores, reads a
+value of its own instruction, and the other stores have no domain), and scalar moves with a memory operand counted as integer
+moves (their strings have no domain; the unit test below catches it, on 18 strings). Dropping only the claims of the current cycle
+at the cleanup (`c <= clock` instead of `c < clock`) cannot be seen either: a claim is looked up only for later cycles. Without the
+round's code all 43 cases and 897 of the first 1,115 boundary cases fail. The scalar-move rule and the FMA class are checked on
+every instruction string too: the unit test of the instruction classes (`crates/wuica-core/src/sim/prep.rs`) compares
+`is_scalar_vec_move` and `is_fma` with the reference's `isScalarVecMove` and its FMA test on the 15,990 strings of all tables (17
+scalar moves, 2,214 FMAs; `tools/export_instr_classes.py` writes the letters 's' and 'f' now). ADL-E adds no instruction string:
+the string lists of `vector_domain.txt.gz` and `instr_classes.txt.gz` are those of round 14.
+
+Making the case files of round 11 again showed a bug of the generators that run each case in a new process: `Pool.map` with
+`maxtasksperchild=1` hands a worker a chunk of several cases, and the parameters set for one case stayed set for the next ones of
+its chunk. `gen_model_r11_cases.py` and `gen_model_r15_cases.py` pass `chunksize=1` now; with it, the round-11 file made by round
+15's reference is byte-identical to the repository's, and its boundary file differs in one ADL-P case (the write-back rule).
+
+**Exactness on the development loops.** `crates/wuica/examples/batch_tp.rs` takes the simulation window as an optional third
+argument (`DATA_DIR ARCH [MIN_CYCLES]`; the default stays 500, as in the command-line tool and the reference). The fork scored ADL-E
+and ADL-P with `-minCycles 3000` in round 15; the library, the CLI (`-minCycles`), the server and the page take the same window
+through the existing `minCycles` option, whose default is unchanged. On the development split of the real-loop benchmark wuica's
+predictions equal the reference's on all 874 ADL-E and all 874 ADL-P loops at 3,000 cycles, and on all 961 ZEN3 and 1,029 ICX loops
+at 500.
 
 
 The decoded records of a case are found in the decode fixtures by `file` and the chip `configs[arch].XEDName`.

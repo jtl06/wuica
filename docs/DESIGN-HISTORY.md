@@ -1,7 +1,7 @@
-# The reference in model rounds 7 to 13
+# The reference in model rounds 7 to 14
 
 What each earlier model round added to the reference and where it is ported, as written at the time. The current reference
-(round 14) is described in [DESIGN.md](DESIGN.md#reference).
+(round 15) is described in [DESIGN.md](DESIGN.md#reference).
 
 On the branch `model-r7`, the reference is the fork's branch `improve-r7`, with the model at `f4a7868`: the model changes of
 round 7 (see docs/ACCURACY.md) on top of `improve-r6` (`21b0b17`), which merged the round-6 model with `crash-fixes`. Its data
@@ -80,3 +80,26 @@ probe loops on the Ryzen 7 7735U (`docs/ACCURACY.md`, "Round 13"):
   (`crates/wuica-core/tests/vector_domain.txt.gz`, written by `tools/export_vector_domains.py`);
 - the instruction data (`convertXML.py`): the six ZEN3 prefetch forms are one load uop, without the ALU uop they had. No code of the
   port changes for it. Every other table and `uarch.json` are byte-identical to those of round 12.
+
+On the branch `model-r14`, the reference is the fork's branch `improve-r14` at `2af510d` (the changes of round 14 on top of
+`improve-r13`, model at `aced137`). Round 14 changes only ICX, with mechanisms measured by probe loops on the Xeon Gold 6314U
+(`docs/ACCURACY.md`, "Round 14"). Six new parameters, off by default, and one value:
+- `schedulerQueues` for ICX (the parameter of round 11): ALU and vector uops 84, loads and store-address uops 46, store-data uops
+  38. Data only;
+- `aesBypassDelay` (ICX: 1): an input of a vector uop gets that many cycles when exactly one of producer and consumer is an AES
+  round (`AESENC`, `AESDEC` and their `LAST` forms, legacy and VEX), unless the producer is a load uop or the consumer a store-data
+  uop. `shaSrcBypassDelay` (ICX: 2): the second source of `SHA1RNDS4` gets that many cycles when its producer is another
+  instruction and not a load uop. Both in `Scheduler.getReadyForDispatchCycle`; `sim/scheduler.rs` (`get_ready_for_dispatch_cycle`),
+  with the classes of an instruction string in `sim/prep.rs` (`is_aes`, `is_vec_op`; their unit test compares them with the
+  reference's `isAES` and `isVecOp` on every instruction string of every table, `crates/wuica-core/tests/instr_classes.txt.gz`,
+  written by `tools/export_instr_classes.py`) and the inputs that are not also outputs in `PropInfo::src_only_in`;
+- `regLatencyOverrides` (ICX: `SHA1RNDS4 (XMM, XMM, I8)` 6): every register-to-register latency of an instruction string, applied
+  to the latency data before the same-register data replace them (`instructions.py`); `instr_builder.rs` (`known_instr`);
+- `DSBSets`, `DSBSetWays`, `DSBSetRetain` (ICX: 64, 6, 4): the uop cache holds a loop body per set. A 64-byte block goes to the set
+  that the line of its last instruction selects; in a set that needs more entries than `DSBSetWays`, only the first blocks up to
+  `DSBSetRetain` entries stay cached, and from the first block that is not cached on, the body is decoded (the model returns to the
+  uop cache only at the loop branch). In `FrontEnd.__init__`, for bodies that run from the uop cache (not the loop stream detector,
+  not the simple front end); `sim/frontend.rs` (`apply_dsb_sets`).
+
+Every instruction table is byte-identical to round 13's; `uarch.json` differs in the six new keys (in every configuration) and in
+ICX's `schedulerQueues`. No configuration other than ICX changes its result.

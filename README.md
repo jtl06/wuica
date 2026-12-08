@@ -37,7 +37,7 @@ three more CPU models. See [Relation to uiCA](#relation-to-uica).
 
 ## Features
 
-- **Cycles per iteration on up to 15 CPUs side by side**, with the bottleneck of each (front end, ports, or a loop-carried
+- **Cycles per iteration on up to 16 CPUs side by side**, with the bottleneck of each (front end, ports, or a loop-carried
   dependency chain) and the value of the other limits.
 - **A row per instruction:** uops, the ports they run on, fusion, and the critical dependency chain.
 - **A cycle-by-cycle trace** of every uop through the pipeline, and a dependency view.
@@ -85,9 +85,9 @@ count but names no bottleneck.
 | Models | From | Checked against hardware |
 |---|---|---|
 | Intel Sandy Bridge to Rocket Lake (12 models) | uiCA | by the uiCA authors (see their paper); not re-measured here |
-| AMD Zen 3 (`ZEN3`), Ice Lake server (`ICX`), Alder Lake P-core (`ADL-P`) | the fork [jtl06/uiCA](https://github.com/jtl06/uiCA), marked `prototype` | on one machine each, below |
+| AMD Zen 3 (`ZEN3`), Ice Lake server (`ICX`), Alder Lake P-core (`ADL-P`) and E-core (`ADL-E`) | the fork [jtl06/uiCA](https://github.com/jtl06/uiCA), marked `prototype` | on one machine each, below |
 
-The three prototype models are tested on a benchmark of 1,844 hot loops from 175 open-source libraries, each measured with
+The prototype models are tested on a benchmark of 1,844 hot loops from 175 open-source libraries, each measured with
 performance counters. The libraries are split into a development set and a held-out set. Share of held-out loops predicted
 within 10 % of the measurement, averaged per library:
 
@@ -100,7 +100,9 @@ within 10 % of the measurement, averaged per library:
 The `ZEN3` share is from the second scoring of the held-out set, after model round 12 (the first, after round 11, gave 64 %).
 Model round 13, which corrected a few instruction forms of `ZEN3`, was not scored on it again. Neither was model round 14, which
 changed only `ICX`: its share is that of round 11's model, and on the development part of the benchmark round 14 took `ICX` from
-77 to 84 %.
+77 to 84 %. Model round 15 added `ADL-E` (the E-cores of the same Core i7-12650H; 76 % of the development loops within 10 %, at a
+simulation window of 3,000 cycles; not scored on the held-out set) and write-back conflicts for `ADL-P` (development 87 to 88 %
+at that window; the held-out share above is round 11's model).
 
 Treat a prediction as an estimate to reason with, not as a measurement. It says where the limit is and whether a change
 should help; check the changes that matter with `perf`. The model assumes data in the L1 cache and perfectly predicted
