@@ -72,7 +72,8 @@ How to read it:
   to +11.2. The development loops are the ones the round worked from, so this is not a test.
 - **Round 15** added ADL-E and changed ADL-P ("Round 15" below). The held-out part was not scored for either: ADL-E has no
   held-out row, and the held-out ADL-P row is that of round 11's model. The round itself was scored with `-minCycles 3000`, as the
-  fork's round was: 76.0 % for ADL-E and 88.3 % for ADL-P (from 86.9 % with round 11's model at 500 cycles; "Round 15" below).
+  fork's round was: 76.0 % for ADL-E and 88.3 % for ADL-P (from 86.9 % with the model before the round, at 500 cycles as at 3,000; "Round 15"
+  below).
   The development rows above are those of the same model at wuica's default window of 1,000 cycles. ADL-E's development set is the
   829 of the 874 loops whose two measurement passes on the E-core agree within 3 %.
 - **Earlier rounds' figures** in these notes (and in the sections of the rounds below) were scored at 500 cycles, the default of
@@ -95,7 +96,7 @@ servers, the page; `DEFAULT_MIN_CYCLES` in `crates/wuica-core/src/sim/mod.rs` an
 wuica, not a change of the model: the output equals uiCA's at equal options, and `-minCycles 500` (`"minCycles": 500`) gives
 uiCA's default window and its result. Every comparison with the reference (the fixtures, the accuracy gate, the fuzzer) runs at
 the reference's window, 500 cycles unless the case names another. The simulation runs about twice as many cycles: predicting
-the 1,180 loops on SKL with `batch_tp` took 2.9 s of CPU time instead of 2.5 s (the loading of the tables included).
+the 1,180 loops on SKL with `batch_tp` took 2.9 s of CPU time instead of 2.5 s (on the development Mac, a `check-fast` build, the loading of the tables included).
 
 The development loops at three windows (the model of round 15; within 10 %, averaged per library, and in loops):
 

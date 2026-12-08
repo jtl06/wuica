@@ -28,6 +28,8 @@ fn main() {
                 let Some(line) = lines.get(i) else { break };
                 let c: serde_json::Value = serde_json::from_str(line).unwrap();
                 let mut req = c["options"].as_object().cloned().unwrap_or_default();
+                // a case without a window was run at the reference's default, which is not wuica's
+                req.entry("minCycles").or_insert(wuica_core::sim::REFERENCE_MIN_CYCLES.into());
                 req.insert("hex".into(), c["hex"].clone());
                 req.insert("arch".into(), c["arch"].clone());
                 let out = engine.analyze_json(&serde_json::Value::Object(req).to_string());
