@@ -51,16 +51,154 @@ export function buildModel(trace, { portNames = null, retireWidth = null, issueD
     return s;
   });
 
-  const iq = new Map(), lams = new Map(), fused = new Map(), unfused = new Map();
-  const obj = (m, k, init) => { let o = m.get(k); if (!o) { o = init(); m.set(k, o); } return o; };
-  const lamOf = (r) => obj(lams, lamKey(r), () => ({ rnd: r.rnd, instrID: r.instrID, lamUopID: r.lamUopID, kind: r.regMergeUop ? 'regMerge' : r.stackSyncUop ? 'stackSync' : 'instr', idq: null, source: null }));
-  const fusedOf = (r) => { lamOf(r); return obj(fused, fusedKey(r), () => ({ ...r, issued: null, retired: null, retireIdx: null, idqOut: null, n: 0 })); };
-  const uopOf = (r) => { fusedOf(r); return obj(unfused, uopKey(r), () => ({ rs: null, ready: null, dispatched: null, port: null, executed: null, deps: [] })); };
-
   const nCycles = trace.cycles.length;
   const portIds = Array.isArray(params.allPorts) ? params.allPorts.map(String) : [];
   const portIndex = new Map(portIds.map((p, i) => [p, i]));
-  const dispatchedAt = []; // per port: Int32Array(nCycles), the uop's key until resolved, -1 if none
+  // the rows (sorted, with deps and users), model.index, and the dispatches [port, cycle, row]
+  const ids = idRanges(trace, nInstr);
+  const { uops, index, hits } = ids ? rowsByNumbers(trace, ids, portIds, portIndex) : rowsByStrings(trace, portIds, portIndex);
+  // uop n of m within its group (an instruction instance's own uops, or its merge / sync uops)
+  for (let i = 0; i < uops.length;) {
+    let j = i;
+    const same = (a, b) => a.rnd === b.rnd && a.instrID === b.instrID && a.kind === b.kind;
+    while (j < uops.length && same(uops[j], uops[i])) j++;
+    for (let k = i; k < j; k++) { uops[k].n = k - i + 1; uops[k].of = j - i; }
+    i = j;
+  }
+
+  // dispatches per port and cycle (the uop index, -1 for none), and prefix sums for the zoomed-out strips
+  const dispatchedAt = []; // per port: Int32Array(nCycles)
+  for (let p = 0; p < portIds.length; p++) dispatchedAt.push(new Int32Array(nCycles).fill(-1));
+  for (let h = 0; h < hits.length; h += 3) { const c = hits[h + 1]; if (c >= 0 && c < nCycles) dispatchedAt[hits[h]][c] = hits[h + 2]; }
+  const prefix = dispatchedAt.map((a) => {
+    const s = new Int32Array(nCycles + 1);
+    for (let c = 0; c < nCycles; c++) s[c + 1] = s[c] + (a[c] >= 0 ? 1 : 0);
+    return s;
+  });
+  const ports = portIds.map((id, i) => ({ id, name: portNames?.[id] ?? `Port ${id}`, short: portNames?.[id] ?? id, used: prefix[i][nCycles] }));
+
+  let nRounds = 0;
+  for (const u of uops) nRounds = Math.max(nRounds, u.rnd + 1);
+  const model = { params, instructions, labels, uops, index, ports, dispatchedAt, prefix, nCycles, nRounds, nInstr,
+    retireWidth: retireWidth ?? ((params.issueWidth ?? 4) > 4 ? 8 : 4), issueDispatchDelay: issueDispatchDelay ?? 0 };
+  model.relevant = relevantRounds(model);
+  return model;
+}
+
+// A row of the model: lam (laminated uop: rnd, instrID, lamUopID, kind, idq, source), f (fused: fUopID, issued, retired,
+// retireIdx) or null, u (unfused: ready, dispatched, port, executed, rs) or null; iqIn: the instance's predecode cycle
+// (undefined if none)
+const row = (key, lam, f, u, uopID, iqIn) => ({
+  key, rnd: lam.rnd, instrID: lam.instrID, lamUopID: lam.lamUopID, fUopID: f ? f.fUopID : null, uopID: u ? uopID : null,
+  kind: lam.kind, source: lam.source,
+  iq: lam.kind === 'instr' && iqIn !== undefined ? iqIn : null,
+  idq: lam.idq, issued: f ? f.issued : null, retired: f ? f.retired : null, retireIdx: f ? f.retireIdx : null,
+  ready: u ? u.ready : null, dispatched: u ? u.dispatched : null, port: u ? u.port : null, executed: u ? u.executed : null,
+  inRS: !!(u && u.rs !== null),
+  deps: [], users: [], n: 0, of: 0,
+});
+const lamKind = (r) => (r.regMergeUop ? 'regMerge' : r.stackSyncUop ? 'stackSync' : 'instr');
+const byIds = (a, b) => { const num = (v) => (v === null ? -1 : v); return a.rnd - b.rnd || a.instrID - b.instrID || a.lamUopID - b.lamUopID || num(a.fUopID) - num(b.fUopID) || num(a.uopID) - num(b.uopID); };
+
+// The ranges of the ids of a trace's events, if every id that makes a key is a non-negative integer and the keys of all
+// levels fit into exact numbers (rowsByNumbers); otherwise null, and the rows are made with string keys (rowsByStrings),
+// which take any value. Ids beyond these ranges cannot occur: the ranges are the ids' own maxima.
+const isId = (v) => Number.isSafeInteger(v) && v >= 0;
+export function idRanges(trace, nInstr = trace.instructions.length) {
+  let rnd = 0, instr = Math.max(0, nInstr - 1), lam = 0, f = 0, u = 0;
+  const level = (r, n) => { // n: 1 laminated, 2 fused, 3 unfused
+    if (!r || !isId(r.rnd) || !isId(r.instrID) || !isId(r.lamUopID)) return false;
+    if (r.rnd > rnd) rnd = r.rnd; if (r.instrID > instr) instr = r.instrID; if (r.lamUopID > lam) lam = r.lamUopID;
+    if (n < 2) return true;
+    if (!isId(r.fUopID)) return false; if (r.fUopID > f) f = r.fUopID;
+    if (n < 3) return true;
+    if (!isId(r.uopID)) return false; if (r.uopID > u) u = r.uopID;
+    return true;
+  };
+  for (const cy of trace.cycles) {
+    if (!cy || typeof cy !== 'object') return null;
+    for (const k of ['addedToIQ', 'removedFromIQ']) for (const r of list(cy[k])) { if (!r || !isId(r.rnd) || !isId(r.instr)) return null; if (r.rnd > rnd) rnd = r.rnd; if (r.instr > instr) instr = r.instr; }
+    for (const r of list(cy.addedToIDQ)) if (!level(r, 1)) return null;
+    for (const k of ['removedFromIDQ', 'addedToRB', 'removedFromRB']) for (const r of list(cy[k])) if (!level(r, 2)) return null;
+    for (const k of ['readyForDispatch', 'executed']) for (const r of list(cy[k])) if (!level(r, 3)) return null;
+    for (const r of list(cy.addedToRS)) { if (!level(r, 3)) return null; for (const d of list(r.dependsOn)) if (!level(d, 3)) return null; }
+    if (cy.dispatched !== undefined && cy.dispatched !== null) { if (typeof cy.dispatched !== 'object') return null; for (const r of Object.values(cy.dispatched)) if (!level(r, 3)) return null; }
+  }
+  const N = instr + 1, L = lam + 1, F = f + 1, U = u + 1;
+  if ((rnd + 1) * N * L * F * U > Number.MAX_SAFE_INTEGER) return null;
+  return { N, L, F, U };
+}
+
+// The rows with numeric keys: an instance is rnd·N + instrID, a laminated uop instance·L + lamUopID, and so on (idRanges).
+// The same rows as rowsByStrings, in about half the time.
+function rowsByNumbers(trace, { N, L, F, U }, portIds, portIndex) {
+  const instK = (rnd, i) => rnd * N + i;
+  const lamK = (r) => instK(r.rnd, r.instrID) * L + r.lamUopID;
+  const fusK = (r) => lamK(r) * F + r.fUopID;
+  const uopK = (r) => fusK(r) * U + r.uopID;
+  const iqIn = new Map(), lams = new Map(), fused = new Map(), unfused = new Map();
+  const lamOf = (r) => { const k = lamK(r); let o = lams.get(k); if (!o) { o = { rnd: r.rnd, instrID: r.instrID, lamUopID: r.lamUopID, kind: lamKind(r), idq: null, source: null, fs: null }; lams.set(k, o); } return o; };
+  const fusedOf = (r) => { const k = fusK(r); let o = fused.get(k); if (!o) { const l = lamOf(r); o = { fUopID: r.fUopID, issued: null, retired: null, retireIdx: null, us: null }; fused.set(k, o); (l.fs ??= []).push(o); } return o; };
+  const uopOf = (r) => { const k = uopK(r); let o = unfused.get(k); if (!o) { const f = fusedOf(r); o = { k, uopID: r.uopID, rs: null, ready: null, dispatched: null, port: null, executed: null, deps: null }; unfused.set(k, o); (f.us ??= []).push(o); } return o; };
+  const portUops = []; // [port, cycle, unfused uop]
+  for (const cy of trace.cycles) {
+    const c = cy.cycle;
+    for (const r of list(cy.addedToIQ)) iqIn.set(instK(r.rnd, r.instr), c);
+    for (const r of list(cy.addedToIDQ)) { const l = lamOf(r); l.idq = c; l.source = r.source ?? null; }
+    for (const r of list(cy.removedFromIDQ)) fusedOf(r);
+    for (const r of list(cy.addedToRB)) fusedOf(r).issued = c;
+    const rb = list(cy.removedFromRB);
+    for (let i = 0; i < rb.length; i++) { const f = fusedOf(rb[i]); f.retired = c; f.retireIdx = i; }
+    for (const r of list(cy.addedToRS)) { const u = uopOf(r); u.rs = c; u.deps = list(r.dependsOn).map(uopK); }
+    for (const r of list(cy.readyForDispatch)) uopOf(r).ready = c;
+    const d = cy.dispatched;
+    if (d) {
+      for (const name in d) {
+        if (!Object.hasOwn(d, name)) continue;
+        const p = name.startsWith('Port') ? name.slice(4) : name;
+        const u = uopOf(d[name]); u.dispatched = c; u.port = p;
+        if (!portIndex.has(p)) { portIndex.set(p, portIds.length); portIds.push(p); }
+        portUops.push(portIndex.get(p), c, u);
+      }
+    }
+    for (const r of list(cy.executed)) uopOf(r).executed = c;
+  }
+  const uops = [], unfusedOfRow = [];
+  for (const lam of lams.values()) {
+    const iq = iqIn.get(instK(lam.rnd, lam.instrID));
+    const base = `${lam.rnd}/${lam.instrID}/${lam.lamUopID}`;
+    if (!lam.fs) { uops.push(row(`${base}/-/-`, lam, null, null, null, iq)); unfusedOfRow.push(null); continue; }
+    for (const f of lam.fs) {
+      if (!f.us) { uops.push(row(`${base}/${f.fUopID}/-`, lam, f, null, null, iq)); unfusedOfRow.push(null); continue; }
+      for (const u of f.us) { uops.push(row(`${base}/${f.fUopID}/${u.uopID}`, lam, f, u, u.uopID, iq)); unfusedOfRow.push(u); }
+    }
+  }
+  const order = uops.map((_, i) => i).sort((a, b) => byIds(uops[a], uops[b]));
+  const sorted = order.map((i) => uops[i]);
+  const at = new Map(); // unfused uop's key -> its row
+  order.forEach((i, r) => { const u = unfusedOfRow[i]; if (u) at.set(u.k, r); });
+  for (let r = 0; r < sorted.length; r++) {
+    const u = unfusedOfRow[order[r]];
+    if (!u?.deps) continue;
+    const deps = [];
+    for (const k of u.deps) { const j = at.get(k); if (j !== undefined) deps.push(j); }
+    sorted[r].deps = deps;
+    for (const j of deps) sorted[j].users.push(r);
+  }
+  const index = new Map(sorted.map((x, i) => [x.key, i]));
+  const hits = [];
+  for (let h = 0; h < portUops.length; h += 3) hits.push(portUops[h], portUops[h + 1], at.get(portUops[h + 2].k) ?? -1);
+  return { uops: sorted, index, hits };
+}
+
+// The rows with string keys ("rnd/instrID/lamUopID/fUopID/uopID"): for any trace (rowsByNumbers is the fast way for the
+// traces the analyzer writes).
+function rowsByStrings(trace, portIds, portIndex) {
+  const iq = new Map(), lams = new Map(), fused = new Map(), unfused = new Map();
+  const obj = (m, k, init) => { let o = m.get(k); if (!o) { o = init(); m.set(k, o); } return o; };
+  const lamOf = (r) => obj(lams, lamKey(r), () => ({ rnd: r.rnd, instrID: r.instrID, lamUopID: r.lamUopID, kind: lamKind(r), idq: null, source: null }));
+  const fusedOf = (r) => { lamOf(r); return obj(fused, fusedKey(r), () => ({ ...r, issued: null, retired: null, retireIdx: null, idqOut: null, n: 0 })); };
+  const uopOf = (r) => { fusedOf(r); return obj(unfused, uopKey(r), () => ({ rs: null, ready: null, dispatched: null, port: null, executed: null, deps: [] })); };
   const portKeys = [];
   for (const cy of trace.cycles) {
     const c = cy.cycle;
@@ -94,18 +232,9 @@ export function buildModel(trace, { portNames = null, retireWidth = null, issueD
   const uops = [];
   const depKeys = new Map(); // uop -> the keys of the uops it depends on (not part of the model: it is posted to the page)
   const push = (lam, f, u, key) => {
-    const ii = iq.get(`${lam.rnd}/${lam.instrID}`);
-    const row = {
-      key, rnd: lam.rnd, instrID: lam.instrID, lamUopID: lam.lamUopID, fUopID: f ? f.fUopID : null, uopID: u ? Number(key.slice(key.lastIndexOf('/') + 1)) : null,
-      kind: lam.kind, source: lam.source,
-      iq: lam.kind === 'instr' && ii ? ii.in : null,
-      idq: lam.idq, issued: f ? f.issued : null, retired: f ? f.retired : null, retireIdx: f ? f.retireIdx : null,
-      ready: u ? u.ready : null, dispatched: u ? u.dispatched : null, port: u ? u.port : null, executed: u ? u.executed : null,
-      inRS: !!(u && u.rs !== null),
-      deps: [], users: [], n: 0, of: 0,
-    };
-    uops.push(row);
-    if (u) depKeys.set(row, u.deps);
+    const r = row(key, lam, f, u, u ? Number(key.slice(key.lastIndexOf('/') + 1)) : null, iq.get(`${lam.rnd}/${lam.instrID}`)?.in ?? undefined);
+    uops.push(r);
+    if (u) depKeys.set(r, u.deps);
   };
   for (const lam of lams.values()) {
     const fks = fusedOfLam.get(lamKey(lam));
@@ -117,39 +246,16 @@ export function buildModel(trace, { portNames = null, retireWidth = null, issueD
       for (const k of ks) push(lam, f, unfused.get(k), k);
     }
   }
-  const num = (v) => (v === null ? -1 : v);
-  uops.sort((a, b) => a.rnd - b.rnd || a.instrID - b.instrID || a.lamUopID - b.lamUopID || num(a.fUopID) - num(b.fUopID) || num(a.uopID) - num(b.uopID));
+  uops.sort(byIds);
   const index = new Map(uops.map((u, i) => [u.key, i]));
   for (let i = 0; i < uops.length; i++) {
     const u = uops[i];
     u.deps = (depKeys.get(u) ?? []).map((k) => index.get(k) ?? -1).filter((j) => j >= 0);
     for (const j of u.deps) uops[j].users.push(i);
   }
-  // uop n of m within its group (an instruction instance's own uops, or its merge / sync uops)
-  for (let i = 0; i < uops.length;) {
-    let j = i;
-    const same = (a, b) => a.rnd === b.rnd && a.instrID === b.instrID && a.kind === b.kind;
-    while (j < uops.length && same(uops[j], uops[i])) j++;
-    for (let k = i; k < j; k++) { uops[k].n = k - i + 1; uops[k].of = j - i; }
-    i = j;
-  }
-
-  // dispatches per port and cycle (the uop index, -1 for none), and prefix sums for the zoomed-out strips
-  for (let p = 0; p < portIds.length; p++) dispatchedAt.push(new Int32Array(nCycles).fill(-1));
-  for (const [p, c, k] of portKeys) if (c >= 0 && c < nCycles) dispatchedAt[p][c] = index.get(k) ?? -1;
-  const prefix = dispatchedAt.map((a) => {
-    const s = new Int32Array(nCycles + 1);
-    for (let c = 0; c < nCycles; c++) s[c + 1] = s[c] + (a[c] >= 0 ? 1 : 0);
-    return s;
-  });
-  const ports = portIds.map((id, i) => ({ id, name: portNames?.[id] ?? `Port ${id}`, short: portNames?.[id] ?? id, used: prefix[i][nCycles] }));
-
-  let nRounds = 0;
-  for (const u of uops) nRounds = Math.max(nRounds, u.rnd + 1);
-  const model = { params, instructions, labels, uops, index, ports, dispatchedAt, prefix, nCycles, nRounds, nInstr,
-    retireWidth: retireWidth ?? ((params.issueWidth ?? 4) > 4 ? 8 : 4), issueDispatchDelay: issueDispatchDelay ?? 0 };
-  model.relevant = relevantRounds(model);
-  return model;
+  const hits = [];
+  for (const [p, c, k] of portKeys) hits.push(p, c, index.get(k) ?? -1);
+  return { uops, index, hits };
 }
 
 // The rounds uiCA computes the throughput from (uiCA.py, after the simulation loop): the rounds are counted by
