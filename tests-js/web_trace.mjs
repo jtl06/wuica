@@ -104,15 +104,17 @@ const every = Number(process.argv[2] || 4);
 // --- 2. the reference's traces ----------------------------------------------------------------------------------------
 function rawEvents(trace) { // the number of distinct units per level, straight from the JSON
   const lam = new Set(), fused = new Set(), un = new Set();
+  const deps = new Map(); // unfused uop -> the number of uops it depends on (its addedToRS's dependsOn)
   let dispatched = 0;
   for (const cy of trace.cycles) {
+    for (const r of cy.addedToRS ?? []) deps.set(`${r.rnd}/${r.instrID}/${r.lamUopID}/${r.fUopID}/${r.uopID}`, (r.dependsOn ?? []).length);
     for (const k of ['addedToIDQ']) for (const r of cy[k] ?? []) lam.add(`${r.rnd}/${r.instrID}/${r.lamUopID}`);
     for (const k of ['removedFromIDQ', 'addedToRB', 'removedFromRB']) for (const r of cy[k] ?? []) { lam.add(`${r.rnd}/${r.instrID}/${r.lamUopID}`); fused.add(`${r.rnd}/${r.instrID}/${r.lamUopID}/${r.fUopID}`); }
     const unf = [...(cy.addedToRS ?? []), ...(cy.readyForDispatch ?? []), ...Object.values(cy.dispatched ?? {}), ...(cy.executed ?? [])];
     dispatched += Object.keys(cy.dispatched ?? {}).length;
     for (const r of unf) { lam.add(`${r.rnd}/${r.instrID}/${r.lamUopID}`); fused.add(`${r.rnd}/${r.instrID}/${r.lamUopID}/${r.fUopID}`); un.add(`${r.rnd}/${r.instrID}/${r.lamUopID}/${r.fUopID}/${r.uopID}`); }
   }
-  return { lam, fused, un, dispatched };
+  return { lam, fused, un, dispatched, deps };
 }
 
 const sets = ['sim_fixtures', 'extra_sim_fixtures'].filter((s) => fs.existsSync(new URL(`fixtures/generated/${s}.jsonl.gz`, root)));
@@ -153,7 +155,7 @@ for (const set of sets) {
         waitN++;
       }
       kinds.add(u.kind);
-      if (u.deps.length !== u.depKeys.length) check(false, `${c.file}/${c.arch}: a dependency does not resolve`, u.key);
+      if (u.deps.length !== (raw.deps.get(u.key) ?? 0)) check(false, `${c.file}/${c.arch}: a dependency does not resolve`, u.key);
       // the stages are in order
       const seq = ['iq', 'idq', 'issued', 'ready', 'dispatched', 'executed', 'retired'].map((f) => u[f]).filter((x) => x !== null);
       order++;

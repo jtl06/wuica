@@ -92,17 +92,20 @@ export function buildModel(trace, { portNames = null, retireWidth = null, issueD
   for (const [fk, f] of fused) obj(fusedOfLam, lamKey(f), () => []).push(fk);
 
   const uops = [];
+  const depKeys = new Map(); // uop -> the keys of the uops it depends on (not part of the model: it is posted to the page)
   const push = (lam, f, u, key) => {
     const ii = iq.get(`${lam.rnd}/${lam.instrID}`);
-    uops.push({
+    const row = {
       key, rnd: lam.rnd, instrID: lam.instrID, lamUopID: lam.lamUopID, fUopID: f ? f.fUopID : null, uopID: u ? Number(key.slice(key.lastIndexOf('/') + 1)) : null,
       kind: lam.kind, source: lam.source,
       iq: lam.kind === 'instr' && ii ? ii.in : null,
       idq: lam.idq, issued: f ? f.issued : null, retired: f ? f.retired : null, retireIdx: f ? f.retireIdx : null,
       ready: u ? u.ready : null, dispatched: u ? u.dispatched : null, port: u ? u.port : null, executed: u ? u.executed : null,
-      inRS: !!(u && u.rs !== null), depKeys: u ? u.deps : [],
+      inRS: !!(u && u.rs !== null),
       deps: [], users: [], n: 0, of: 0,
-    });
+    };
+    uops.push(row);
+    if (u) depKeys.set(row, u.deps);
   };
   for (const lam of lams.values()) {
     const fks = fusedOfLam.get(lamKey(lam));
@@ -119,7 +122,7 @@ export function buildModel(trace, { portNames = null, retireWidth = null, issueD
   const index = new Map(uops.map((u, i) => [u.key, i]));
   for (let i = 0; i < uops.length; i++) {
     const u = uops[i];
-    u.deps = u.depKeys.map((k) => index.get(k) ?? -1).filter((j) => j >= 0);
+    u.deps = (depKeys.get(u) ?? []).map((k) => index.get(k) ?? -1).filter((j) => j >= 0);
     for (const j of u.deps) uops[j].users.push(i);
   }
   // uop n of m within its group (an instruction instance's own uops, or its merge / sync uops)
