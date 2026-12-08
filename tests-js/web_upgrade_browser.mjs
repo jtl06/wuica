@@ -187,10 +187,17 @@ function watch(p, sink) {
   })();
   return async () => { on = false; await loop; return seen; };
 }
-// Z@ZEN3 or I@ICX: no code, the CPU, then the code (a block runs on no other CPU than its own)
+// Z@ZEN3 or I@ICX: no code, the CPU, then the code (a block runs on no other CPU than its own). Only on a page that has
+// started and is idle, and each step once the page has taken the one before: probe() can find the page ready just before
+// an update reload replaces it, and this script then runs in the new document before the page's own script has. The box
+// it empties there is filled again when the page starts (from the address: the last block), and the CPU switch then
+// runs that block on the probe's CPU (Z on ICX after a Z@ZEN3 probe: 10.04 on B, which at 500 cycles was 10.00, I@ICX's).
 const PROBE = (block, arch) => `${HELPERS}
+  const idle = () => document.readyState === 'complete' && (!$('run').disabled || !!document.querySelector('.error-box')) && !$('results').hasAttribute('aria-busy');
+  await until(idle, 30000);
   if (!$('mode-hex').checked) { $('mode-hex').click(); await wait(300); }
   set($('code'), ''); await wait(100);
+  await until(() => $('code').value === '' && idle(), 10000); // (a page that undid it or still runs: the probe fails)
   cpus(${JSON.stringify(arch)}); await wait(100);
   set($('code'), ${JSON.stringify(BLOCKS[block])});
   const t0 = Date.now(); let last = null, same = 0;
