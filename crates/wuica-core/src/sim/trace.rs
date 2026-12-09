@@ -2,10 +2,11 @@
 //!
 //! The reference builds a dict per event and dumps it; [`SimResult::to_json`] (feature `trace-oracle`, the tests' oracle) did
 //! the same with `serde_json::Value`s: some 20 times the size of the text in small allocations, about 85 % of the time of a
-//! request with a trace (docs/WASM-API.md). Here one pass over the instruction instances, in the order of `to_json`, records
-//! each event as a small value (which uop, of what kind), and a [`Serialize`] implementation writes them; numbers and strings
-//! are formatted by serde_json as before. The text is the same byte for byte (`crates/wuica/tests/trace_oracle.rs` compares
-//! it with the oracle's on every trace of the simulation fixtures). What has to be kept from the dicts:
+//! request with a trace (docs/PORTING.md, "Checks"). Here one pass over the instruction instances, in the order of `to_json`,
+//! records each event as a small value (which uop, of what kind), and a [`Serialize`] implementation writes them; numbers and
+//! strings are formatted by serde_json as before. The text is the same byte for byte (`crates/wuica/tests/trace_oracle.rs`
+//! compares it with the oracle's: on a sample of the simulation fixtures by default, on every case with
+//! `WUICA_TRACE_ORACLE_ALL=1`). What has to be kept from the dicts:
 //! - the keys of a cycle are in the order of their first event (the events are appended instance by instance, so a cycle
 //!   can list `addedToRS` before `addedToIQ`); `cycle` is always first, and every cycle up to `max_cycle` is written;
 //! - `dispatched` is a dict keyed by port: a second dispatch to the same port in a cycle replaces the first one's uop and

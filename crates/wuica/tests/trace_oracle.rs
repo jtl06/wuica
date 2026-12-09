@@ -143,7 +143,9 @@ fn trace_text_is_the_same_as_the_oracles() {
         ("extra", vec![format!("{dir}/extra_instr_fixtures.jsonl.gz")], format!("{dir}/extra_sim_fixtures.jsonl.gz")),
     ];
     let more = format!("{dir}/more_sim_fixtures.jsonl.gz");
-    if std::path::Path::new(&more).exists() {
+    // (the set `more` is not in CI's data asset: the counts asserted at the end follow the sets that are there)
+    let has_more = std::path::Path::new(&more).exists();
+    if has_more {
         sets.push(("more", vec![format!("{dir}/instr_fixtures.jsonl.gz"), format!("{dir}/extra_instr_fixtures.jsonl.gz")], more));
     }
     let n_threads = env("WUICA_THREADS").map_or(8, |s| s.parse().unwrap()).clamp(1, std::thread::available_parallelism().map_or(4, |n| n.get()));
@@ -274,8 +276,14 @@ fn trace_text_is_the_same_as_the_oracles() {
         println!("  {f}");
     }
     assert!(failures.is_empty(), "{} traces differ or failed", failures.len());
-    // (the sample: 1,304 traces, at least 60 per CPU; the full run: see docs/PORTING.md)
-    let (want, per_cpu) = if all { (26_000, 1_100) } else { (1_200, 50) };
+    // (the sample: 1,304 traces with the set `more`, 1,152 without it, at least 60 per CPU; the full run: 26,431 and
+    // 23,012, at least 1,153 per CPU either way; see docs/PORTING.md)
+    let (want, per_cpu) = match (all, has_more) {
+        (true, true) => (26_000, 1_100),
+        (true, false) => (22_800, 1_100),
+        (false, true) => (1_250, 50),
+        (false, false) => (1_100, 50),
+    };
     assert!(s.traces >= want, "only {} traces", s.traces);
     let cpus: Vec<&String> = uarch.configs.keys().filter(|k| !k.contains('_')).collect();
     assert!(cpus.len() >= 16 && cpus.iter().all(|c| s.by_arch.get(*c).is_some_and(|&n| n >= per_cpu)), "every CPU at least {per_cpu}: {:?}", s.by_arch);

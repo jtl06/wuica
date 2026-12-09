@@ -93,8 +93,9 @@ it changes what the suite reads. `WUICA_CHECK_TRACE=0` turns records and tracing
   simulation fixtures (every 24th case of each set and configuration: 1,112 cases with the set more) and on blocks of unusual
   shapes on every CPU at 500 and 1,000 cycles (192), and fails if a shape it is meant to reach (merge, stack-sync and
   eliminated uops, the LSD, unrolled blocks, a port dispatched twice in a cycle, a fractional execution cycle) did not occur
-  (about 9 s alone on the 12-core Mac). The full comparison, every case of the fixtures (26,431 traces, about 65 s), is to be
-  run whenever `crates/wuica-core/src/sim/trace.rs` or `crates/wuica-core/src/sim/output.rs` changes:
+  (about 9 s alone on the 12-core Mac). The full comparison, every case of the fixtures (26,431 traces, about 65 s; 23,012
+  without the set `more`, which CI does not have: the counts the test asserts follow the sets that are there), is to be run
+  whenever `crates/wuica-core/src/sim/trace.rs` or `crates/wuica-core/src/sim/output.rs` changes:
   `WUICA_TRACE_ORACLE_ALL=1 cargo test --profile check-fast -p wuica --test trace_oracle -- --nocapture`.
 - The trace view's model: `web_trace_model` compares `buildModel` (numeric keys, with string keys as the fallback) with the
   previous `buildModel`, kept in the test as the oracle, on each of the page's examples on two CPUs (all 16 among them), three
