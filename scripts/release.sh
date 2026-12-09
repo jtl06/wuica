@@ -172,7 +172,7 @@ fail() { # what failed
 }
 trap 'say ""; say "interrupted during ${CURRENT_STEP:-the preflight}"; report_state; say "Logs: $RUN"; exit 130' INT TERM
 
-# run_step NAME DESCRIPTION COMMAND...: the command's output to RUN/NAME.log, its exit status to RUN/NAME.status (read
+# run_step NAME DESCRIPTION COMMAND...: the command's output and its commands (set -x) to RUN/NAME.log, its exit status to RUN/NAME.status (read
 # directly, never through a pipe); stops the release on a failure
 run_step() {
   local name=$1 desc=$2 st t0
@@ -180,9 +180,10 @@ run_step() {
   CURRENT_STEP=$name
   say ""
   say "== $name: $desc"
-  printf '$ %s\n' "$*" > "$RUN/$name.log"
+  printf '# %s: %s\n' "$name" "$desc" > "$RUN/$name.log"
   t0=$SECONDS
-  "$@" >> "$RUN/$name.log" 2>&1 < /dev/null
+  # (the commands of the step are traced into its log: set -x; the status is the subshell's, not a pipe's)
+  ( set -x; "$@" ) >> "$RUN/$name.log" 2>&1 < /dev/null
   st=$?
   echo "$st" > "$RUN/$name.status"
   say "   exit $st, $((SECONDS - t0)) s; log: $RUN/$name.log"
@@ -423,7 +424,7 @@ step_api_switch() ( "${SSH[@]}" "$HOST" bash -s -- switch "$VERSION" "$EPOCH" < 
 step_api_public() ( node "$HERE/release-tools.mjs" wait-api "$API_URL" "$VERSION" 90 )
 step_smoke() ( cd "$ROOT" && scripts/smoke-live.sh "$VERSION" )
 
-changing_commands() { # EPOCH-text
+changing_commands() { # EPOCH (an example: the switch takes the time it runs)
   if [ "$SITE" = 1 ]; then
     say "  site-deploy:  (cd web && ./node_modules/.bin/cf deploy ./dist)"
     say "                then: node scripts/release-tools.mjs wait-site $SITE_URL $(cat "$RUN/site-build-id" 2>/dev/null) 180"
@@ -433,7 +434,7 @@ changing_commands() { # EPOCH-text
     say "  api-install:  ${SSH[*]} $HOST bash -s -- install $REMOTE_TGZ $(cat "$TGZ.sha256" 2>/dev/null) $VERSION < scripts/release-vm.sh"
     say "                which runs on $HOST:"
     bash "$VM_SCRIPT" --print install "$REMOTE_TGZ" "$(cat "$TGZ.sha256" 2>/dev/null)" "$VERSION" 2>&1 | sed 's/^/              /' | tee -a "$LOG"
-    say "  api-switch:   ${SSH[*]} $HOST bash -s -- switch $VERSION $1 < scripts/release-vm.sh"
+    say "  api-switch:   ${SSH[*]} $HOST bash -s -- switch $VERSION EPOCH < scripts/release-vm.sh   (EPOCH: date +%s when it runs, e.g. $1)"
     say "                which runs on $HOST:"
     bash "$VM_SCRIPT" --print switch "$VERSION" "$1" 2>&1 | sed 's/^/              /' | tee -a "$LOG"
     say "  api-public:   node scripts/release-tools.mjs wait-api $API_URL $VERSION 90"
@@ -458,7 +459,7 @@ if [ "$API" = 1 ]; then
   run_step bundle "the API bundle: stage, npm ci --omit=dev, pack, check" step_bundle
   say "   $(grep -E 'bundle checks' "$RUN/bundle.log")"
   run_step bundle-test "the bundle's server, started here: smoke-live --no-site" step_bundle_test
-  say "   $(grep -E '^[0-9]+ checks' "$RUN/bundle-test.log" | tail -1)"
+  say "   $(grep -E 'checks, [0-9]+ failed' "$RUN/bundle-test.log" | tail -1)"
 fi
 [ "$SITE" = 1 ] && run_step cf-dry-run "cf deploy ./dist --dry-run (uploads nothing)" step_cf_dry_run
 
@@ -467,7 +468,7 @@ if [ "$DRY" = 1 ]; then
   CURRENT_STEP=""
   say ""
   say "Dry run done: nothing in production was changed. A real run would now ask for confirmation (unless --yes) and run:"
-  changing_commands "<the Mac's date +%s at that point>"
+  changing_commands "$(date +%s)"
   say ""
   say "Rollback targets now: site Worker version ${SITE_PREV_ID:-?} (build ${SITE_PREV_BUILD:-?}); API /opt/wuica.old-<epoch> after the switch."
   say "Logs: $RUN"
@@ -478,7 +479,7 @@ fi
 CURRENT_STEP=confirm
 say ""
 say "Everything is built and tested. Changing production now:"
-changing_commands "<epoch>"
+changing_commands "$(date +%s)"
 if [ "$YES" = 0 ]; then
   if ! ( : < /dev/tty ) 2>/dev/null; then fail "no terminal for the confirmation (run with --yes once the release is approved)"; fi
   printf 'Type the version (%s) to release it to production: ' "$VERSION"

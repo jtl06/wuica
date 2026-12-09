@@ -340,8 +340,8 @@ The script bumps, tags, pushes and publishes nothing. Left to the person: the ve
 (CI then has to pass), the release fuzz run below, and `npm publish` of `packages/wuica`. The changing steps
 (`site-deploy`, `api-*`) had not been run by the script when it was added (0.2.0 was released by hand with the same commands).
 `tests-js/web_release.mjs` (in every check) tests what can be tested without production: the scripts parse, bad arguments
-are refused, the VM's commands in their order (`release-vm.sh --print`), and the bundle check against synthetic bundles with
-each fault it is meant to catch.
+are refused, the VM's commands in their order (`release-vm.sh --print`), the bundle check against synthetic bundles with
+each fault it is meant to catch, and the readers of what `gh`, `cf` and a recorded gate say.
 
 `scripts/beacon-capture.mjs` loads the live page under this checkout's content policy, lets nothing of the analytics script's
 reports through, and fails if one holds any part of the URL fragment (the user's code) or if editing sends reports.

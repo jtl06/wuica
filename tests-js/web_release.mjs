@@ -5,7 +5,9 @@
 // - the bundle check (verify-bundle) passes a well-formed synthetic bundle and fails each fault it is meant to catch: a
 //   ._* or .DS_Store entry, macOS extended attributes in pax headers, server/node_modules/wuica not a link to
 //   ../../packages/wuica, a link out of the bundle, the wrong version, a missing dependency, a table too few, a damaged
-//   dist file, an extra file, a path out of the bundle.
+//   dist file, an extra file, a path out of the bundle;
+// - the readers of what gh and the cf CLI print (CI green for this commit; signed in, printing only the verdict, not the
+//   account; the Worker version that serves the site) and of the record of a gate (--gate-log).
 // What it does not test: the real bundle (scripts/release.sh --dry-run builds, checks and starts it), and none of the
 // changing steps (the deploy, the VM's install and switch), which only a release runs.
 // Usage: node tests-js/web_release.mjs
@@ -196,7 +198,32 @@ for (const [what, mutate, want] of faults) {
   check(verifyBundle(Buffer.from('not a tarball'), { version: V }).problems.length === 1, 'verify-bundle: not a gzipped tar fails');
 }
 
-// ---- the record of a gate (--gate-log) ---------------------------------------------------------------------------------
+// ---- the helpers that read what gh and the cf CLI print ----------------------------------------------------------------
+{
+  const tool = (args, input) => spawnSync('node', ['scripts/release-tools.mjs', ...args], { cwd: ROOT, input, encoding: 'utf8' });
+  const C = 'e'.repeat(40);
+  const run = (headSha, status, conclusion) => ({ headSha, status, conclusion, url: 'https://example.invalid/run' });
+  check(tool(['ci-green', C], JSON.stringify([run(C, 'completed', 'success')])).status === 0, 'ci-green: a completed, successful run of the commit');
+  check(tool(['ci-green', C], JSON.stringify([run(C, 'in_progress', '')])).status === 1, 'ci-green: a run in progress is not green');
+  check(tool(['ci-green', C], JSON.stringify([run(C, 'completed', 'failure')])).status === 1, 'ci-green: a failed run is not green');
+  check(tool(['ci-green', C], JSON.stringify([run('f'.repeat(40), 'completed', 'success')])).status === 1, 'ci-green: a run of another commit does not count');
+  check(tool(['ci-green', C], JSON.stringify([])).status === 1 && tool(['ci-green', C], 'not json').status === 1, 'ci-green: no run, or not JSON, is not green');
+  const who = (obj) => tool(['cf-signed-in'], typeof obj === 'string' ? obj : JSON.stringify(obj));
+  const yes = who({ authenticated: true, authSource: 'OAuth', tokenValid: true, email: 'someone@example.invalid', accounts: [{ name: 'Acct', id: '0123456789abcdef0123456789abcdef' }] });
+  check(yes.status === 0 && yes.stdout === 'signed in\n' && yes.stderr === '', 'cf-signed-in: signed in, and only the verdict is printed (no email, no account)', yes.stdout + yes.stderr);
+  check(who({ authenticated: true, tokenValid: null }).status === 0, 'cf-signed-in: a token not verifiable (OAuth) counts as signed in');
+  const no = who({ authenticated: false, error: 'Not logged in', profile: { name: 'default' } });
+  check(no.status === 1 && no.stdout === 'not signed in\n', 'cf-signed-in: not logged in', no.stdout);
+  check(who({ authenticated: true, tokenValid: false }).status === 1, 'cf-signed-in: an invalid token');
+  check(who('').status === 1 && who('Error: something').status === 1, 'cf-signed-in: no output, or not JSON');
+  const dep = (versions) => JSON.stringify({ deployments: [{ id: 'd', author_email: 'someone@example.invalid', created_on: '2026-12-09T02:30:15Z', versions }, { versions: [{ version_id: '11111111-2222-3333-4444-555555555555', percentage: 100 }] }] });
+  const one = tool(['cf-live-version-id'], dep([{ version_id: '607fba42-449c-4ef4-8b27-c572f27de587', percentage: 100 }]));
+  check(one.status === 0 && one.stdout === '607fba42-449c-4ef4-8b27-c572f27de587 2026-12-09T02:30:15Z\n', 'cf-live-version-id: the version of the latest deployment, and its date only', one.stdout);
+  check(tool(['cf-live-version-id'], dep([{ version_id: '607fba42-449c-4ef4-8b27-c572f27de587', percentage: 50 }, { version_id: '11111111-2222-3333-4444-555555555555', percentage: 50 }])).status === 1, 'cf-live-version-id: a split deployment is refused');
+  check(tool(['cf-live-version-id'], '').status === 1, 'cf-live-version-id: no output');
+}
+
+// ---- the record of a gate (--gate-log)---------------------------------------------------------------------------------
 {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wuica-release-'));
   const C = 'c'.repeat(40);
