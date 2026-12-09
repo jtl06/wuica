@@ -264,7 +264,7 @@ preflight() {
     refuse "gh run list failed ($PRE)" "check gh auth status"
   fi
   check_data_asset
-  if (cd "$ROOT" && node -e "import('./tests-js/chrome.mjs').then((m) => process.exit(m.findChrome() ? 0 : 1))") >> "$PRE" 2>&1; then ok "Chrome found (beacon-capture, smoke-live)"; else refuse "no Chrome found" "install Chrome or set CHROME"; fi
+  if (cd "$ROOT" && node -e "import('./tests-js/chrome.mjs').then((m) => { const c = m.findChrome(); process.exit(c && require('fs').existsSync(c) ? 0 : 1); })") >> "$PRE" 2>&1; then ok "Chrome found (beacon-capture, smoke-live)"; else refuse "no Chrome found (or CHROME names no file)" "install Chrome or set CHROME to its executable"; fi
   # the site: the pinned cf CLI, signed in
   if [ "$SITE" = 1 ]; then
     local want have
