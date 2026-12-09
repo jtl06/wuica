@@ -288,14 +288,60 @@ The version is written in 15 places: the page (`web/js/app.js` `VERSION`), `pack
 `Cargo.lock`). `node scripts/check-version.mjs [VERSION]` lists them and fails unless all are equal (and equal to `VERSION` if
 given); the suite `web_version` runs it in every check. Bump them together.
 
-The site's release (from a clean checkout of the release commit with the data of its CI asset; only reads from the live site):
+A release of the site and the API server is one run of `scripts/release.sh VERSION`, from a clean checkout of the release
+commit with the data of its CI asset, on the Mac. It deploys in order, stops at the first failure and says then what state
+production is in and how to go back. First, always:
 
-    scripts/check.sh full                                            # the gate (web/dist without legacy files)
-    node scripts/beacon-capture.mjs                                  # what the host's analytics script sends (SPEC 10.6)
-    rm -rf target/legacy && scripts/fetch-legacy.sh target/legacy    # the live build's engine files, checked
-    WUICA_LEGACY_DIR=$PWD/target/legacy web/build.sh                 # web/dist again, with them (the same build id)
-    cd web && cf deploy ./dist && cd ..                              # the deploy (by hand)
-    scripts/smoke-live.sh VERSION
+    scripts/release.sh VERSION --dry-run       # everything that does not change production; prints the changing commands
+    scripts/release.sh VERSION                 # the release (asks for the version before the first changing command)
+
+It refuses to start unless the tree is clean, `HEAD` is `origin/main` after a fetch, `scripts/check-version.mjs VERSION`
+passes, the `CI` workflow passed for this commit on GitHub (`gh run list --commit`), the generated files match the
+`MANIFEST.txt` of the asset in `ci/data-asset.txt` (the asset is downloaded once per tag to `target/release/data-asset/`,
+its sha256 checked; no table in `data/arch` beyond it), Chrome is found, the project's `cf` CLI is installed at the version
+`web/package-lock.json` pins and signed in (`cf auth whoami --json`, of which only the verdict is printed), and `ssh -o
+BatchMode=yes wuica-api`, `sudo -n` there and `scripts/release-vm.sh check` there (it only reads: node 22 or later, the
+service active with `/usr/bin/node`, no `/opt/wuica.new` left over, port 18787 free, space) work. A real run also refuses a
+side that is already `VERSION` (a second site deploy would fetch this build's own files as the legacy files and drop the
+release before's) and a `--site-only`/`--api-only` run whose other side is not `VERSION` yet; a dry run notes these. Each
+refusal says what to do.
+
+The steps, each logged to `target/release/VERSION/<time>-<mode>/<step>.log` with its exit status in `<step>.status`:
+
+    gate         CI=true WUICA_TEST_SCROLLBARS=15 scripts/check.sh full --no-skip       # every suite, web/dist without legacy files
+    beacon       node scripts/beacon-capture.mjs                                       # what the host's analytics script sends (SPEC 10.6)
+    legacy       scripts/fetch-legacy.sh RUN/legacy                                    # the live build's engine files, checked
+    site-build   WUICA_LEGACY_DIR=RUN/legacy web/build.sh                              # web/dist again, with them (the same build id)
+    package      (cd packages/wuica && ./build.sh && npm ci && npm test); (cd server && npm ci && npm test)
+    bundle       the API bundle (server/deploy/README.md, step 1), checked by scripts/release-tools.mjs verify-bundle
+    bundle-test  the bundle unpacked and started here on a free port; scripts/smoke-live.sh VERSION --no-site --api http://127.0.0.1:PORT
+    cf-dry-run   cd web && ./node_modules/.bin/cf deploy ./dist --dry-run              # uploads nothing
+    site-deploy  cd web && ./node_modules/.bin/cf deploy ./dist                        # then the live manifest.json must be the new build
+    api-*        the update of the API server (server/deploy/README.md, "Updating")
+    smoke        scripts/smoke-live.sh VERSION
+
+The deploy needs the project's pinned CLI (`web/package.json`: `cf` 1.0.0-rc.2; `cd web && npm ci`). The `cf` on the PATH
+(Homebrew, 0.15) does not take a directory ("Unknown command: ./dist"). Nothing may rebuild `web/dist` between the build with
+the legacy files and the deploy (a check would: it builds it without them): the script keeps a hash of `web/dist` after
+that build and refuses to deploy if it changed, and the manifest must list the legacy files of the live build. Before the
+deploy it records the Worker version that serves the site; a failure after the deploy prints the command that makes it
+serve that version again (`cf workers deployments create --worker wuica --strategy percentage --versions
+'[{"version_id":"...","percentage":100}]'`, not yet run by the script or by hand: check it, or use the dashboard's list of
+deployments). For the API it prints the commands that put `/opt/wuica.old-<epoch>` back.
+
+Options: `--dry-run`; `--site-only` / `--api-only` (a release whose other side is already out); `--yes` (no prompt: the
+release is approved in chat, the prompt is a second guard); `--keep-previous` (to `fetch-legacy.sh`, see above); `--gate-log
+RUN/gate.log` (do not run the gate again if that earlier run of the script passed it on this commit: `gate.status` 0,
+`gate.commit` this commit, `gate.results.json` every suite run and passed; e.g. a dry run just before); `--root DIR` (dry run
+only: the checkout to release from, when the script is newer than the release commit). A dry run also runs
+`scripts/smoke-live.sh` against what is live, with its own version.
+
+The script bumps, tags, pushes and publishes nothing. Left to the person: the version in all places and the push to main
+(CI then has to pass), the release fuzz run below, and `npm publish` of `packages/wuica`. The changing steps
+(`site-deploy`, `api-*`) had not been run by the script when it was added (0.2.0 was released by hand with the same commands).
+`tests-js/web_release.mjs` (in every check) tests what can be tested without production: the scripts parse, bad arguments
+are refused, the VM's commands in their order (`release-vm.sh --print`), and the bundle check against synthetic bundles with
+each fault it is meant to catch.
 
 `scripts/beacon-capture.mjs` loads the live page under this checkout's content policy, lets nothing of the analytics script's
 reports through, and fails if one holds any part of the URL fragment (the user's code) or if editing sends reports.
