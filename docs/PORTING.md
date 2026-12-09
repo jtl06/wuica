@@ -89,10 +89,18 @@ it changes what the suite reads. `WUICA_CHECK_TRACE=0` turns records and tracing
   2,204 are compared natively by `wuica-core:sim_fixtures`), and the set `more`.
 - The trace's text: `SimResult::trace_json` writes uiCA's `-json` output directly (no tree of `serde_json::Value`s; about 85 % of
   the time of a request with a trace went into building that tree). `wuica:trace_oracle` compares its text byte for byte with
-  the tree's (`SimResult::to_json`, kept behind the feature `trace-oracle`, which only the tests turn on) on every trace of the
-  simulation fixtures (the sets main, extra and, if present, more: 5,979 traces) and on blocks of unusual shapes on every CPU,
-  and fails if a shape it is meant to reach (merge, stack-sync and eliminated uops, the LSD, unrolled blocks, a port dispatched
-  twice in a cycle, a fractional execution cycle) did not occur. `WUICA_TRACE_ORACLE_ALL=1` compares every case (26,399).
+  the tree's (`SimResult::to_json`, kept behind the feature `trace-oracle`, which only the tests turn on) on a sample of the
+  simulation fixtures (every 24th case of each set and configuration: 1,112 cases with the set more) and on blocks of unusual
+  shapes on every CPU at 500 and 1,000 cycles (192), and fails if a shape it is meant to reach (merge, stack-sync and
+  eliminated uops, the LSD, unrolled blocks, a port dispatched twice in a cycle, a fractional execution cycle) did not occur
+  (about 9 s alone on the 12-core Mac). The full comparison, every case of the fixtures (26,431 traces, about 65 s), is to be
+  run whenever `crates/wuica-core/src/sim/trace.rs` or `crates/wuica-core/src/sim/output.rs` changes:
+  `WUICA_TRACE_ORACLE_ALL=1 cargo test --profile check-fast -p wuica --test trace_oracle -- --nocapture`.
+- The trace view's model: `web_trace_model` compares `buildModel` (numeric keys, with string keys as the fallback) with the
+  previous `buildModel`, kept in the test as the oracle, on each of the page's examples on two CPUs (all 16 among them), three
+  real loops, ten fixture traces of each set and every constructed trace of the fallback paths (about 3 s). The full corpus
+  (every example on all 16 CPUs at 500 and 1,000 cycles, the loops at three windows, every 20th fixture trace; about 35 s) is
+  to be run whenever `buildModel` (`web/js/trace.js`) changes: `WUICA_TRACE_MODEL_ALL=1 node tests-js/web_trace_model.mjs`.
 - `typecheck` (in `full`): `scripts/typecheck.mjs` runs `tsc --noEmit --checkJs` with the root `tsconfig.json` (strict, without
   `noImplicitAny`) over `packages/wuica/lib` and `bin`, `server/lib`, the page modules listed in
   `packages/wuica/web-modules.json`, and `packages/wuica/typecheck/api.ts`. That file uses the public API through `index.d.ts`

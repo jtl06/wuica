@@ -1,12 +1,17 @@
 // trace.js buildModel (numeric keys, with the string keys as the fallback for traces whose ids do not fit them) against
 // the model as it was made before (string keys only: the oracle, copied below from web/js/trace.js as of 61f9e28, not
-// shipped). The models must be deep-equal, and in the same key order, on:
-//  1. the page's examples (the basic, classic and showcase menus: 15) on all 16 CPUs at 500 and 1,000 cycles (the real module: web/dist, else target/);
-//  2. 18 traces of real loops (three loops from the development set: 16, 114 and 616 bytes) on SKL and ADL-E at 500,
-//     1,000 and 2,000 cycles;
-//  3. every 20th trace of the simulation fixtures (if present);
-//  4. constructed traces: ids beyond what the numeric keys can hold, ids that are not integers, missing or negative,
-//     duplicated events; these must take the fallback (idRanges null), and large ids that fit must not.
+// shipped). The models must be deep-equal, and in the same key order, on (the real module: web/dist, else target/):
+//  1. the page's examples (the basic, classic and showcase menus: 14): by default each example on two CPUs (one of them at
+//     500 cycles, the other at 1,000; the SHA-256 showcase on one, at 500), all 16 CPUs among them; in full every example on
+//     all 16 CPUs at 500 and 1,000 cycles;
+//  2. three real loops from the development set (16, 114 and 616 bytes): by default on SKL and ADL-E at 1,000 cycles; in
+//     full also at 500 and 2,000;
+//  3. every 20th trace of the simulation fixtures (if present): by default the first 10 of each set;
+//  4. constructed traces (always all of them): ids beyond what the numeric keys can hold, ids that are not integers, missing
+//     or negative, duplicated events; these must take the fallback (idRanges null), and large ids that fit must not.
+// The default (about 5 s) is the gate. The full corpus (about 40 s):
+//   WUICA_TRACE_MODEL_ALL=1 node tests-js/web_trace_model.mjs
+// is to be run whenever buildModel (web/js/trace.js) changes (docs/PORTING.md, "Checks").
 //   node tests-js/web_trace_model.mjs [EVERY_NTH_FIXTURE=20]
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -22,6 +27,7 @@ let failed = 0, count = 0;
 function check(cond, what, detail = '') { count++; if (!cond) { failed++; console.log(`FAIL ${what}${detail ? ': ' + String(detail).slice(0, 1500) : ''}`); } return cond; }
 const root = new URL('../', import.meta.url);
 const every = Number(process.argv[2] || 20);
+const ALL = !!process.env.WUICA_TRACE_MODEL_ALL && process.env.WUICA_TRACE_MODEL_ALL !== '0';
 
 // ---- the oracle: buildModel before the numeric keys (61f9e28), unchanged ------------------------------------------------
 function list(v) { return Array.isArray(v) ? v : []; }
@@ -180,13 +186,20 @@ async function trace(arch, hex, options) {
 }
 const optsOf = (arch) => ({ portNames: configs[arch].portNames ?? null, retireWidth: configs[arch].retireWidth ?? null, issueDispatchDelay: configs[arch].issueDispatchDelay ?? null });
 
-// 1. the examples on every CPU
+// 1. the examples: in full on every CPU at both windows; by default example k on CPUs 2k and 2k + 1 (of 16), one at each
+// window, and the showcase (2,949 instructions) once
 let n1 = 0;
-for (const ex of [...EXAMPLES, ...CLASSIC_EXAMPLES, ...SHOWCASE_EXAMPLES]) for (const arch of CPUS) for (const minCycles of [500, 1000]) {
+const examples = [...EXAMPLES, ...CLASSIC_EXAMPLES, ...SHOWCASE_EXAMPLES];
+const exampleRuns = ALL
+  ? examples.flatMap((ex) => CPUS.flatMap((arch) => [500, 1000].map((minCycles) => [ex, arch, minCycles])))
+  : examples.flatMap((ex, k) => (SHOWCASE_EXAMPLES.includes(ex) ? [[ex, CPUS[(2 * k) % CPUS.length], 500]]
+    : [[ex, CPUS[(2 * k) % CPUS.length], 500], [ex, CPUS[(2 * k + 1) % CPUS.length], 1000]]));
+for (const [ex, arch, minCycles] of exampleRuns) {
   same(`example ${ex.id} ${arch} ${minCycles}`, await trace(arch, ex.hex, { minCycles }), optsOf(arch), 'numbers');
   n1++;
 }
 check(CPUS.length === 16, 'the 16 CPUs', CPUS.join());
+check(examples.every((ex) => exampleRuns.some(([e]) => e === ex)) && CPUS.every((a) => exampleRuns.some(([, b]) => b === a)), 'every example, and every CPU, among the compared traces', JSON.stringify(exampleRuns.map(([e, a, w]) => `${e.id} ${a} ${w}`)));
 
 // 2. three real loops (the 16-byte loop, the median and the 90th percentile of the development set by length)
 const LOOPS = [
@@ -195,7 +208,7 @@ const LOOPS = [
   ['sha256-shani (616 bytes)', 'c5fa6f26c5797ff1c5f96fd74883c640c5fa6f76d0c5fa6f6ee0c4c25900e0c5fa6f5ef0c591fec4c4c24900f0c4c25100e80f38cbcfc5f970c00ec4c26100d80f38cbd1c599fec60f38cce6c463610ffd040f38cbcac5f970c00e0f38cbd1c4c159fee7c5a1fec50f38cde30f38cbcac5f970c00ec463590ffb040f38cbd10f38ccf5c5a9fec3c4c149fef70f38cceb0f38cbcac5f970c00e0f38cdf40f38cbd1c4c159fec10f38ccdcc463490ffc040f38cbcac5f970c00e0f38cbd1c4c151feef0f38cce6c5c9fe0592ec1e000f38cdeec463510ffe040f38ccf50f38cbcac5f970c00ec4c161fedf0f38cbd1c5d1fe057aec1e000f38cdddc463610ffd040f38cceb0f38cbcac5f970c00ec4c159fee70f38cbd1c5e1fe0562ec1e000f38cde3c463590ffb040f38ccdc0f38cbcac5f970c00ec4c149fef70f38cbd1c5d9fe054aec1e000f38cdf4c463490ffc040f38cce60f38cbcac5f970c00ec4c151feef0f38cbd1c5c9fe0532ec1e000f38cdeec463510ffe040f38ccf50f38cbcac5f970c00ec4c161fedf0f38cbd1c5d1fe051aec1e000f38cdddc463610ffd040f38cceb0f38cbcac5f970c00ec4c159fee70f38cbd1c5e1fe0502ec1e000f38cde3c463590ffb040f38ccdc0f38cbcac5f970c00ec4c149fef70f38cbd1c5d9fe05eaeb1e000f38cdf4c4e3490fe4040f38cbcac5f970c00ec5d1feec0f38cbd1c5c9fe05d7eb1e000f38cdeec5d1fe25dbeb1e00c4e3510ff6040f38cbcac5f970c00ec5e1fede0f38cbd1c5f96fc40f38cddd0f38cbcac5f970c40e0f38cbd1c5e1fe05b7eb1e000f38cbcac5f970c00e0f38cbd1c44171fef6c5e9feff4839d60f8598fdffff', 48],
 ];
 let n2 = 0;
-for (const arch of ['SKL', 'ADL-E']) for (const [name, hex, alignmentOffset] of LOOPS) for (const minCycles of [500, 1000, 2000]) {
+for (const arch of ['SKL', 'ADL-E']) for (const [name, hex, alignmentOffset] of LOOPS) for (const minCycles of ALL ? [500, 1000, 2000] : [1000]) {
   same(`${name} ${arch} ${minCycles}`, await trace(arch, hex, { minCycles, alignmentOffset }), optsOf(arch), 'numbers');
   n2++;
 }
@@ -204,8 +217,11 @@ for (const arch of ['SKL', 'ADL-E']) for (const [name, hex, alignmentOffset] of 
 let n3 = 0, ii = 0;
 for (const set of ['sim_fixtures', 'extra_sim_fixtures'].filter((s) => fs.existsSync(new URL(`fixtures/generated/${s}.jsonl.gz`, root)))) {
   const rl = readline.createInterface({ input: fs.createReadStream(new URL(`fixtures/generated/${set}.jsonl.gz`, root)).pipe(zlib.createGunzip()), crlfDelay: Infinity });
+  let inSet = 0;
   for await (const line of rl) {
+    if (!ALL && inSet >= 10) { rl.close(); break; } // (by default the first 10 of each set)
     if (!line.includes('"json"') || ii++ % every) continue;
+    inSet++;
     const c = JSON.parse(line);
     if (!c.json) continue;
     same(`${set} ${c.file} ${c.arch} ${JSON.stringify(c.options)}`, typeof c.json === 'string' ? JSON.parse(c.json) : c.json, optsOf(c.arch.split('_')[0] in configs ? c.arch : 'SKL'));
@@ -241,6 +257,6 @@ same('constructed: dispatched that is not an object', edit((t) => { t.cycles[5].
 same('constructed: no cycles', { parameters: {}, instructions: base.instructions, cycles: [] }, {}, 'numbers');
 same('constructed: not a trace', { cycles: [] });
 
-console.log(`compared: ${n1} example traces, ${n2} loop traces, ${n3} fixture traces and the constructed ones; ${paths.numbers} on the numeric path, ${paths.strings} on the string path`);
+console.log(`${ALL ? 'full corpus' : 'default (WUICA_TRACE_MODEL_ALL=1: the full corpus)'}; compared: ${n1} example traces, ${n2} loop traces, ${n3} fixture traces and the constructed ones; ${paths.numbers} on the numeric path, ${paths.strings} on the string path`);
 console.log(`${count} trace model checks, ${failed} failed`);
 process.exit(failed ? 1 : 0);

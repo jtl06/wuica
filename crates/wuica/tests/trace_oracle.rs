@@ -1,11 +1,18 @@
 //! The trace (`-json` output) as `SimResult::trace_json` writes it, compared byte for byte with the text of the tree of values
-//! it was built from before (`SimResult::to_json`, feature `trace-oracle`, turned on for the tests only): every trace of the
-//! simulation fixtures (the sets main and extra, and more if `fixtures/generated/more_sim_fixtures.jsonl.gz` is there), all
-//! of them on all CPUs, and blocks of unusual shapes (the SHA-256 showcase, the largest block, on every CPU; register-merge and
-//! stack-sync uops; eliminated uops; the LSD; unrolled blocks). The test also counts these shapes in what it compared and fails
-//! if one of them did not occur, so that the comparison cannot pass by not reaching them.
+//! it was built from before (`SimResult::to_json`, feature `trace-oracle`, turned on for the tests only): cases of the
+//! simulation fixtures (the sets main and extra, and more if `fixtures/generated/more_sim_fixtures.jsonl.gz` is there) on all
+//! CPUs, and blocks of unusual shapes on every CPU at 500 and 1,000 cycles (the SHA-256 showcase, the largest block;
+//! register-merge and stack-sync uops; eliminated uops; the LSD; unrolled blocks; a port that dispatches twice in a cycle).
+//! The test also counts these shapes in what it compared and fails if one of them did not occur, so that the comparison
+//! cannot pass by not reaching them.
 //!
-//! `WUICA_TRACE_ORACLE_ALL=1`: every case of the fixtures, also those without a `-json` output in the fixture (about 26,000).
+//! By default the fixtures are sampled: every SAMPLE-th case of each set and configuration, in the order of the file (1,112
+//! cases with the set more, and the 192 blocks; about 9 s alone on the 12-core Mac): the gate. The full comparison, every case
+//! of the fixtures (26,431 traces with the blocks; about 65 s):
+//!
+//!     WUICA_TRACE_ORACLE_ALL=1 cargo test --profile check-fast -p wuica --test trace_oracle -- --nocapture
+//!
+//! Run it whenever crates/wuica-core/src/sim/trace.rs or crates/wuica-core/src/sim/output.rs changes (docs/PORTING.md, "Checks").
 //! `WUICA_THREADS`: the number of threads (default 8).
 
 use serde::Deserialize;
@@ -28,8 +35,10 @@ struct Header {
     arch: String,
     options: serde_json::Value,
     error: Option<String>,
-    json: Option<serde::de::IgnoredAny>,
 }
+
+/// Every SAMPLE-th case of each set and configuration is compared by default.
+const SAMPLE: usize = 24;
 
 fn instr_key(file: &str, arch: &str, options: &serde_json::Value) -> String {
     format!("{file}|{arch}|{}|{}|{}", options["alignmentOffset"], options["noMicroFusion"], options["noMacroFusion"])
@@ -49,7 +58,7 @@ struct Shapes {
     port_twice: usize,
     /// a fractional execution cycle (written in the cycle it lies in)
     fractional: usize,
-    /// a key of a cycle whose first event came after another key's in the reference's order of keys
+    /// a key of a cycle whose first event came after another key's in the reference's order of keys (counted up to 3)
     keys_reordered: usize,
     /// cases skipped: no instruction objects in the fixtures
     no_instr_fixture: usize,
@@ -79,7 +88,8 @@ fn check(name: &str, r: &SimResult, arch: &str, s: &Mutex<Shapes>, failures: &Mu
     let port_twice = r.uops.iter().filter_map(|u| Some((u.dispatched?, u.actual_port))).any(|k| !dispatches.insert(k));
     let fractional = r.uops.iter().any(|u| u.executed.is_some_and(|e| e.fract() != 0.0));
     let lsd = r.laminated_uops.iter().any(|l| l.uop_source == Some(UopSource::Lsd));
-    let keys_reordered = text.contains("[{\"cycle\"") && reordered(text);
+    // (parses the text: only until a few traces have shown it)
+    let keys_reordered = s.lock().unwrap().keys_reordered < 3 && reordered(text);
     let mut s = s.lock().unwrap();
     s.traces += 1;
     s.bytes += text.len();
@@ -139,6 +149,7 @@ fn trace_text_is_the_same_as_the_oracles() {
     let n_threads = env("WUICA_THREADS").map_or(8, |s| s.parse().unwrap()).clamp(1, std::thread::available_parallelism().map_or(4, |n| n.get()));
     let mut per_set = Vec::new();
     for (set, instr_files, sim_file) in sets {
+        let t0 = std::time::Instant::now();
         let mut instr_cases: HashMap<String, String> = HashMap::new();
         for line in instr_files.iter().flat_map(wuica_testkit::lines) {
             let h: Header = serde_json::from_str(&line).unwrap();
@@ -149,6 +160,7 @@ fn trace_text_is_the_same_as_the_oracles() {
         let instr_cases = Arc::new(instr_cases);
         let before = shapes.lock().unwrap().traces;
         let (tx, rx) = sync_channel::<String>(4 * n_threads);
+        let mut seen: HashMap<String, usize> = HashMap::new();
         let rx = Arc::new(Mutex::new(rx));
         let mut workers = Vec::new();
         for _ in 0..n_threads {
@@ -156,7 +168,7 @@ fn trace_text_is_the_same_as_the_oracles() {
             workers.push(std::thread::spawn(move || loop {
                 let Ok(line) = rx.lock().unwrap().recv() else { break };
                 let h: Header = serde_json::from_str(&line).unwrap();
-                if h.error.is_some() || (h.json.is_none() && !all) {
+                if h.error.is_some() {
                     continue;
                 }
                 let name = format!("{set}: {} {} {}", h.file, h.arch, h.options);
@@ -172,14 +184,23 @@ fn trace_text_is_the_same_as_the_oracles() {
                 }
             }));
         }
-        for line in wuica_testkit::lines(&sim_file) {
+        // (the lines without their `json` field: the reference's trace is not needed, and the copy without it reads fast)
+        for line in wuica_testkit::lines_without_json(&sim_file) {
+            if !all {
+                let arch = serde_json::from_str::<serde_json::Value>(&line).unwrap()["arch"].as_str().unwrap_or_default().to_string();
+                let n = seen.entry(arch).or_default();
+                *n += 1;
+                if (*n - 1) % SAMPLE != 0 {
+                    continue;
+                }
+            }
             tx.send(line).unwrap();
         }
         drop(tx);
         for w in workers {
             w.join().unwrap();
         }
-        per_set.push(format!("{set} {}", shapes.lock().unwrap().traces - before));
+        per_set.push(format!("{set} {} ({:.1} s)", shapes.lock().unwrap().traces - before, t0.elapsed().as_secs_f64()));
     }
 
     // blocks of unusual shapes, on every CPU, at the reference's window and longer
@@ -200,6 +221,8 @@ fn trace_text_is_the_same_as_the_oracles() {
         ("eliminated", "31c04889c34d31c949ffcf75f5".into(), 0, "diff"),
         // no branch at the end: unrolled
         ("unrolled", "4801d84801c3".into(), 0, "diff"),
+        // dividers (extra-src/x_div.s): a port that dispatches twice in a cycle (ICL, RKL, ICX, ADL-P)
+        ("divider", "31d248f7f141f7f8f20f5ec1660f51d3c5d45e2649ffcf75e7".into(), 0, "diff"),
     ];
     let tables: HashMap<String, ArchData> = uarch
         .configs
@@ -213,26 +236,36 @@ fn trace_text_is_the_same_as_the_oracles() {
         })
         .collect();
     let before = shapes.lock().unwrap().traces;
+    let t0 = std::time::Instant::now();
+    // (one task per block, CPU and window, the largest first, on the test's threads)
+    let mut tasks: Vec<(usize, &str, &wuica_core::config::UArchConfig, i64)> = Vec::new();
+    for (b, _) in blocks.iter().enumerate() {
+        for (arch, config) in uarch.configs.iter().filter(|(k, _)| !k.contains('_')) {
+            for min_cycles in [500, 1000] {
+                tasks.push((b, arch.as_str(), config, min_cycles));
+            }
+        }
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|scope| {
-        for (label, hex, offset, policy) in &blocks {
-            for (arch, config) in uarch.configs.iter().filter(|(k, _)| !k.contains('_')) {
-                let (uarch, tables, shapes, failures) = (&uarch, &tables, &shapes, &failures);
-                scope.spawn(move || {
+        for _ in 0..n_threads {
+            let (uarch, tables, shapes, failures, blocks, tasks, next) = (&uarch, &tables, &shapes, &failures, &blocks, &tasks, &next);
+            scope.spawn(move || {
+                while let Some(&(b, arch, config, min_cycles)) = tasks.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let (label, hex, offset, policy) = &blocks[b];
                     let code = wuica_xed::parse_hex(hex).unwrap();
                     let decoded = wuica_xed::decode(&code, &config.xed_name).unwrap();
                     let list = build_instructions(&decoded.instrs, config, uarch, &tables[&config.name], *offset, false, false);
-                    for min_cycles in [500, 1000] {
-                        let o = options(&serde_json::json!({ "initPolicy": policy, "alignmentOffset": offset, "minCycles": min_cycles }));
-                        match simulate(&list, config, uarch, &o) {
-                            Ok(r) => check(&format!("{label} {arch} {min_cycles}"), &r, arch, shapes, failures),
-                            Err(e) => failures.lock().unwrap().push(format!("{label} {arch}: {e}")),
-                        }
+                    let o = options(&serde_json::json!({ "initPolicy": policy, "alignmentOffset": offset, "minCycles": min_cycles }));
+                    match simulate(&list, config, uarch, &o) {
+                        Ok(r) => check(&format!("{label} {arch} {min_cycles}"), &r, arch, shapes, failures),
+                        Err(e) => failures.lock().unwrap().push(format!("{label} {arch}: {e}")),
                     }
-                });
-            }
+                }
+            });
         }
     });
-    per_set.push(format!("blocks {}", shapes.lock().unwrap().traces - before));
+    per_set.push(format!("blocks {} ({:.1} s)", shapes.lock().unwrap().traces - before, t0.elapsed().as_secs_f64()));
 
     let s = shapes.lock().unwrap();
     let failures = failures.lock().unwrap();
@@ -241,9 +274,11 @@ fn trace_text_is_the_same_as_the_oracles() {
         println!("  {f}");
     }
     assert!(failures.is_empty(), "{} traces differ or failed", failures.len());
-    assert!(s.traces >= 2000, "only {} traces", s.traces);
+    // (the sample: 1,304 traces, at least 60 per CPU; the full run: see docs/PORTING.md)
+    let (want, per_cpu) = if all { (26_000, 1_100) } else { (1_200, 50) };
+    assert!(s.traces >= want, "only {} traces", s.traces);
     let cpus: Vec<&String> = uarch.configs.keys().filter(|k| !k.contains('_')).collect();
-    assert!(cpus.len() >= 16 && cpus.iter().all(|c| s.by_arch.get(*c).is_some_and(|&n| n >= 10)), "every CPU: {:?}", s.by_arch);
+    assert!(cpus.len() >= 16 && cpus.iter().all(|c| s.by_arch.get(*c).is_some_and(|&n| n >= per_cpu)), "every CPU at least {per_cpu}: {:?}", s.by_arch);
     for (what, n) in [
         ("register-merge uops", s.reg_merge),
         ("stack-sync uops", s.stack_sync),
