@@ -146,6 +146,8 @@ of the port; [docs/SPEC.md](docs/SPEC.md) has the measurements, the rejected ide
 with a measurement is the most useful kind of [issue](https://github.com/jtl06/wuica/issues): include the loop, the CPU and
 both numbers.
 
+What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+
 ## Licenses
 
 - wuica is a derivative work of uiCA and is licensed under the **GNU AGPL v3** (`LICENSE`), like uiCA.
