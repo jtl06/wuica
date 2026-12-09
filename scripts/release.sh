@@ -27,8 +27,10 @@
 #                 tar --no-xattrs --no-mac-metadata, checked (scripts/release-tools.mjs verify-bundle)  (API)
 #   bundle-test   the bundle unpacked and started here on a free port: scripts/smoke-live.sh VERSION --no-site --api ...
 #   cf-dry-run    (cd web && ./node_modules/.bin/cf deploy ./dist --dry-run)                (site)
+#   dist-unchanged  web/dist still has the hash it had after site-build, and lists the legacy files    (site)
 #   then, in a real run, after a confirmation (unless --yes), the changing steps:
-#   site-deploy   (cd web && ./node_modules/.bin/cf deploy ./dist), then the live manifest.json must be the new build
+#   site-deploy   (cd web && ./node_modules/.bin/cf deploy ./dist), after the same check of web/dist (dist-check); then the
+#                 live manifest.json must be the new build (site-live)
 #   api-copy      scp the bundle to wuica-api:/tmp/wuica-api-VERSION.tgz
 #   api-install   scripts/release-vm.sh install: /opt/wuica.new, tested on 127.0.0.1:18787 (production unchanged)
 #   api-switch    scripts/release-vm.sh switch: /opt/wuica -> /opt/wuica.old-<epoch>, /opt/wuica.new -> /opt/wuica,
@@ -45,7 +47,8 @@
 #                  a second guard)
 # --keep-previous  passed to fetch-legacy.sh: also the live build's own legacy files (a release within a day or so of the last)
 # --gate-log FILE  skip the gate if FILE is the gate.log of an earlier run of this script whose gate passed on this commit
-#                  (gate.status 0, gate.commit = HEAD, gate.results.json: every suite run and passed)
+#                  (gate.status 0, gate.commit = HEAD, gate.results.json: every suite run and passed, gate.wasm.sha256:
+#                  the analyzer in target/ is still the one the gate tested)
 # --root DIR       (with --dry-run only) the checkout to release from, when this script is newer than the release commit
 #
 # Left to the person: the version bump, the push to main and its CI, the 100,000-case fuzz run on the reference machine
@@ -313,7 +316,7 @@ preflight() {
   fi
   # an earlier gate
   if [ -n "$GATE_LOG" ]; then
-    if t="$("${TOOLS[@]}" gate-record "$(cd "$(dirname "$GATE_LOG")" 2>/dev/null && pwd)" "$HEAD_SHA")"; then ok "the gate of $(dirname "$GATE_LOG") passed on $HEAD_SHA: it is not run again"
+    if t="$("${TOOLS[@]}" gate-record "$(cd "$(dirname "$GATE_LOG")" 2>/dev/null && pwd)" "$HEAD_SHA" "$WASM")"; then ok "the gate of $(dirname "$GATE_LOG") passed on $HEAD_SHA with the analyzer in the tree now: it is not run again"
     else refuse "--gate-log $GATE_LOG: $(echo "$t" | head -2 | tr '\n' ' ')" "run without --gate-log (the gate runs here)"; fi
   fi
   if [ "$REFUSED" -gt 0 ]; then
@@ -340,6 +343,8 @@ gate() {
   st=$?
   echo "$st" > "$RUN/gate.status"
   cp "$ROOT/target/check/results.json" "$RUN/gate.results.json" 2>/dev/null
+  # (the analyzer the gate built and tested: --gate-log accepts this record only with the same file in the tree)
+  shasum -a 256 "$WASM" 2>/dev/null | cut -d' ' -f1 > "$RUN/gate.wasm.sha256"
   say "   exit $st, $((SECONDS - t0)) s; log: $RUN/gate.log"
   if [ "$st" != 0 ]; then tail -n 30 "$RUN/gate.log" | sed 's/^/   | /'; fail "gate (exit $st)"; fi
   say "   $(grep -E '^check full: ' "$RUN/gate.log" | tail -1)"
@@ -411,12 +416,13 @@ step_live_smoke() (
   else scripts/smoke-live.sh "$SITE_LIVE_VERSION" --no-api && scripts/smoke-live.sh "$API_LIVE_VERSION" --no-site; fi
 )
 
-step_site_deploy() (
-  cd "$ROOT/web" || exit 1
+step_dist_unchanged() (
   h="$(node "$HERE/release-tools.mjs" tree-hash "$ROOT/web/dist")"
-  [ "$h" = "$(cat "$RUN/site-dist.sha256")" ] || { echo "web/dist changed since the build with the legacy files: not deploying"; exit 1; }
-  "$CF" deploy ./dist
+  echo "web/dist: tree hash $h (after the build with the legacy files: $(cat "$RUN/site-dist.sha256"))"
+  [ "$h" = "$(cat "$RUN/site-dist.sha256")" ] || { echo "web/dist changed since the build with the legacy files"; exit 1; }
+  node "$HERE/release-tools.mjs" dist-legacy "$ROOT/web/dist" "$RUN/legacy/legacy.json"
 )
+step_site_deploy() ( cd "$ROOT/web" && "$CF" deploy ./dist )
 step_site_wait() ( node "$HERE/release-tools.mjs" wait-site "$SITE_URL" "$(cat "$RUN/site-build-id")" 180 )
 step_api_copy() ( "${SCP[@]}" "$TGZ" "$HOST:$REMOTE_TGZ" )
 step_api_install() ( "${SSH[@]}" "$HOST" bash -s -- install "$REMOTE_TGZ" "$(cat "$TGZ.sha256")" "$VERSION" < "$VM_SCRIPT" )
@@ -461,7 +467,11 @@ if [ "$API" = 1 ]; then
   run_step bundle-test "the bundle's server, started here: smoke-live --no-site" step_bundle_test
   say "   $(grep -E 'checks, [0-9]+ failed' "$RUN/bundle-test.log" | tail -1)"
 fi
-[ "$SITE" = 1 ] && run_step cf-dry-run "cf deploy ./dist --dry-run (uploads nothing)" step_cf_dry_run
+if [ "$SITE" = 1 ]; then
+  run_step cf-dry-run "cf deploy ./dist --dry-run (uploads nothing)" step_cf_dry_run
+  # nothing since the build with the legacy files (the package, the bundle, cf) rebuilt web/dist
+  run_step dist-unchanged "web/dist is still the build with the legacy files" step_dist_unchanged
+fi
 
 if [ "$DRY" = 1 ]; then
   run_step live-smoke "smoke-live of what is live now (site ${SITE_LIVE_VERSION}, API ${API_LIVE_VERSION}), reading only" step_live_smoke
@@ -495,6 +505,7 @@ out="$(git -C "$ROOT" status --porcelain 2>&1)"
 if [ "$SITE" = 1 ]; then
   out="$(cd "$ROOT/web" && "$CF" workers deployments list --worker "$WORKER" 2>/dev/null)"
   if t="$("${TOOLS[@]}" cf-live-version-id <<< "$out")"; then SITE_PREV_ID="${t%% *}"; say "the site's Worker version before the deploy: $t"; fi
+  run_step dist-check "web/dist is still the build with the legacy files (just before the deploy)" step_dist_unchanged
   SITE_PHASE=deploying
   run_step site-deploy "cf deploy ./dist (the pinned CLI)" step_site_deploy
   SITE_PHASE=deployed

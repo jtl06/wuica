@@ -14,7 +14,8 @@
 //   node scripts/release-tools.mjs wait-api URL VERSION SECONDS (until /healthz is ok and /api/version reports VERSION twice)
 //   node scripts/release-tools.mjs dist-legacy DIST LEGACY_JSON (the build lists the legacy files of the live build)
 //   node scripts/release-tools.mjs tree-hash DIR                (sha256 over the names and contents of every file in DIR)
-//   node scripts/release-tools.mjs gate-record DIR SHA          (DIR holds a passed gate of scripts/release.sh on commit SHA)
+//   node scripts/release-tools.mjs gate-record DIR SHA WASM     (DIR holds a passed gate of scripts/release.sh on commit SHA,
+//                                                                with the analyzer WASM as it is now)
 //   node scripts/release-tools.mjs free-port                    (a free TCP port on 127.0.0.1)
 //   node scripts/release-tools.mjs asset-tables MANIFEST        (the number of tables data/arch/*.json the asset lists)
 //
@@ -206,12 +207,16 @@ export function treeHash(dir) {
 }
 
 // a gate that scripts/release.sh ran: DIR/gate.status 0, DIR/gate.commit SHA, DIR/gate.log starting with the gate's command,
-// DIR/gate.results.json (check.sh's results.json, copied right after the gate) with mode full and every suite passed
-export function gateRecord(dir, commit) {
+// DIR/gate.results.json (check.sh's results.json, copied right after the gate) with mode full and every suite passed, and
+// DIR/gate.wasm.sha256 the sha256 of the analyzer the gate built and tested, which must be the analyzer in the tree now
+// (the site and the package only copy it: a build of another commit in between would otherwise ship untested)
+export function gateRecord(dir, commit, wasmSha256) {
   const read = (f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch { return null; } };
   const problems = [];
   if (read('gate.status')?.trim() !== '0') problems.push(`${dir}/gate.status is not 0`);
   if (read('gate.commit')?.trim() !== commit) problems.push(`${dir}/gate.commit is not ${commit}`);
+  const w = read('gate.wasm.sha256')?.trim();
+  if (!w || w !== wasmSha256) problems.push(`${dir}/gate.wasm.sha256 is ${w || 'missing'}: the analyzer in the tree (${wasmSha256 ?? 'missing'}) is not the one the gate tested`);
   const first = read('gate.log')?.split('\n')[0] ?? '';
   if (!/^\$ env CI=true WUICA_TEST_SCROLLBARS=15 \S*scripts\/check\.sh full --no-skip$/.test(first)) problems.push(`${dir}/gate.log is not the log of the gate (first line: ${first || '(none)'})`);
   let r = null;
@@ -322,8 +327,9 @@ async function main(argv) {
     }
     case 'tree-hash': { if (!args[0]) usage('tree-hash DIR'); console.log(treeHash(args[0])); return 0; }
     case 'gate-record': {
-      const [dir, commit] = args; if (!dir || !commit) usage('gate-record DIR SHA');
-      const p = gateRecord(dir, commit);
+      const [dir, commit, wasm] = args; if (!dir || !commit || !wasm) usage('gate-record DIR SHA WASM');
+      let w = null; try { w = sha(fs.readFileSync(wasm)); } catch { /* missing: refused below */ }
+      const p = gateRecord(dir, commit, w);
       for (const x of p) console.log(x);
       return p.length ? 1 : 0;
     }

@@ -7,7 +7,8 @@
 //   ../../packages/wuica, a link out of the bundle, the wrong version, a missing dependency, a table too few, a damaged
 //   dist file, an extra file, a path out of the bundle;
 // - the readers of what gh and the cf CLI print (CI green for this commit; signed in, printing only the verdict, not the
-//   account; the Worker version that serves the site) and of the record of a gate (--gate-log).
+//   account; the Worker version that serves the site) and of the record of a gate (--gate-log: the commit, the result,
+//   every suite run, and the analyzer the gate tested).
 // What it does not test: the real bundle (scripts/release.sh --dry-run builds, checks and starts it), and none of the
 // changing steps (the deploy, the VM's install and switch), which only a release runs.
 // Usage: node tests-js/web_release.mjs
@@ -226,26 +227,31 @@ for (const [what, mutate, want] of faults) {
 // ---- the record of a gate (--gate-log)---------------------------------------------------------------------------------
 {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wuica-release-'));
-  const C = 'c'.repeat(40);
+  const C = 'c'.repeat(40), W = '9'.repeat(64);
   const write = (status, commit, first, results) => {
     fs.writeFileSync(path.join(dir, 'gate.status'), `${status}\n`); fs.writeFileSync(path.join(dir, 'gate.commit'), `${commit}\n`);
     fs.writeFileSync(path.join(dir, 'gate.log'), `${first}\n...\n`); fs.writeFileSync(path.join(dir, 'gate.results.json'), JSON.stringify(results));
+    fs.writeFileSync(path.join(dir, 'gate.wasm.sha256'), `${W}\n`);
   };
   const GOOD = '$ env CI=true WUICA_TEST_SCROLLBARS=15 /x/scripts/check.sh full --no-skip';
   const res = (suites, extra = {}) => ({ mode: 'full', ok: true, suites, ...extra });
   write(0, C, GOOD, res([{ name: 'a', status: 'pass' }, { name: 'b', status: 'pass' }]));
-  check(gateRecord(dir, C).length === 0, 'gate record: a passed gate on the commit is accepted', gateRecord(dir, C).join('; '));
-  check(gateRecord(dir, 'd'.repeat(40)).length > 0, 'gate record: another commit is refused');
+  check(gateRecord(dir, C, W).length === 0, 'gate record: a passed gate on the commit is accepted', gateRecord(dir, C, W).join('; '));
+  check(gateRecord(dir, 'd'.repeat(40), W).length > 0, 'gate record: another commit is refused');
+  check(gateRecord(dir, C, '8'.repeat(64)).length > 0, 'gate record: another analyzer in the tree than the gate tested is refused');
+  check(gateRecord(dir, C, null).length > 0, 'gate record: no analyzer in the tree is refused');
+  fs.rmSync(path.join(dir, 'gate.wasm.sha256'));
+  check(gateRecord(dir, C, W).length > 0, 'gate record: a record without the analyzer\'s sha256 is refused');
   write(1, C, GOOD, res([{ name: 'a', status: 'pass' }]));
-  check(gateRecord(dir, C).length > 0, 'gate record: a failed gate is refused');
+  check(gateRecord(dir, C, W).length > 0, 'gate record: a failed gate is refused');
   write(0, C, '$ env CI=true WUICA_TEST_SCROLLBARS=15 /x/scripts/check.sh full', res([{ name: 'a', status: 'pass' }]));
-  check(gateRecord(dir, C).length > 0, 'gate record: a gate without --no-skip is refused');
+  check(gateRecord(dir, C, W).length > 0, 'gate record: a gate without --no-skip is refused');
   write(0, C, GOOD, res([{ name: 'a', status: 'pass', upToDate: true }]));
-  check(gateRecord(dir, C).length > 0, 'gate record: a suite not run (up to date) is refused');
+  check(gateRecord(dir, C, W).length > 0, 'gate record: a suite not run (up to date) is refused');
   write(0, C, GOOD, res([{ name: 'a', status: 'skip' }]));
-  check(gateRecord(dir, C).length > 0, 'gate record: a skipped suite is refused');
+  check(gateRecord(dir, C, W).length > 0, 'gate record: a skipped suite is refused');
   write(0, C, GOOD, res([{ name: 'a', status: 'pass' }], { mode: 'quick' }));
-  check(gateRecord(dir, C).length > 0, 'gate record: a quick check is refused');
+  check(gateRecord(dir, C, W).length > 0, 'gate record: a quick check is refused');
   fs.rmSync(dir, { recursive: true, force: true });
 }
 

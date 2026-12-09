@@ -316,6 +316,7 @@ The steps, each logged to `target/release/VERSION/<time>-<mode>/<step>.log` with
     bundle       the API bundle (server/deploy/README.md, step 1), checked by scripts/release-tools.mjs verify-bundle
     bundle-test  the bundle unpacked and started here on a free port; scripts/smoke-live.sh VERSION --no-site --api http://127.0.0.1:PORT
     cf-dry-run   cd web && ./node_modules/.bin/cf deploy ./dist --dry-run              # uploads nothing
+    dist-unchanged  web/dist is still the build with the legacy files                  # (and dist-check before the deploy)
     site-deploy  cd web && ./node_modules/.bin/cf deploy ./dist                        # then the live manifest.json must be the new build
     api-*        the update of the API server (server/deploy/README.md, "Updating")
     smoke        scripts/smoke-live.sh VERSION
@@ -323,7 +324,10 @@ The steps, each logged to `target/release/VERSION/<time>-<mode>/<step>.log` with
 The deploy needs the project's pinned CLI (`web/package.json`: `cf` 1.0.0-rc.2; `cd web && npm ci`). The `cf` on the PATH
 (Homebrew, 0.15) does not take a directory ("Unknown command: ./dist"). Nothing may rebuild `web/dist` between the build with
 the legacy files and the deploy (a check would: it builds it without them): the script keeps a hash of `web/dist` after
-that build and refuses to deploy if it changed, and the manifest must list the legacy files of the live build. Before the
+that build and checks it again after `cf-dry-run` (`dist-unchanged`, also in a dry run) and just before the deploy
+(`dist-check`), with the legacy files of the live build in the manifest. `cf deploy` copies `web/dist` to
+`web/.cloudflare/output/v1/workers/default/assets` (ignored by git) and uploads from there; the copy is made again on every
+run. Before the
 deploy it records the Worker version that serves the site; a failure after the deploy prints the command that makes it
 serve that version again (`cf workers deployments create --worker wuica --strategy percentage --versions
 '[{"version_id":"...","percentage":100}]'`, not yet run by the script or by hand: check it, or use the dashboard's list of
@@ -332,7 +336,8 @@ deployments). For the API it prints the commands that put `/opt/wuica.old-<epoch
 Options: `--dry-run`; `--site-only` / `--api-only` (a release whose other side is already out); `--yes` (no prompt: the
 release is approved in chat, the prompt is a second guard); `--keep-previous` (to `fetch-legacy.sh`, see above); `--gate-log
 RUN/gate.log` (do not run the gate again if that earlier run of the script passed it on this commit: `gate.status` 0,
-`gate.commit` this commit, `gate.results.json` every suite run and passed; e.g. a dry run just before); `--root DIR` (dry run
+`gate.commit` this commit, `gate.results.json` every suite run and passed, `gate.wasm.sha256` the analyzer in `target/`
+now, which the site and the package only copy; e.g. a dry run just before); `--root DIR` (dry run
 only: the checkout to release from, when the script is newer than the release commit). A dry run also runs
 `scripts/smoke-live.sh` against what is live, with its own version.
 
