@@ -16,4 +16,6 @@ for f in kernels.elf.o kernels.macho.o kernels.macho.exe; do objdump -d "$f" > "
 # -range: llvm-objdump -d --start-address --stop-address of dot's first loop (build-range.sh makes the GNU one)
 objdump -d --start-address=0x30 --stop-address=0x9f kernels.elf.o > kernels.elf.range.objdump.txt
 objdump -d --start-address=0x100000320 --stop-address=0x10000038f kernels.macho.exe > kernels.macho.exe.range.objdump.txt
+# -range: two functions with data between them (gap.s)
+clang --target=x86_64-linux-gnu -c gap.s -o gap.elf.o
 ls -l kernels.*.o kernels.macho.exe

@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createWuica } from '../lib/index.js';
-import { readObject, resolveFunction } from '../lib/objfile.js';
+import { readObject, resolveFunction, rangeFunctions, objdumpText } from '../lib/objfile.js';
 import { tmpDir } from './tmpdir.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -267,6 +267,48 @@ test('-range: the errors (exit status 1)', () => {
   const j = JSON.parse(run(['kernels.elf.objdump.txt', '-range', '0x31:0x9f', '-json']).out);
   assert.equal(j.code, 1);
   assert.match(j.error, /^range: no instruction starts at 0x31/);
+});
+
+// data between two functions (gap.elf.o, gap.s: first 0x0, 2 bytes of data at 0x7, second 0x9): each function's
+// boundaries are decoded from its own start (a decode from first's start takes 0x9..0x10 as an immediate), so a range
+// from first into second and one in second are both instruction boundaries, and an error names the start it used
+test('-range over data between functions: each function decoded from its start', () => {
+  const j = JSON.parse(run(['gap.elf.o', '-range', '0x3:0x10', '-json']).out);
+  assert.equal(j.code, 0, j.error);
+  assert.deepEqual([j.loop.function, j.loop.instructions, j.loop.range], ['first', 6, { start: 0x3, end: 0x10, branchTo: null }]);
+  const tps = (args) => run(['gap.elf.o', ...args, '-arch', 'SKL,ZEN3,ADL-P', '-TPonly']);
+  const loop = tps(['-range', '0x10:0x1b']);
+  assert.equal(loop.code, 0, loop.err);
+  assert.equal(loop.out, tps(['-func', 'second']).out);
+  assert.match(loop.err, /^analyzed: range 0x10:0x1b \(4 instructions in second\); it ends with a branch to its start: a loop$/m);
+  const err = (range, re) => { const r = run(['gap.elf.o', '-range', range]); assert.equal(r.code, 1, range); assert.match(r.err, re); };
+  err('0x3:0xf', /^wuica: range: the end 0xf is inside the instruction at 0xe \(2 bytes; decoded from 0x9, the start of second\); the nearest instruction boundaries are 0xe and 0x10$/m);
+  err('0x1:0x10', /^wuica: range: no instruction starts at 0x1 \(it is inside the instruction at 0x0, 3 bytes; decoded from 0x0, the start of first\)/m);
+  err('0xa:0x10', /^wuica: range: no instruction starts at 0xa \(it is inside the instruction at 0x9, 5 bytes; decoded from 0x9, the start of second\)/m);
+});
+
+// the same with function starts the file lists (a stripped executable: one function for all of .text), with a
+// stand-in decoder (b8: 5 bytes, 66: a prefix of the next byte, anything else 1 byte): the start listed at 0x1004 is
+// decoded from again, by rangeFunctions and by objdumpText
+test('-range: a function start the file lists is decoded from again', () => {
+  const decode = (b) => {
+    const out = [];
+    for (let i = 0; i < b.length;) {
+      const n = b[i] === 0xb8 ? 5 : b[i] === 0x66 ? 2 : 1;
+      if (i + n > b.length) { i++; continue; }
+      out.push({ addr: i, opcode: [...b.subarray(i, i + n)].map((x) => x.toString(16).padStart(2, '0')).join(''), asm: n === 5 ? 'mov eax, 0x0' : 'nop', category: 'NOP' });
+      i += n;
+    }
+    return out;
+  };
+  const bytes = Uint8Array.from([0x90, 0x90, 0x90, 0xb8, 0x90, 0x66, 0x90, 0x90, 0x90, 0xc3]);
+  const obj = { format: 'elf64-x86-64', sections: [{ name: '.text', address: 0x1000, bytes }], functions: [{ name: '.text', section: '.text', address: 0x1000, size: 10, bytes }], starts: [0x1000, 0x1004] };
+  const r = rangeFunctions(obj, decode, 0x1001, 0x1007);
+  assert.deepEqual(r.functions.map((f) => [f.name, f.from, f.to, f.restarts]), [['.text', 1, 7, [4]]]);
+  const addrs = objdumpText({ ...obj, functions: r.functions }, decode).split('\n').filter((l) => /^ +[0-9a-f]+:/.test(l)).map((l) => l.trim().split(':')[0]);
+  assert.deepEqual(addrs, ['1001', '1002', '1003', '1004', '1005']);
+  assert.match(rangeFunctions(obj, decode, 0x1001, 0x1006).error, /^range: the end 0x1006 is inside the instruction at 0x1005 \(2 bytes; decoded from 0x1004, a function start the file lists\)/);
+  assert.ok(rangeFunctions(obj, decode, 0x1004, 0x1009).functions);
 });
 
 test('the library: disassemble() and analyze() with a range; readObject\'s function starts', async () => {

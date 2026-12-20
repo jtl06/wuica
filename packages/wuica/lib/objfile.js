@@ -296,7 +296,9 @@ export function objdumpText(obj, decode, name = 'input') {
     if (f.section !== section) { lines.push(`Disassembly of section ${f.section}:`, ''); section = f.section; }
     lines.push(`${f.address.toString(16).padStart(16, '0')} <${f.name}>:`);
     const from = f.from ?? 0, to = f.to ?? f.bytes.length;
-    const instrs = decode(f.bytes.subarray(from, to)).map((i) => ({ ...i, addr: i.addr + from }));
+    // (decoded from `from` and again from each of f.restarts: offsets of function starts in from..to)
+    const cuts = [from, ...(f.restarts ?? []), to];
+    const instrs = cuts.slice(1).flatMap((z, k) => decode(f.bytes.subarray(cuts[k], z)).map((i) => ({ ...i, addr: i.addr + cuts[k] })));
     let pos = from;
     const bytesOf = (a, z) => [...f.bytes.subarray(a, z)].map((x) => x.toString(16).padStart(2, '0')).join(' ');
     const line = (at, len, text) => lines.push(`${(f.address + at).toString(16).padStart(8)}: ${bytesOf(at, at + len).padEnd(29)}\t${text}`);
@@ -344,9 +346,10 @@ export function resolveFunction(functions, func) {
 
 // The code at addresses start..end (end excluded) as functions for objdumpText (each with `from` and `to`): the
 // functions of one code section that the range overlaps, each from its symbol to the next one (padding included, as
-// llvm-objdump shows it). {functions} or {error}. start and end must be instruction boundaries: the code is decoded from
-// the start of the function start is in (only that far: a large executable is not decoded as a whole), and an end inside
-// an instruction is an error too.
+// llvm-objdump shows it; `restarts`: the offsets of the function starts inside the part). {functions} or {error}. start
+// and end must be instruction boundaries: the code is decoded from the last function start at or before start, and again
+// from each function start up to end (only that far: a large executable is not decoded as a whole); an end inside an
+// instruction is an error too.
 export function rangeFunctions(obj, decode, start, end) {
   const hex = (a) => `0x${a.toString(16)}`;
   const name = `${hex(start)}:${hex(end)}`;
@@ -359,35 +362,49 @@ export function rangeFunctions(obj, decode, start, end) {
   if (end > sEnd) return { error: `range: ${name} runs past the end of section ${s.name} (${hex(sEnd)}): a range must lie in one code section` };
   // the section's functions in address order, each to the next one's start (or the section's end)
   const fs = obj.functions.filter((f) => f.section === s.name && f.address >= s.address && f.address < sEnd).sort((a, c) => a.address - c.address);
-  const first = fs.filter((f) => f.address <= start).pop();
-  // or a later function start the file lists (a stripped executable: one function for all of .text)
-  const listed = (obj.starts ?? []).filter((a) => a <= start && a >= (first?.address ?? s.address)).pop();
-  const from = listed ?? (first ? first.address : s.address);
-  // instruction boundaries from `from` to a little past end (the instruction end may be inside of); an undecodable byte
-  // is one (objdumpText prints it as <unknown>)
+  // the known function starts (symbols, and those the file lists: a stripped executable has one function for all of
+  // .text) and what each is; the decode restarts at each, so data or padding before a function does not hide its
+  // instruction boundaries
+  const known = new Map();
+  for (const a of obj.starts ?? []) if (a >= s.address && a < sEnd) known.set(a, 'a function start the file lists');
+  for (const f of fs) if (!known.has(f.address) || !known.get(f.address).startsWith('the start of')) known.set(f.address, `the start of ${f.name}`);
+  let from = [...known.keys()].reduce((m, a) => (a <= start && a > m ? a : m), -1);
+  if (from < 0) { from = s.address; known.set(from, `the start of ${s.name}`); }
+  // instruction boundaries from `from` to a little past end (the instruction end may be inside of), one piece per known
+  // start; an undecodable byte is one (objdumpText prints it as <unknown>)
   const stop = Math.min(sEnd, end + 15);
+  const restarts = [...known.keys()].filter((a) => a >= from && a < stop).sort((a, c) => a - c);
   const bounds = new Set(), instrs = [];
-  let pos = 0;
-  for (const i of decode(s.bytes.subarray(from - s.address, stop - s.address))) {
-    for (; pos < i.addr; pos++) bounds.add(from + pos);
-    bounds.add(from + i.addr);
-    pos = i.addr + i.opcode.length / 2;
-    instrs.push([from + i.addr, i.opcode.length / 2]);
-  }
-  bounds.add(from + pos);
+  restarts.forEach((p, k) => {
+    const q = k + 1 < restarts.length ? restarts[k + 1] : stop;
+    let pos = 0;
+    for (const i of decode(s.bytes.subarray(p - s.address, q - s.address))) {
+      for (; pos < i.addr; pos++) bounds.add(p + pos);
+      bounds.add(p + i.addr);
+      pos = i.addr + i.opcode.length / 2;
+      instrs.push([p + i.addr, i.opcode.length / 2]);
+    }
+    for (; p + pos < q; pos++) bounds.add(p + pos);
+    bounds.add(q);
+  });
   const sorted = [...bounds].sort((a, c) => a - c);
   const near = (a) => `${hex(sorted.filter((x) => x < a).pop() ?? from)} and ${hex(sorted.find((x) => x > a) ?? stop)}`;
-  const decodedFrom = `decoded from ${hex(from)}, ${listed !== undefined ? 'a function start the file lists' : `the start of ${first ? first.name : s.name}`}`;
+  // (the start the boundaries at a were decoded from)
+  const decodedFrom = (a) => { const p = restarts.filter((x) => x <= a).pop() ?? from; return `decoded from ${hex(p)}, ${known.get(p)}`; };
   const within = (a) => instrs.find(([x, n]) => x < a && a < x + n);
   const c = within(start);
-  if (!bounds.has(start)) return { error: `range: no instruction starts at ${hex(start)} (${c ? `it is inside the instruction at ${hex(c[0])}, ${c[1]} bytes; ` : ''}${decodedFrom}); the nearest instruction boundaries are ${near(start)}` };
+  if (!bounds.has(start)) return { error: `range: no instruction starts at ${hex(start)} (${c ? `it is inside the instruction at ${hex(c[0])}, ${c[1]} bytes; ` : ''}${decodedFrom(start)}); the nearest instruction boundaries are ${near(start)}` };
   const e = within(end);
-  if (!bounds.has(end) && end !== sEnd) return { error: `range: the end ${hex(end)} is inside ${e ? `the instruction at ${hex(e[0])} (${e[1]} bytes; ${decodedFrom})` : `an instruction (${decodedFrom})`}; the nearest instruction boundaries are ${near(end)}` };
-  // the pieces: the code before the section's first function (if the range starts there), then each function's part
+  if (!bounds.has(end) && end !== sEnd) return { error: `range: the end ${hex(end)} is inside ${e ? `the instruction at ${hex(e[0])} (${e[1]} bytes; ${decodedFrom(end)})` : `an instruction (${decodedFrom(end)})`}; the nearest instruction boundaries are ${near(end)}` };
+  // the pieces: the code before the section's first function (if the range starts there), then each function's part;
+  // each with the known starts inside its part, where objdumpText restarts its decode
   const pieces = [];
   const piece = (fname, address, limit) => {
     const a = Math.max(start, address), z = Math.min(end, limit);
-    if (a < z) pieces.push({ name: fname, section: s.name, address, bytes: s.bytes.subarray(address - s.address, limit - s.address), from: a - address, to: z - address });
+    if (a < z) {
+      const at = restarts.filter((p) => p > a && p < z).map((p) => p - address);
+      pieces.push({ name: fname, section: s.name, address, bytes: s.bytes.subarray(address - s.address, limit - s.address), from: a - address, to: z - address, ...(at.length ? { restarts: at } : {}) });
+    }
   };
   if (!fs.length || start < fs[0].address) piece(s.name, s.address, fs.length ? fs[0].address : sEnd);
   for (let k = 0; k < fs.length && fs[k].address < end; k++) {

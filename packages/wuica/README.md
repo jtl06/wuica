@@ -193,9 +193,9 @@ Diagnostics go to stderr.
 
   `wuica f -range START:END` gives the same code and numbers as
   `objdump -d --start-address=START --stop-address=END f | wuica -loop whole`. START and END must be instruction
-  boundaries (an error names the nearest ones), in one code section; the code is decoded from the start of the function
-  START is in, or from a function start the file lists (`.eh_frame`, Mach-O's `LC_FUNCTION_STARTS`), which a stripped
-  executable keeps. In a relocatable object with several code sections the addresses are those `-funcs` prints (the
+  boundaries (an error names the nearest ones), in one code section; each function's code is decoded from its start,
+  a symbol or a function start the file lists (`.eh_frame`, Mach-O's `LC_FUNCTION_STARTS`), which a stripped
+  executable keeps, so data between functions does not move the boundaries of the next one. In a relocatable object with several code sections the addresses are those `-funcs` prints (the
   sections laid out one after another), not objdump's, which start each section at 0. A range that ends with a branch
   is simulated as a loop; stderr says whether that branch goes to its start.
 
