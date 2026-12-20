@@ -3,6 +3,16 @@
 What changed for a user of the page, the npm package and the API. The model's history is in
 [docs/ACCURACY.md](docs/ACCURACY.md); the commits have the rest.
 
+## Unreleased
+
+- **A chain through memory is named.** When a loop's throughput is set by a value that goes through memory from one iteration
+  to the next (a store that a later load reads), the report has a `Memory chain:` line with its cycles per iteration, the
+  address and the instructions on it. uiCA's own lines are unchanged. It is also in `insights.memoryChains` (`-json`, the
+  library, the API and MCP), in Markdown, in the tables and in `wuica diff`.
+- **`wuica FILE -range START:END`** analyzes the instructions at an address range of an object file or executable (stripped
+  ones too), or of `objdump -d` or `perf annotate --stdio` text, as one block; `START+LENGTH` works too. The library, the API
+  and MCP take `range` in a request.
+
 ## 0.2.0
 
 - **A 16th CPU, `ADL-E`** (Alder Lake E-core): a prototype of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA), like `ZEN3`,
