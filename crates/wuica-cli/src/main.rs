@@ -7,6 +7,10 @@ use wuica::{Engine, Request};
 
 const USAGE_TEMPLATE: &str = "Usage: wuica [options] (HEX | -raw FILE)
 
+This is the engine's reference/test binary: it reads machine code only. The command line to use is the npm package's
+(npx wuica-cli, or node packages/wuica/bin/wuica.js in the repository): assembly text, objdump and perf annotate output,
+object files (-func NAME), several inputs in one table, and wuica diff A B.
+
 Analyzes x86-64 machine code given as hex bytes (e.g. 4801d84801c349ffcf75f5, \"48 01 d8\" or 0x48,0x01,0xd8) or as a
 raw binary file.
 
@@ -28,6 +32,13 @@ Options:
                          gives uiCA's result)
   -compare FILE|-        compare with the reference's results (tools/fuzz; the format of the simulation fixtures, one case
                          per line): one verdict per case as a JSON line";
+
+/// Added to the analyzer's message when the argument is not hex: where such input is read
+const NOT_HEX: &str = "This binary reads machine code only (hex digits, or -raw FILE). For assembly text, objdump output or an object file use \
+                       the npm package's command line: npx wuica-cli FILE (in the repository: node packages/wuica/bin/wuica.js FILE).";
+const NOT_HEX_FILE: &str = "The argument names a file, and this binary reads machine code only (hex digits, or -raw FILE for a file of bare code). \
+                            For an assembly or object file use the npm package's command line: npx wuica-cli FILE (in the repository: node \
+                            packages/wuica/bin/wuica.js FILE).";
 
 /// The help text, with the default window of wuica-core
 fn usage() -> String {
@@ -120,7 +131,10 @@ fn main() {
     if request.details && !json {
         eprintln!("-details: shown only with -json; ignored");
     }
-    request.hex = normalize_hex(&hex).unwrap_or(hex); // anything else: the analyzer's own message
+    let normalized = normalize_hex(&hex);
+    // not machine code as hex: an assembly or object file, or assembly text, which the npm package's command line reads
+    let other_input = normalized.is_none().then(|| if std::path::Path::new(&hex).is_file() { NOT_HEX_FILE } else { NOT_HEX });
+    request.hex = normalized.unwrap_or(hex); // anything else: the analyzer's own message
     request.arch = resolve_arch(&request.arch, engine.uarch().unwrap().configs.keys()).unwrap_or_else(|| fail(&format!("unknown microarchitecture: {} (see -arch list)", request.arch)));
     let table = engine.table_name(&request.arch).unwrap().to_string();
     let table_path = data_dir.join("arch").join(format!("{table}.json"));
@@ -128,7 +142,7 @@ fn main() {
     engine.load_arch(&table, &table_json).unwrap_or_else(|e| fail(&e));
 
     match engine.analyze(&request) {
-        Err(e) => fail(&e),
+        Err(e) => fail(&other_input.map_or(e.clone(), |hint| format!("{e}\n{hint}"))),
         Ok(response) => {
             if json {
                 println!("{}", serde_json::to_string(&response).unwrap());
