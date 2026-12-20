@@ -1,0 +1,25 @@
+
+kernels.macho.exe:	file format mach-o 64-bit x86-64
+
+Disassembly of section __TEXT,__text:
+
+00000001000002f0 <_dot>:
+100000320: c5 fa 10 0c 8f              	vmovss	(%rdi,%rcx,4), %xmm1
+100000325: c5 fa 10 54 8f 04           	vmovss	0x4(%rdi,%rcx,4), %xmm2
+10000032b: c4 e2 79 99 0c 8e           	vfmadd132ss	(%rsi,%rcx,4), %xmm0, %xmm1 ## xmm1 = (xmm1 * mem) + xmm0
+100000331: c4 e2 69 b9 4c 8e 04        	vfmadd231ss	0x4(%rsi,%rcx,4), %xmm2, %xmm1 ## xmm1 = (xmm2 * mem) + xmm1
+100000338: c5 fa 10 44 8f 08           	vmovss	0x8(%rdi,%rcx,4), %xmm0
+10000033e: c4 e2 71 99 44 8e 08        	vfmadd132ss	0x8(%rsi,%rcx,4), %xmm1, %xmm0 ## xmm0 = (xmm0 * mem) + xmm1
+100000345: c5 fa 10 4c 8f 0c           	vmovss	0xc(%rdi,%rcx,4), %xmm1
+10000034b: c4 e2 79 99 4c 8e 0c        	vfmadd132ss	0xc(%rsi,%rcx,4), %xmm0, %xmm1 ## xmm1 = (xmm1 * mem) + xmm0
+100000352: c5 fa 10 44 8f 10           	vmovss	0x10(%rdi,%rcx,4), %xmm0
+100000358: c4 e2 71 99 44 8e 10        	vfmadd132ss	0x10(%rsi,%rcx,4), %xmm1, %xmm0 ## xmm0 = (xmm0 * mem) + xmm1
+10000035f: c5 fa 10 4c 8f 14           	vmovss	0x14(%rdi,%rcx,4), %xmm1
+100000365: c4 e2 79 99 4c 8e 14        	vfmadd132ss	0x14(%rsi,%rcx,4), %xmm0, %xmm1 ## xmm1 = (xmm1 * mem) + xmm0
+10000036c: c5 fa 10 54 8f 18           	vmovss	0x18(%rdi,%rcx,4), %xmm2
+100000372: c4 e2 71 99 54 8e 18        	vfmadd132ss	0x18(%rsi,%rcx,4), %xmm1, %xmm2 ## xmm2 = (xmm2 * mem) + xmm1
+100000379: c5 fa 10 44 8f 1c           	vmovss	0x1c(%rdi,%rcx,4), %xmm0
+10000037f: c4 e2 69 99 44 8e 1c        	vfmadd132ss	0x1c(%rsi,%rcx,4), %xmm2, %xmm0 ## xmm0 = (xmm0 * mem) + xmm2
+100000386: 48 83 c1 08                 	addq	$0x8, %rcx
+10000038a: 48 39 ca                    	cmpq	%rcx, %rdx
+10000038d: 75 91                       	jne	0x100000320 <_dot+0x30>

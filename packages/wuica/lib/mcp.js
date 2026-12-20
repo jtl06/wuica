@@ -28,7 +28,7 @@ const ASSUMPTIONS =
 const INPUT_NOTE =
   'The block: `source` (x86-64 assembly, Intel or AT&T, detected; a whole function, gcc/clang -S or objdump -d output ' +
   'is fine: its innermost loop is analyzed (the widest vector loop, else the largest); `loop` picks another: "whole", an index or a label; `func` one ' +
-  "function's) or `hex` (machine code).";
+  "function's; `range` an address range of objdump text) or `hex` (machine code).";
 
 const ERRORS_NOTE = 'A failure is a tool error {code, error, stderr}: 1 bad request, 2 assembler error (positioned stderr), 3 analysis failed.';
 
@@ -47,6 +47,7 @@ const codeShape = {
     anyOf: [{ type: 'string', enum: ['auto', 'whole'] }, { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }, { type: 'string', minLength: 1 }],
   },
   func: str('only the loops of this function (a label of `source`)', { minLength: 1 }),
+  range: str('objdump -d or perf annotate text: analyze the instructions at these addresses as one block instead of a loop: "START:END" (END excluded) or "START+LENGTH", hex addresses (0x optional), LENGTH in bytes; START and END must be instruction boundaries', { minLength: 1 }),
 };
 
 const int = (description, minimum, maximum) => ({ description, type: 'integer', minimum, maximum });

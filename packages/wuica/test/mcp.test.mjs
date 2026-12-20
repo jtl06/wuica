@@ -156,6 +156,21 @@ test('analyze: a whole function with loop (auto, whole), and ; comments', async 
   for (const t of ['analyze', 'what_if', 'compare_archs']) assert.ok(tools.find((x) => x.name === t).inputSchema.properties.loop, t);
 });
 
+test('analyze: an address range of objdump text (range)', async () => {
+  const od = '0000000000000000 <f>:\n   0:\tb9 64 00 00 00 \tmov ecx, 0x64\n   5:\t48 01 d8 \tadd rax, rbx\n   8:\t48 ff c9 \tdec rcx\n   b:\t75 f8 \tjne 5 <f+0x5>\n   d:\tc3 \tret\n';
+  const r = await call('analyze', { source: od, range: '5:d', format: 'json' });
+  assert.equal(r.json.code, 0);
+  assert.deepEqual([r.json.loop.name, r.json.loop.range, r.json.instructions.length], ['range 0x5:0xd', { start: 5, end: 13, branchTo: 5 }, 3]);
+  const bad = await call('analyze', { source: od, range: '6:d' });
+  assert.equal(bad.isError, true);
+  assert.match(bad.json.error, /^range: no instruction starts at 0x6/);
+  const d = await call('diff_blocks', { a: { source: od, range: '5:d' }, b: { source: od, range: '0:d' } });
+  assert.equal(d.json.code, 0);
+  const { tools } = await client.listTools();
+  for (const t of ['analyze', 'what_if', 'compare_archs']) assert.ok(tools.find((x) => x.name === t).inputSchema.properties.range, t);
+  assert.ok(tools.find((x) => x.name === 'diff_blocks').inputSchema.properties.a.properties.range);
+});
+
 test('analyze errors are tool errors', async () => {
   const r = await call('analyze', { source: 'frobnicate rax', arch: 'SKL' });
   assert.equal(r.isError, true);

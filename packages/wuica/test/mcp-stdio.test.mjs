@@ -34,7 +34,7 @@ test('the SDK client: initialize, ping, tools/list, every tool, errors', async (
   // invalid arguments: a tool error the model can act on
   const bad = await client.callTool({ name: 'analyze', arguments: { hex: '4801d8', bogus: 1 } });
   assert.equal(bad.isError, true);
-  assert.equal(bad.content[0].text, 'Invalid arguments for tool analyze: arguments: unknown key "bogus" (known: arch, source, hex, syntax, loop, func, options, format, details)');
+  assert.equal(bad.content[0].text, 'Invalid arguments for tool analyze: arguments: unknown key "bogus" (known: arch, source, hex, syntax, loop, func, range, options, format, details)');
   // the option ranges are the library's (API.md, "Option ranges per interface"): any integer, not a fraction
   const range = await client.callTool({ name: 'analyze', arguments: { hex: '4801d8', options: { alignmentOffset: 1.5 } } });
   assert.equal(range.content[0].text, 'Invalid arguments for tool analyze: options.alignmentOffset: expected an integer, got 1.5');

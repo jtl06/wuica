@@ -273,7 +273,8 @@ is not in the listing. gcc's `view` operand of `.loc`, which LLVM rejects, is dr
 
 For an analysis, pasted assembly goes through `web/js/loop-find.js` before the regions above (the npm package has a copy
 in `packages/wuica/lib/web`). The option is `loop`: `"auto"` (the default), `"whole"` (never pick a loop), the index of a
-loop (0-based: the deepest first, then in code order) or its label; `func` keeps only one function's loops. When the choice
+loop (0-based: the deepest first, then in code order) or its label; `func` keeps only one function's loops; `range`
+(objdump or perf annotate text, not on the page) analyzes an address range instead (see the npm package's API.md). When the choice
 matters, the page shows it as a select in the input's row of controls, with the analyzed loop as
 `loop 2 of 4 · .LBB0_4 · auto` (`auto` when the default picked it). When something other than the whole text was analyzed,
 the API returns `loop: {index, count, name, line, endLine, lines?, address?, alignmentOffset?}`, where `lines` is the source

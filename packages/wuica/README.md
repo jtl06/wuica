@@ -94,6 +94,7 @@ wuica psum.s -loops                  # list the loops; -loop .LBB0_12 or -func p
 wuica psum.s -whatif -per 8          # what-if variants; cycles per element (8 elements per iteration)
 wuica psum.s -variants align,acc4    # these variants only; align: the 64 alignment offsets (min, median, max)
 wuica dot.o -func dot                # an object file (ELF or Mach-O x86-64); -funcs lists its functions
+wuica prog -range 0x401030:0x401085  # the code at these addresses (END excluded; or START+LENGTH) as one block
 wuica a.s b.s c.o -arch SKL,ZEN3     # several inputs: one table, a row per file and CPU
 wuica -files list.txt -TPonly        # the names from a file (- for stdin): file<TAB>cycles lines
 wuica *.s -json                      # {code, files: [{file, ...}]}, each entry as a single run's JSON
@@ -172,10 +173,14 @@ Diagnostics go to stderr.
   `-raw FILE` (bare machine code).
 - **Object files.** wuica reads an ELF or Mach-O x86-64 object, executable or shared object directly. Give a large
   executable a `-func`: with it, a 2.6 MB static executable takes 0.2 s; without it, the whole file is read, which
-  takes minutes and can fail. COFF is not supported yet; use `llvm-objdump -d f.obj | wuica`.
+  takes minutes and can fail. `-range START:END` (hex addresses, END excluded) analyzes the instructions at those
+  addresses as one block, for a hot spot from a profiler or a stripped executable; only the code from the start of its
+  function is decoded, so it is as fast as `-func` (a stripped file without `.eh_frame` is decoded from the start of
+  its code section: about 1 s for 1.5 MB). It also takes objdump and perf annotate text. COFF is not supported yet; use
+  `llvm-objdump -d f.obj | wuica`.
 
   <details>
-  <summary>Functions and loops in object files, duplicate names, arm64 objects</summary>
+  <summary>Functions and loops in object files, duplicate names, arm64 objects, address ranges</summary>
 
   The analyzer decodes its code into the text `llvm-objdump -d` prints, so `wuica dot.o` and `objdump -d dot.o | wuica`
   pick the same loop and give the same numbers. `-func NAME` takes the symbol (without Mach-O's `_`) or a unique part
@@ -185,6 +190,14 @@ Diagnostics go to stderr.
   is listed with its address as `NAME.0xADDR`; `-func NAME` then lists them, and `-func NAME.0xADDR` picks one. For an
   arm64 object (what a Mac compiles by default), wuica says so and how to compile for x86-64 (`clang -arch x86_64 -c`,
   or `--target=x86_64-linux-gnu`).
+
+  `wuica f -range START:END` gives the same code and numbers as
+  `objdump -d --start-address=START --stop-address=END f | wuica -loop whole`. START and END must be instruction
+  boundaries (an error names the nearest ones), in one code section; each function's code is decoded from its start,
+  a symbol or a function start the file lists (`.eh_frame`, Mach-O's `LC_FUNCTION_STARTS`), which a stripped
+  executable keeps, so data between functions does not move the boundaries of the next one. In a relocatable object with several code sections the addresses are those `-funcs` prints (the
+  sections laid out one after another), not objdump's, which start each section at 0. A range that ends with a branch
+  is simulated as a loop; stderr says whether that branch goes to its start.
 
   </details>
 
@@ -289,7 +302,8 @@ Methods never throw for bad input: they resolve to a failure `{code, error, stde
 `createWuica({ dataDir })` reads the tables from another directory: `uarch.json` and the binary `arch/<NAME>.bin`,
 plain or `.br`. The analyzer that ships reads no JSON tables; the repository's `tools/encode-tables.sh IN_DIR OUT_DIR`
 converts a uiCA export's `arch/<NAME>.json`. `w.disassemble(bytes)` turns an object file into the text `analyze` reads
-(with `{func}`, the text of that function alone). TypeScript declarations are included (`index.d.ts`).
+(with `{func}`, the text of that function alone; with `{range}`, that of an address range, which `analyze` takes with
+the same `range`). TypeScript declarations are included (`index.d.ts`).
 
 `compare`, `analyzeMany(arch, requests)` and `compareMany(requests, {archs})` use worker threads when the work is large
 enough. `createWuica({ threads: N })` or the environment variable `WUICA_THREADS=N` uses up to N threads (at most one

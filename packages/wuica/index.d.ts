@@ -83,14 +83,14 @@ export interface LoopInfo {
   index: number | null;
   /** The number of loops in the text. */
   count: number;
-  /** "loop .L3", "loop 0x10" (objdump), "body" or "whole". */
+  /** "loop .L3", "loop 0x10" (objdump), "body", "whole" or "range 0x30:0x9f" (request.range). */
   name: string;
   /** Its first and last line in the source (null: the whole text). */
   line: number | null;
   endLine: number | null;
   /** The source line of each of its instructions, in order (a picked loop or body): row k of the analysis is line lines[k]. */
   lines?: number[];
-  /** The function it is in, its nesting depth and its instruction count (for a loop). */
+  /** The function it is in, its nesting depth and its instruction count (for a loop; a range: the function and count). */
   function?: string | null;
   depth?: number;
   instructions?: number;
@@ -98,13 +98,19 @@ export interface LoopInfo {
   address?: number;
   /** The alignment offset from the addresses (objdump input): used unless options.alignmentOffset is given. */
   alignmentOffset?: number;
+  /** request.range: its addresses (end excluded), and the target of its last instruction if that is a jump (else null). */
+  range?: { start: number; end: number; branchTo: number | null };
 }
+
+/** An address range of objdump text or an object file: "START:END" (END excluded) or "START+LENGTH", the addresses in
+ * hex (0x optional), LENGTH in bytes (decimal, or hex with 0x); or {start, end}. */
+export type AddressRange = string | { start: number; end: number };
 
 /** The code: exactly one of `source` (assembly; `asm` is accepted as an alias) and `hex` (machine code). */
 export type CodeRequest =
-  | { source: string; asm?: undefined; hex?: undefined; syntax?: Syntax; loop?: LoopChoice; func?: string }
-  | { asm: string; source?: undefined; hex?: undefined; syntax?: Syntax; loop?: LoopChoice; func?: string }
-  | { hex: string | Uint8Array; source?: undefined; asm?: undefined; syntax?: Syntax; loop?: LoopChoice };
+  | { source: string; asm?: undefined; hex?: undefined; syntax?: Syntax; loop?: LoopChoice; func?: string; range?: AddressRange }
+  | { asm: string; source?: undefined; hex?: undefined; syntax?: Syntax; loop?: LoopChoice; func?: string; range?: AddressRange }
+  | { hex: string | Uint8Array; source?: undefined; asm?: undefined; syntax?: Syntax; loop?: LoopChoice; range?: undefined };
 
 /** Body of POST /api/analyze/<arch>. */
 export type AnalyzeRequest = CodeRequest & { options?: AnalysisOptions };
@@ -328,7 +334,7 @@ export interface Wuica {
   analyze(request: AnalyzeRequest & { arch?: string }): Promise<AnalyzeResult | Failure>;
   /** The machine code an analysis of assembly text gets (as the web page reads it: the loop of a whole function, objdump
    * lines, exits as not taken, ';' comments, a marked region); `bytes` and `hex` of the analyzed code, `loop` what was picked. */
-  machineCode(source: string, syntax?: Syntax, loop?: LoopChoice, func?: string | null): Promise<{ code: 0; hex: string; bytes: Uint8Array; stderr: StderrLine[]; loop: LoopInfo | null } | Failure>;
+  machineCode(source: string, syntax?: Syntax, loop?: LoopChoice, func?: string | null, range?: AddressRange | null): Promise<{ code: 0; hex: string; bytes: Uint8Array; stderr: StderrLine[]; loop: LoopInfo | null } | Failure>;
   /** POST /api/compare: one block on several microarchitectures (default: all of archs()); assembled once. The
    * microarchitectures are analyzed on worker threads (CreateOptions.threads); the response is the same either way. */
   compare(request: CompareRequest): Promise<CompareResult | Failure>;
@@ -344,8 +350,11 @@ export interface Wuica {
    * (exact, without Mach-O's "_", or a unique part of a name) and returned as `func`. A name the file gives several
    * functions (static functions of different source files, .cold parts) is NAME.0xADDR, `symbol` the name in the file;
    * `func` set to that name alone is a Failure that lists them. With `func`, `text` is that function's alone (a
-   * function of one instruction: with its neighbor), whose loops are the whole text's loops that lie in it. */
-  disassemble(bytes: Uint8Array, options?: { name?: string; func?: string | null }): { code: 0; text: string; format: string; functions: { name: string; section: string; address: number; size: number; symbol?: string }[]; func?: string } | Failure;
+   * function of one instruction: with its neighbor), whose loops are the whole text's loops that lie in it. With `range`
+   * (not with `func`), `text` is the instructions at those addresses alone (as llvm-objdump --start-address
+   * --stop-address prints them; analyze() takes it with the same `range`), and `range` the addresses; START and END
+   * must be instruction boundaries of one code section, or it is a Failure that names the nearest ones. */
+  disassemble(bytes: Uint8Array, options?: { name?: string; func?: string | null; range?: AddressRange | null }): { code: 0; text: string; format: string; functions: { name: string; section: string; address: number; size: number; symbol?: string }[]; func?: string; range?: { start: number; end: number } } | Failure;
   /** GET /api/archs: in order of release (uiCA's ablation variants, ids with "_", are left out). */
   archs(): ArchInfo[];
   archs(fields: ArchField[] | string): Partial<ArchInfo>[];

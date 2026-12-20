@@ -26,6 +26,9 @@
 //     symbol is defined right after the analyzed code (stubs), so they assemble, short, as a compiler would emit them.
 //     An undefined target of a jmp is a warning (it is encoded as a 32-bit jump to an external symbol).
 //   - alignment: the analyzed code's address modulo 64, when the text has addresses.
+//   - range (objdump or perf annotate text): the instructions at addresses START to END (END excluded) as one block, as
+//     objdump --start-address --stop-address would print them; the other lines are left out (blank, so that lines keep
+//     their numbers) and no loop is picked. START and END must be instruction boundaries of the text.
 
 // (white space before them within their line: \s also matches line ends, and ^\s* would read every empty line that
 // follows each line start again; the lines these match are the same)
@@ -121,6 +124,24 @@ const OD_HEADER = /^\s*[0-9a-fA-F]+\s+<[^>]*>:\s*$/;
 const OD_NOISE = /^\s*(?:Disassembly of section\b.*|\S.*:\s+file format\s.*|[0-9a-fA-F]+:\s+R_X86_64_\S+.*|\.\.\.)\s*$/;
 const OD_BRANCH = /^((?:\S+\s+)*?)(j[a-z]{1,4}|jmp[lqw]?|call[lqw]?|loop[a-z]{0,2}|xbegin)(\s+)(?:0x)?([0-9a-fA-F]+)(?:\s*<[^>]*>)?\s*(?:#.*)?$/i;
 
+// An address range: "START:END" (END excluded) or "START+LENGTH", the addresses in hex as objdump prints them (0x
+// optional), LENGTH a byte count (decimal, or hex with 0x); or {start, end} (numbers). -> {start, end} or {error}.
+export function parseRange(v) {
+  const hex = (s) => (/^(?:0x)?[0-9a-f]+$/i.test(s) ? parseInt(s.replace(/^0x/i, ''), 16) : NaN);
+  const len = (s) => (/^0x[0-9a-f]+$/i.test(s) ? parseInt(s.slice(2), 16) : /^\d+$/.test(s) ? Number(s) : NaN);
+  let start, end;
+  if (v !== null && typeof v === 'object' && !Array.isArray(v)) ({ start, end } = v);
+  else if (typeof v === 'string') {
+    const m = /^\s*([^:+\s]+)\s*([:+])\s*([^:+\s]+)\s*$/.exec(v);
+    if (m) { start = hex(m[1]); end = m[2] === ':' ? hex(m[3]) : start + len(m[3]); }
+  }
+  const ok = (x) => Number.isSafeInteger(x) && x >= 0;
+  if (!ok(start) || !ok(end)) return { error: `range: ${JSON.stringify(v)} is not START:END or START+LENGTH (hex addresses, 0x optional; END excluded; LENGTH in bytes)` };
+  if (end <= start) return { error: `range: ${rangeName({ start, end })} is empty (END must be after START)` };
+  return { start, end };
+}
+export const rangeName = ({ start, end }) => `0x${start.toString(16)}:0x${end.toString(16)}`;
+
 // The byte column at the start of `rest` (objdump: two hex digits separated by single spaces, ended by a tab or two
 // spaces, or by the end of the line on a continuation line): {bytes, rest}.
 function byteColumn(rest) {
@@ -134,8 +155,10 @@ const ONE_BYTE = /^(?:push|pop|xchg|in|out|ins\w*|outs\w*|stos\w*|lods\w*|movs\w
 
 // {text, objdump: true, addresses: Map line -> address, bytes: Map line -> the line as .byte, sources: Map line -> the
 // source line in force (objdump -dS, -S: the interleaved source text, llvm-objdump's after "; ")} or {objdump: false}.
-/** @returns {any} */
-export function fromObjdump(text) {
+// cut ({start, end}: a range): only the instructions at START to END (the others blank), and `range` (cutRange), or
+// {objdump: true, error}.
+/** @param {string} text @param {{start: number, end: number} | null} [cut] @returns {any} */
+export function fromObjdump(text, cut = null) {
   const lines = normalizeText(text).split('\n');
   let header = false, symbolic = false, column = false, increasing = true, other = 0, plausible = true;
   const rows = [];
@@ -153,7 +176,8 @@ export function fromObjdump(text) {
     last = a;
     rows.push({ a, rest: bc.rest });
   }
-  if (rows.length < 2 || !increasing) return { objdump: false };
+  // (a range of one instruction: the header line of its function says it is objdump text)
+  if (rows.length < (cut && header ? 1 : 2) || !increasing) return { objdump: false };
   if (!(header || column || symbolic)) {
     // weak evidence ("40: crc32 ..."): every line address-prefixed, at least three, the steps fit the instructions
     // (an instruction with operands takes at least 2 bytes, at most 15), no branch to a GNU numeric label (1b, 1f)
@@ -188,6 +212,13 @@ export function fromObjdump(text) {
   let above = null;
   for (const p of parsed) {
     if (p.kind === 'more') { if (above) for (const b of p.bytes) above.bytes.push(b); } else above = p.kind === 'instr' && p.bytes ? p : null;
+  }
+  /** @type {any} */
+  let range = null;
+  if (cut) {
+    const r = cutRange(parsed, lines, cut);
+    if (r.error) return { objdump: true, error: r.error };
+    range = r.range;
   }
   const at = new Set(parsed.filter((p) => p.kind === 'instr').map((p) => p.address));
   const targets = new Set();
@@ -227,7 +258,48 @@ export function fromObjdump(text) {
     if (p.bytes?.length) byteMap.set(k + 1, `${p.indent}${label}.byte ${p.bytes.map((b) => '0x' + b.toString(16).padStart(2, '0')).join(', ')}`);
     return `${p.indent}${label}${p.text}`;
   });
-  return { objdump: true, text: out.join('\n'), addresses, bytes: byteMap, sources };
+  return { objdump: true, text: out.join('\n'), addresses, bytes: byteMap, sources, ...(range ? { range } : {}) };
+}
+
+const hexAddr = (a) => `0x${a.toString(16)}`;
+
+// A range of objdump text (fromObjdump's parsed lines): the instruction lines outside START..END become blank. START
+// must be where an instruction of the text starts, END where one starts or ends (or past the last one of unknown length:
+// no byte column). -> {range: {start, end, instructions, function (the header before its first instruction), branchTo
+// (the target of its last instruction if that is a jump), line, endLine}} or {error}.
+function cutRange(parsed, lines, { start, end }) {
+  const name = rangeName({ start, end });
+  const ins = [];
+  /** @type {string | null} */
+  let fn = null;
+  parsed.forEach((p, k) => {
+    const h = /^\s*[0-9a-fA-F]+\s+<([^>+]+)(?:\+0x[0-9a-fA-F]+)?>:\s*$/.exec(lines[k]);
+    if (h) fn = h[1];
+    if (p.kind === 'instr') ins.push({ p, line: k + 1, a: p.address, n: p.bytes?.length || null, fn });
+  });
+  const sorted = [...ins].sort((x, y) => x.a - y.a);
+  // the length of an instruction without its bytes: up to the next address (an instruction is at most 15 bytes)
+  sorted.forEach((x, i) => { if (!x.n && i + 1 < sorted.length && sorted[i + 1].a > x.a && sorted[i + 1].a - x.a <= 15) x.n = sorted[i + 1].a - x.a; });
+  const inside = ins.filter((x) => x.a >= start && x.a < end);
+  const seen = new Set();
+  if (inside.some((x) => seen.has(x.a) || !seen.add(x.a))) return { error: `range: the text has the addresses of ${name} more than once (every section of a relocatable object starts at 0): give the object file, or the text of one section` };
+  const lo = sorted[0].a, hi = sorted.reduce((m, x) => Math.max(m, x.a + (x.n ?? 1)), 0);
+  if (start < lo || start >= hi) return { error: `range: ${hexAddr(start)} is not in the code of the text (${hexAddr(lo)} to ${hexAddr(hi)})` };
+  if (end > hi) return { error: `range: ${name} ends after the code of the text (its last instruction ends at ${hexAddr(hi)})` };
+  const bounds = [...new Set(sorted.flatMap((x) => (x.n ? [x.a, x.a + x.n] : [x.a])))].sort((x, y) => x - y);
+  const near = (a) => `${hexAddr(bounds.filter((b) => b < a).pop() ?? lo)} and ${hexAddr(bounds.find((b) => b > a) ?? hi)}`;
+  const within = (a) => sorted.find((x) => x.n && x.a < a && a < x.a + x.n);
+  if (!ins.some((x) => x.a === start)) {
+    const c = within(start);
+    return { error: `range: no instruction starts at ${hexAddr(start)}${c ? ` (it is inside the instruction at ${hexAddr(c.a)}, ${c.n} bytes)` : ''}; the nearest instruction boundaries are ${near(start)}` };
+  }
+  const c = within(end);
+  if (c) return { error: `range: the end ${hexAddr(end)} is inside the instruction at ${hexAddr(c.a)} (${c.n} bytes); the nearest instruction boundaries are ${near(end)}` };
+  for (const x of ins) if (x.a < start || x.a >= end) x.p.kind = 'blank';
+  const last = inside[inside.length - 1];
+  const b = OD_BRANCH.exec(last.p.text);
+  const branchTo = b && (JCC.test(b[2]) || JMP.test(b[2])) ? parseInt(b[4], 16) : null;
+  return { range: { start, end, instructions: inside.length, function: inside[0].fn, branchTo, line: inside[0].line, endLine: last.line } };
 }
 
 // ---- perf annotate --------------------------------------------------------------------------------------------------
@@ -856,27 +928,40 @@ export function functionBody(s) {
 }
 
 // What to analyze: see the top. text: the pasted assembly; loop: 'auto' (default), 'whole', or the index of a loop.
-// Returns {text, objdump, loops: [{begin, end, label}], choice: index | 'body' | null, choosable (there is code around the
+// range: an address range (parseRange), analyzed instead of a loop (objdump text).
+// Returns {text, objdump, loops: [{begin, end, label}], choice: index | 'body' | 'range' | null, choosable (there is code around the
 //   loop or the body: a choice matters), pick: {begin, end, lines: [the line of each instruction]} | null,
 //   body: {begin, end} | null, alignment: number | null, address: number | null, stubs: [names], lines: [the line of each
 //   instruction of the text],
 //   notes: [{line, column, severity, message}], fallback: Map line -> text, error?}
 /**
  * @param {string} text
- * @param {{loop?: string | number, func?: string | null}} [opts]
+ * @param {{loop?: string | number, func?: string | null, range?: string | {start: number, end: number} | null}} [opts]
  * @returns {any}
  */
-export function preparePaste(text, { loop = 'auto', func = null } = {}) {
+export function preparePaste(text, { loop = 'auto', func = null, range = null } = {}) {
   const pf = fromPerfAnnotate(normalizeText(text).replace(/^﻿/, ''));
   if (pf.stdio2) return { error: 'input: this is perf annotate --stdio2 output, which has no addresses: use perf annotate --stdio', loops: [] };
   let t = leadingSemicolons(pf.perf ? pf.text : normalizeText(text).replace(/^﻿/, ''));
-  const od = fromObjdump(t);
+  // range: the instructions at its addresses, instead of a loop
+  /** @type {any} */
+  let cut = null;
+  if (range !== null && range !== undefined) {
+    cut = parseRange(range);
+    if (cut.error) return { error: cut.error, loops: [] };
+    if (func !== null && func !== undefined && func !== '') return { error: 'range: not with func (the range says what is analyzed)', loops: [] };
+    if (loop !== 'auto' && loop !== 'whole') return { error: `range: not with loop ${JSON.stringify(loop)} (the range says what is analyzed)`, loops: [] };
+  }
+  const od = fromObjdump(t, cut);
+  if (cut && !od.objdump) return { error: 'range: the text has no addresses (a range needs objdump -d or perf annotate --stdio output, or an object file)', loops: [] };
+  if (od.error) return { error: od.error, loops: [] };
   if (od.objdump) t = od.text;
   // code sections other than .text (gcc's main in .text.startup, -ffunction-sections): into .text, which the assembler
   // returns (the statement keeps its line; it is the same layout as one .text)
   t = t.replace(/^([ \t]*)\.(?:section|pushsection)[ \t]+"?\.text\.[^\n#;]*/gm, (m, ind) => (/^\s*\.push/.test(m) ? `${ind}.pushsection .text` : `${ind}.text`));
   const s = scan(t);
   const marked = MARKER.test(t) || IACA.test(t);
+  if (cut && marked) return { error: 'range: not with a marked region (LLVM-MCA-BEGIN, wuica-begin or IACA markers)', loops: [] };
   const all = findLoops(s);
   let loops = marked ? [] : all;
   // -func: the loops of one function
@@ -943,7 +1028,13 @@ export function preparePaste(text, { loop = 'auto', func = null } = {}) {
     out.error = `loop: ${loop} is not the index of a loop (0-based; the text has ${loops.length === 0 ? 'none' : `${loops.length}: 0 to ${loops.length - 1}`})`;
     return out;
   }
-  if (!marked) {
+  if (cut) {
+    // the range: what is left of the text (no loop or body picked from it)
+    out.choice = 'range';
+    out.choosable = true;
+    out.range = od.range;
+    out.pick = { begin: od.range.line, end: od.range.endLine, lines: code.filter((x) => x.line >= od.range.line && x.line <= od.range.endLine).map((x) => x.line) };
+  } else if (!marked) {
     // choosable: there is code around the loop (or a prologue around the body), so the choice matters
     if (loops.length) out.choosable = !(loops.length === 1 && code.every((x) => x.line >= loops[0].begin && x.line <= loops[0].end));
     else {
@@ -1013,6 +1104,7 @@ export function replacesText(before, after) {
 // The loops as the page's chip names them: "loop .L3", "loop 0x10", "body".
 export function loopName(prep) {
   if (prep.choice === 'body') return 'body';
+  if (prep.choice === 'range') return `range ${rangeName(prep.range)}`;
   if (prep.choice === null) return null;
   return `loop ${prep.loops[prep.choice].label}`;
 }
