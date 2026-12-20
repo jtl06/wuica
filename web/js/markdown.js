@@ -13,7 +13,7 @@
 // generator here that takes its model and builds its text with the exported building blocks: table(head, rows, align),
 // code(text), text(s), fence(text, lang), cycles(v), signedCycles(v), uopValue(v).
 
-import { insights, boundModel, blame, topRows } from './bound-core.js';
+import { insights, boundModel, blame, topRows, memoryChains, memoryChainName, memoryChainText } from './bound-core.js';
 import { compareResponses, cycles, signed, signedCycles, MINOR } from './ab-diff.js';
 import { branchLabels, analyzedLines } from './branch-label.js';
 import { shownOutcome } from './whatif-core.js';
@@ -81,6 +81,9 @@ const cell = (row, label) => (row.kind === 'instr' ? code(label) : text(label));
 
 // ---- one result -----------------------------------------------------------------------------------------------------
 
+// "memory chain `[rbp+0x20]` 6.00" (an address as code: `*` in "[rdi+rcx*8]")
+const mdChainName = (c) => `memory chain ${code(c.address)} ${f2(c.cycles)}`;
+
 // "Issue 3.50" (per element with `per`): the largest limit(s), the nearest bound when uiCA names no bottleneck
 function nearest(r, per = 1) {
   const lims = (r?.limits ?? []).map((l) => ({ name: l.name, tp: Number(l.tp) })).filter((l) => Number.isFinite(l.tp));
@@ -108,7 +111,8 @@ export function headline(r, meta = {}) {
   const strike = (t) => (bad ? `~~${t}~~` : t);
   const head = (per > 1 ? `**${strike(cycles(tp / per))} cycles/element** (${f2(tp)} cycles/iteration, ${per} elements per iteration)` : `**${strike(f2(tp))} cycles/iteration**`)
     + (bad ? ` (not a result: ${text(bad.reason)})` : '');
-  const bn = r.bottlenecks?.length ? r.bottlenecks.join(', ') : `unknown${nearest(r, per) ? ` · nearest ${nearest(r, per)}` : ''}`;
+  const mc = memoryChains(r)[0];
+  const bn = r.bottlenecks?.length ? r.bottlenecks.join(', ') : `unknown${mc ? ` · ${mdChainName(mc)}` : nearest(r, per) ? ` · nearest ${nearest(r, per)}` : ''}`;
   return `${head} · ${text(meta.archTitle ?? meta.arch ?? r.arch)} · ${r.mode === 'loop' ? 'loop' : 'unrolled'}${bad ? '' : ` · bottleneck: ${bn}`}`;
 }
 
@@ -124,7 +128,7 @@ export function uopTable(r, meta = {}) {
 }
 
 // The whole result: the headline, the limits, the next limit, what the model does not simulate (caveats), the
-// critical chain, the uop table, the code (if given), a link (if given). A failure: its error and stderr lines.
+// critical chain, the chains through memory, the uop table, the code (if given), a link (if given). A failure: its error and stderr lines.
 //   meta: {arch, archTitle, per, insights (bound-core.js insights(r, config), e.g. the library's w.insights(r)) or config
 //          (the CPU's configuration in uarch.json, for the caveats), shown | src | source (shownLabels), code, lang, link,
 //          title (a heading)}
@@ -156,6 +160,7 @@ export function report(r, meta = {}) {
     const lat = ins.chain.reduce((s, e) => s + (Number(e.latency) || 0), 0);
     blocks.push(`critical chain (${lat} cycle${lat === 1 ? '' : 's'} of latency): ${ins.chain.map((e) => `${code(labels[e.index] ?? e.instr)} (${text(e.operand)}, ${e.latency})`).join(' → ')}`);
   }
+  for (const c of ins?.memoryChains ?? []) blocks.push(`memory chain: ${memoryChainText({ ...c, address: code(c.address) }, (x) => code(labels[x.index] ?? x.instr), '→')}`);
   blocks.push(uopTable(r, { shown: labels }));
   if (meta.code) blocks.push(fence(meta.code, meta.lang ?? 'asm'));
   if (meta.link) blocks.push(`[open in wuica](${meta.link})`);
@@ -189,14 +194,15 @@ export function cpuTable(input, opts = {}) {
       if (r.code) { rows.push([...lead, text(r.arch ?? ''), text(r.name ?? ''), String(r.year ?? ''), '-', ...(per ? ['-'] : []), `error: ${text(String(r.error).split('\n')[0])}`, '']); return; }
       // a CPU that cannot run the code (caveats.js cannotRun): its number struck through, and why (no bottleneck, no caveats)
       const bad = cannotRunOf(r, {});
-      const bn = bad ? '-' : r.bottlenecks?.length ? r.bottlenecks.join(', ') : nearest(r) ? `- (nearest ${nearest(r).replace(/ [\d.]+$/, '')})` : '-';
+      const mc = memoryChains(r)[0];
+      const bn = bad ? '-' : text(r.bottlenecks?.length ? r.bottlenecks.join(', ') : mc ? `- (${memoryChainName(mc)})` : nearest(r) ? `- (nearest ${nearest(r).replace(/ [\d.]+$/, '')})` : '-');
       const cav = bad ? [] : (r.caveats ?? r.insights?.caveats ?? []).map((c) => (typeof c === 'string' ? c : c.text));
       prototype ||= !!r.prototype;
       invalid ||= !!bad;
       const gaps = bad ? 0 : Number(r.noData) || 0;
       const notes = [bad ? `not a result: ${bad.reason}` : null, r.decodeErrors ? `${r.decodeErrors} undecodable (left out)` : null, gaps ? `${noDataText(gaps)} (cost left out)` : null, ...cav, r.prototype ? '[prototype]' : null].filter(Boolean).map(text).join('; ');
       const strike = (t) => (bad ? `~~${t}~~` : t);
-      rows.push([...lead, text(r.arch), text(r.name ?? ''), String(r.year ?? ''), `${strike(f2(r.tp))}${r.decodeErrors ? '*' : ''}`, ...(per ? [strike(cycles(Number(r.tp) / per))] : []), text(bn), notes]);
+      rows.push([...lead, text(r.arch), text(r.name ?? ''), String(r.year ?? ''), `${strike(f2(r.tp))}${r.decodeErrors ? '*' : ''}`, ...(per ? [strike(cycles(Number(r.tp) / per))] : []), bn.replace(/\[[^\]]*\]/g, (a) => code(a)), notes]);
     });
   }
   const head = [...(batch ? ['File', 'Loop'] : []), 'CPU', 'Model', 'Year', 'TP', ...(per ? ['per el'] : []), 'Bottlenecks', 'Notes'];
@@ -247,6 +253,13 @@ const MARK_TEXT = { changed: 'same instruction, other uops', modified: 'changed 
 // both sides per CPU) the A/B/Δ table per CPU.
 //   meta: {workA, workB (elements per iteration of each side), archA, archB, cpus, shownA | srcA, shownB | srcB
 //          (each side's branch labels, shownLabels)}
+// "memory chain: A [rbp+0x20] 6.00 -> B none" (the first chain through memory of each side), or '' if neither has one
+export function memoryChainsAB(a, b) {
+  const [ma, mb] = [a, b].map((r) => memoryChains(r)[0]);
+  const one = (c) => (c ? `${c.address} ${Number(c.cycles).toFixed(2)}` : 'none');
+  return ma || mb ? `memory chain: A ${one(ma)} -> B ${one(mb)}` : '';
+}
+
 export function compare(a, b, meta = {}) {
   const cmp = compareResponses(a, b, { workA: meta.workA ?? 1, workB: meta.workB ?? null });
   const unit = cmp.perElement ? 'cycles per element' : 'cycles per iteration';
@@ -265,6 +278,7 @@ export function compare(a, b, meta = {}) {
   const bn = cmp.bottlenecks;
   const names = (xs) => (xs.length ? xs.join(', ') : 'unknown');
   lines.push(bn.same && bn.a.length ? `bottleneck: ${bn.a.join(', ')} (both)` : `bottleneck: A ${names(bn.a)} → B ${names(bn.b)}`);
+  { const line = memoryChainsAB(a, b); if (line) lines.push(text(line).replace(' -> ', ' → ').replace(/\[[^\]]*\]/g, (x) => code(x))); }
   blocks.push(lines.join(BR));
   if (cmp.limits.length) {
     blocks.push(table(['Limit', 'A', 'B', 'Δ'], cmp.limits.map((l) => [`${text(l.name)}${l.bottleneckA || l.bottleneckB ? ' *' : ''}`, l.a === null ? '-' : cycles(l.a), l.b === null ? '-' : cycles(l.b), l.delta === null ? '' : l.delta === 0 ? '' : signedCycles(l.delta)]), ['l', 'r', 'r', 'r']));

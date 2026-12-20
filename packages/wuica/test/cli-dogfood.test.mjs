@@ -210,3 +210,39 @@ test('10. -per N: cycles per element in text and JSON; the induction step as a h
   assert.match(run([fx('dot.hsw.s')]).err, /^step: rcx \+= 8 per iteration \(index; ×4 bytes in \[rdi\+rcx\*4\]\); -per N \(N elements per iteration\): cycles per element$/m);
   assert.deepEqual(inductionSteps({ mode: 'loop', rows: [{ kind: 'instr', label: 'add rax, qword ptr [rdi+rcx*8]' }, { kind: 'instr', label: 'add rcx, 0x4' }, { kind: 'instr', label: 'cmp rcx, rdx' }] }), ['rcx += 4 per iteration (index; ×8 bytes in [rdi+rcx*8])']);
 });
+
+test('11. a chain through memory (store to load) that sets the throughput is named; not where memory renaming breaks it', () => {
+  const v = run([fx('memchain.att.s'), '-arch', 'ICX']);
+  assert.match(v.out, /^Throughput \(in cycles per iteration\): 6\.00$/m);
+  assert.match(v.out, /^Bottleneck: unknown \(nearest LSD 1\.75; 4\.25 cycles\/iteration no single limit explains\)\nMemory chain: 6\.00 cycles\/iteration through \[rbp\+0x20\]: mov rax, qword ptr \[rbp\+0x20\] \(4\) -> inc rax \(1\) -> mov qword ptr \[rbp\+0x20\], rax \(1\)$/m);
+  assert.match(v.out, /^ {2}- Dependencies: 1\.00$/m); // (uiCA's limits as they are)
+  const j = JSON.parse(run([fx('memchain.att.s'), '-arch', 'ICX', '-json']).out);
+  assert.deepEqual(j.bottlenecks, []);
+  assert.deepEqual(j.memoryChains, [{ cycles: 6, steps: [{ row: 5, latency: 4, address: '[rbp+0x20]' }, { row: 6, latency: 1 }, { row: 7, latency: 1 }] }]);
+  assert.deepEqual(j.insights.memoryChains[0].instructions.map((x) => [x.instr, x.line, x.latency]), [['mov rax, qword ptr [rbp+0x20]', 7, 4], ['inc rax', 8, 1], ['mov qword ptr [rbp+0x20], rax', 9, 1]]);
+  assert.match(run([fx('memchain.att.s'), '-arch', 'ICX', '-md']).out, /· bottleneck: unknown · memory chain `\[rbp\+0x20\]` 6\.00\\\n[\s\S]*^memory chain: 6\.00 cycles\/iteration through `\[rbp\+0x20\]`: `mov rax, qword ptr \[rbp\+0x20\]` \(4\) → `inc rax` \(1\) → /m);
+  // memory renaming (ZEN3, ADL-P): no chain through memory; a register chain: none on any CPU
+  for (const arch of ['ZEN3', 'ADL-P']) {
+    const r = run([fx('memchain.s'), '-arch', arch]);
+    assert.match(r.out, /^Throughput \(in cycles per iteration\): 1\.00$/m);
+    assert.doesNotMatch(r.out, /Memory chain/);
+    assert.equal(JSON.parse(run([fx('memchain.s'), '-arch', arch, '-json']).out).memoryChains, undefined);
+  }
+  assert.doesNotMatch(run([fx('regchain.s'), '-arch', 'SKL,ICX,ZEN3,ADL-P']).out, /memory chain/i);
+  // several CPUs, in both orders (each CPU its own chains); the files table; -json rows
+  for (const archs of ['SKL,ZEN3', 'ZEN3,SKL']) {
+    const t = run([fx('memchain.s'), '-arch', archs]).out;
+    assert.match(t, /^SKL +Skylake +2015 +6\.00 +- \(memory chain \[rsp\+0x8\] 6\.00\)$/m);
+    assert.match(t, /^ZEN3 +AMD Zen 3 +2020 +1\.00 +Dependencies, Ports +\[prototype\]$/m);
+    const rows = JSON.parse(run([fx('memchain.s'), '-arch', archs, '-json']).out).results;
+    assert.deepEqual(rows.map((x) => [x.arch, x.memoryChains?.[0].address]), archs === 'SKL,ZEN3' ? [['SKL', '[rsp+0x8]'], ['ZEN3', undefined]] : [['ZEN3', undefined], ['SKL', '[rsp+0x8]']]);
+  }
+  const files = run([fx('memchain.s'), fx('regchain.s'), '-arch', 'ICX']).out;
+  assert.match(files, /memchain\.s +as is +6\.00 +- \(memory chain \[rsp\+0x8\] 6\.00\)/);
+  assert.match(files, /regchain\.s +as is +1\.00 +Dependencies, Ports +both paths/);
+  // wuica diff: each side's chain
+  const d = run(['diff', fx('memchain.s'), fx('regchain.s'), '-arch', 'ICX']);
+  assert.match(d.out, /^bottleneck: A unknown -> B Dependencies, Ports\nmemory chain: A \[rsp\+0x8\] 6\.00 -> B none$/m);
+  assert.equal(JSON.parse(run(['diff', fx('memchain.s'), fx('regchain.s'), '-arch', 'ICX', '-json']).out).a.memoryChains[0].cycles, 6);
+  assert.doesNotMatch(run(['diff', fx('regchain.s'), fx('regchain.s'), '-arch', 'ICX']).out, /memory chain/);
+});

@@ -203,7 +203,7 @@ impl InstrInstance {
     }
 }
 
-const READY_UNSET: i64 = i64::MIN;
+pub(crate) const READY_UNSET: i64 = i64::MIN;
 
 /// "not set" (`None`) for the cycle numbers of the internal entities (cycles are never negative)
 pub(crate) const UNSET: i64 = i64::MIN;
@@ -383,6 +383,32 @@ pub struct SimResult {
     pub(crate) parameters: serde_json::Value,
     /// the issue log; only from [`simulate_with_issue_log`]
     pub issue_log: Option<IssueLog>,
+    /// the loads that read a store of the store buffer, in the order of their uops, from the round before the first relevant
+    /// one on (not an output of the reference: for the memory chains of the analysis, crate::memchain)
+    pub(crate) store_loads: Vec<StoreLoad>,
+    /// the store uops of each [`StoreLoad`]: (uop, is a store-data uop)
+    pub(crate) store_load_stores: Vec<(u32, bool)>,
+}
+
+/// A load uop whose store buffer entry is that of an earlier store (`Uop.storeBufferEntry`): its value comes from that store,
+/// by store forwarding or by memory renaming ([`Sim::compute_ready_cycle`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StoreLoad {
+    pub load: u32,
+    /// the store's uops: `store_load_stores[stores.0 .. stores.0 + stores.1]`
+    pub stores: (u32, u32),
+    /// the cycles from the store's data (or address) being ready to the load's value: the forwarding delay, plus the delay of
+    /// a failed forwarding
+    pub delay: i64,
+    /// the latency of the load's outputs is one cycle less (fast pointer chasing)
+    pub lat_reduced: bool,
+    /// memory renaming: the value is that of the register that was stored, without a delay
+    pub renamed: bool,
+    /// the value waited for the store (it was forwarded, and the store's data or address plus the delay were not before the
+    /// load's own latency)
+    pub waited: bool,
+    /// the cycle in which its value was ready (READY_UNSET: not computed)
+    pub ready: i64,
 }
 
 /// A fast non-cryptographic hasher (FxHash) for the maps of the simulator that are never iterated (iteration order does not

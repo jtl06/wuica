@@ -114,7 +114,9 @@ export function mcpTools(w) {
         '`ports`, `uopSource` MITE/DSB/LSD/MS, `notes` M macro-fused, J JCC erratum, X not modelled; `line`, and `loc`, ' +
         '`source`, `samples` when the input has them), `stderr`, and `insights`: `utilization` (each limit and port as a ' +
         'fraction of tp), `binding`, `largest` (when uiCA names no bottleneck), `next` (the next limit, `maxSpeedup`), `chain` ' +
-        '(the critical dependency chain), `hot` (the instructions to fix first), `caveats` (what the model does not simulate: ' +
+        '(the critical dependency chain), `memoryChains` (loop-carried chains through memory, a store that a later load reads, ' +
+        'that account for tp, which the Dependencies limit does not see: `cycles`, `address`, `instructions`), `hot` (the ' +
+        'instructions to fix first), `caveats` (what the model does not simulate: ' +
         'rmw-index, exit, split, paths). `details: true` adds per instruction allowed ports, latencies and front-end facts, ' +
         'and the issue slots. Format "text" is uiCA\'s report; "both" (default) gives both. ' + ERRORS_NOTE,
       inputSchema: obj({
@@ -159,7 +161,7 @@ export function mcpTools(w) {
       title: 'Compare two versions of a block',
       description:
         'Two blocks, A (before) and B (after), on one microarchitecture, in one result: `a` and `b` (tp, bottlenecks, ' +
-        'decodeErrors), `delta` (B - A), `speedup` (A / B), `verdict`, `perElement` (with `per`), `bottlenecks` (gone, new), ' +
+        'decodeErrors, memoryChains as analyze\'s insights give them), `delta` (B - A), `speedup` (A / B), `verdict`, `perElement` (with `per`), `bottlenecks` (gone, new), ' +
         '`limits` and `ports` (uops per iteration) before and after, and `instructions` (the ones changed, added or removed, ' +
         'with the change of their uops). Each block as analyze takes it; `options` apply to both unless a block has its own. ' +
         'A loop against a block without a branch is not comparable. A failure of one block starts with "A: " or "B: ".',
@@ -180,8 +182,8 @@ export function mcpTools(w) {
       name: 'compare_archs',
       title: 'Compare a block across microarchitectures',
       description:
-        'One block on several microarchitectures (default: all): per microarchitecture `tp` and `bottlenecks` (a row with ' +
-        'code != 0 failed there); `per`: also cycles per element. ' + INPUT_NOTE + ' ' + ERRORS_NOTE,
+        'One block on several microarchitectures (default: all): per microarchitecture `tp`, `bottlenecks` and ' +
+        '`memoryChains` (as analyze\'s insights give them; a row with code != 0 failed there); `per`: also cycles per element. ' + INPUT_NOTE + ' ' + ERRORS_NOTE,
       inputSchema: obj({
         ...codeShape,
         archs: { description: 'microarchitecture ids to compare (default: all of list_archs)', type: 'array', items: { type: 'string' } },

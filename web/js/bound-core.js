@@ -162,8 +162,27 @@ export function topRows(b, count = 5) {
 // The resource selected by default: the first bottleneck (or the largest limit).
 export const defaultResource = (m) => m?.binding[0] ?? null;
 
+// The loop-carried chains through memory (a store that a later load reads) that account for the simulated throughput:
+// the response's `memoryChains` (rows of the uop table), or a compare() row's (already in this form), as
+// [{cycles, address, instructions: [{index, instr, line?, loc?, latency, address?}]}] (address: the loads' memory
+// operands on the chain); [] if none.
+/** @param {any} r @returns {any[]} */
+export function memoryChains(r) {
+  return (r?.memoryChains ?? []).map((c) => (c.instructions ? c : {
+    cycles: round(c.cycles),
+    address: c.steps.filter((x) => x.address).map((x) => x.address).join(', '),
+    instructions: c.steps.map((x) => ({ index: x.row, instr: r.rows?.[x.row]?.label, ...sourceOf(r.rows?.[x.row]), latency: x.latency, ...(x.address ? { address: x.address } : {}) })),
+  }));
+}
+// "memory chain [rbp+0x20] 6.00"
+export const memoryChainName = (c) => `memory chain ${c.address} ${f2(c.cycles)}`;
+// "6.00 cycles/iteration through [rbp+0x20]: mov rax, qword ptr [rbp+0x20] (4) -> inc rax (1) -> ..."; label(x): an
+// instruction's text
+export const memoryChainText = (c, label = (x) => x.instr, arrow = '->') =>
+  `${f2(c.cycles)} cycles/iteration through ${c.address}: ${c.instructions.map((x) => `${label(x)} (${x.latency})`).join(` ${arrow} `)}`;
+
 // The package's insights (the bound model in its compact form):
-// {utilization, binding, largest?, next?, unexplained?, chain?, hot?, caveats?} or null.
+// {utilization, binding, largest?, next?, unexplained?, chain?, memoryChains?, hot?, caveats?} or null.
 //   utilization: {limit or port column: cycles / tp} (1 = busy every cycle; above 1: uiCA's bound is above the simulation)
 //   binding: the bottlenecks uiCA names (the response's `bottlenecks`; [] when it names none: no single limit explains
 //            tp, the page says "unknown")
@@ -171,6 +190,7 @@ export const defaultResource = (m) => m?.binding[0] ?? null;
 //   next: {limit, tp, maxSpeedup}: the largest limit below the binding one; tp / next.tp is an upper bound of the speedup
 //   unexplained: cycles per iteration that no single limit explains
 //   chain: the critical loop-carried chain: [{index, instr, operand, latency, carried}] (index into `instructions`)
+//   memoryChains: the chains through memory that account for tp (memoryChains above); absent if none
 //   hot: {resource, ports?, instructions: [{index, instr, share}]}: the largest shares of the binding resource (top 5)
 //   caveats: [{id, text, title, instructions: [index]}]: known blind spots the block meets (caveats.js); absent if none
 // config: the CPU's configuration in uarch.json (configs[r.arch]), for the caveats; without it, split warns as on a CPU
@@ -197,6 +217,8 @@ export function insights(r, config = null) {
   if (Array.isArray(edges) && edges.length) {
     out.chain = edges.map((e) => ({ index: e.from, instr: r.rows[e.from]?.label, ...sourceOf(r.rows[e.from]), operand: String(e.operand).toLowerCase(), latency: e.latency, carried: !!e.carried }));
   }
+  const mc = memoryChains(r);
+  if (mc.length) out.memoryChains = mc;
   const top = binding.length ? binding : largest;
   if (top[0]) {
     const b = blame(r, resourceId(r, top[0]));

@@ -4,7 +4,7 @@
 use super::prep::pf;
 #[cfg(feature = "trace-oracle")]
 use super::prep::NONE;
-use super::{opt, FusedUop, InstrInstance, InstrSummary, LaminatedUop, Sim, SimResult, Uop, UopSource, NO_PORT};
+use super::{opt, READY_UNSET, UNSET, FusedUop, InstrInstance, InstrSummary, LaminatedUop, Sim, SimResult, StoreLoad, Uop, UopSource, NO_PORT};
 use serde_json::json;
 #[cfg(feature = "trace-oracle")]
 use serde_json::{Map, Value};
@@ -233,6 +233,41 @@ pub(crate) fn build_result(mut sim: Sim, tp: f64, first_relevant_round: i64, las
             }
         })
         .collect();
+    // the loads that read a store (for the memory chains of the analysis; not an output of the reference): those of the
+    // relevant rounds and of the round before them, whose values the relevant rounds can read
+    let mut store_loads = Vec::new();
+    let mut store_load_stores = Vec::new();
+    for (i, u) in sim.uops.iter().enumerate() {
+        let p = &props[u.prop as usize];
+        if u.store_buffer_entry == super::prep::NONE || !p.has(pf::LOAD) || sim.insts[u.instr_instance as usize].rnd < first_relevant_round - 1 {
+            continue;
+        }
+        let sb = &sim.rn.sbes[u.store_buffer_entry as usize];
+        let start = store_load_stores.len() as u32;
+        for k in 0..sb.uops.len() {
+            let s = sb.uops.get(k);
+            store_load_stores.push((s, props[sim.uops[s as usize].prop as usize].has(pf::STORE_DATA)));
+        }
+        let renamed = p.has(pf::MEM_RENAMING) && !u.mem_renaming_blocked;
+        let delay = p.forward_delay + if u.forward_fails { p.forward_fail_delay } else { 0 };
+        // the value waited for the store: the store's data and address plus the delay are not before the load's own latency
+        let out = u.ren_out().next().map(|j| sim.ren_ops[sim.ren_lists[j as usize] as usize]);
+        let waited = match (renamed, out, sb.address_ready_cycle, sb.data_ready_cycle) {
+            (false, Some(o), Some(a), Some(d)) if u.dispatched != UNSET => {
+                a.max(d) + delay >= u.dispatched + o.lat - u.lat_reduced_due_to_fast_ptr_chasing as i64
+            }
+            _ => false,
+        };
+        store_loads.push(StoreLoad {
+            load: i as u32,
+            stores: (start, store_load_stores.len() as u32 - start),
+            delay,
+            lat_reduced: u.lat_reduced_due_to_fast_ptr_chasing,
+            renamed,
+            waited,
+            ready: out.map_or(READY_UNSET, |o| o.ready),
+        });
+    }
     // (each internal array is freed as soon as it is converted: a lower peak of memory)
     sim.uops = Vec::new();
     let fused_uops: Vec<FusedUop> = sim
@@ -315,6 +350,8 @@ pub(crate) fn build_result(mut sim: Sim, tp: f64, first_relevant_round: i64, las
         ren_ops: sim.ren_ops,
         ren_lists: sim.ren_lists,
         parameters,
+        store_loads,
+        store_load_stores,
     }
 }
 

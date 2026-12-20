@@ -1,6 +1,6 @@
 // Builds the result view. All text goes in through textContent: responses, fragments and diagnostics are data.
 
-import { columnKind } from './bound-core.js';
+import { columnKind, memoryChains, memoryChainName, memoryChainText } from './bound-core.js';
 import { caveats, noDataText, NO_DATA_TITLE } from './caveats.js';
 import { formatListing } from './listing.js';
 import { accuracyNote } from './archs.js';
@@ -301,6 +301,8 @@ export function renderResult(root, view) {
         // (a result its CPU cannot run: only the reason, none of the diagnosis of rows that are not that code)
         bad ? null : h('span', { class: 'bn-line' }, h('span', { class: 'k', text: bnKey }), ' ',
           r.bottlenecks.length ? h('span', { class: 'bn', text: r.bottlenecks.join(', ') })
+            : memoryChains(r).length ? h('span', { class: 'hint', title: `no single limit explains the throughput; a chain through memory does (store forwarding): ${memoryChains(r).map((c) => memoryChainText(c)).join('; ')}`,
+              text: `unknown · ${memoryChainName(memoryChains(r)[0])}` })
             : h('span', { class: 'hint', title: `no single limit explains the throughput${nearestLimit(r, w) ? `; the nearest is ${nearestLimit(r, w)} (the API's insights.largest)` : ''}`,
               text: nearestLimit(r, w) ? `unknown · nearest ${nearestLimit(r, w)}` : 'unknown' }))),
       mock ? h('div', { class: 'mock-tag', text: mockLine(mock, view.archKey) }) : null,

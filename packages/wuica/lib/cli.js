@@ -7,6 +7,7 @@ import { OPTION_DEFAULTS, createWuica, normalizeHex, listLoops, whatIf, WHAT_IF_
 import { analyzedLines } from './web/branch-label.js';
 import { whatIfPerElement, whatIfText } from './web/whatif-core.js';
 import { diffAnalyses, diffMarkdown, diffText } from './web/block-diff.js';
+import { memoryChainName, memoryChainText } from './web/bound-core.js';
 
 export const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -369,6 +370,11 @@ function diagnosis(ins, r) {
   for (const c of ins.caveats ?? []) lines.push(`Not modelled: ${c.text}: ${c.title}`);
   return lines;
 }
+// "Memory chain: 6.00 cycles/iteration through [rbp+0x20]: mov ... (4) -> inc rax (1) -> ..." per chain through memory
+// that accounts for the throughput (the simulation's; the Dependencies limit does not see store forwarding)
+const memoryChainLines = (ins) => (ins?.memoryChains ?? []).map((c) => `Memory chain: ${memoryChainText(c)}`);
+// the Bottlenecks column of a table: uiCA's, else the chain through memory, else the nearest limit
+const bottleneckCell = (r, ins) => r.bottlenecks.join(', ') || (ins?.memoryChains ? `- (${memoryChainName(ins.memoryChains[0])})` : ins?.largest ? `- (nearest ${ins.largest.join(', ')})` : '-');
 
 // what-if results per element and as text: web/js/whatif-core.js (shared with the REST API)
 const whatIfPer = whatIfPerElement;
@@ -489,7 +495,7 @@ export async function main(argv, io = { stdin: process.stdin, stdout: process.st
       // the caveats per CPU: one analysis for the instructions, each CPU's configuration (the split-load cost)
       const first = c.results.find((r) => r.code === 0);
       const base = !o.tpOnly && first ? await w.analyze(first.arch, req) : null;
-      const insOf = (r) => (base?.code === 0 && r.code === 0 && !r.unsupported ? w.insights({ ...base, arch: r.arch, tp: r.tp, limits: r.limits, bottlenecks: r.bottlenecks }) : null);
+      const insOf = (r) => (base?.code === 0 && r.code === 0 && !r.unsupported ? w.insights({ ...base, arch: r.arch, tp: r.tp, limits: r.limits, bottlenecks: r.bottlenecks, memoryChains: r.memoryChains ?? [] }) : null);
       const extra = c.results.map((r) => ({ ins: insOf(r), per: r.code === 0 ? per(r.tp) : undefined }));
       const wi = o.whatif ? await whatIfs(c.results.filter((r) => r.code === 0).map((r) => r.arch)) : null;
       if (o.json) {
@@ -508,7 +514,7 @@ export async function main(argv, io = { stdin: process.stdin, stdout: process.st
       }
       const kw = Math.max(4, ...c.results.map((r) => r.arch.length));
       const nw = Math.max(5, ...c.results.map((r) => r.name.length));
-      const bns = c.results.map((r, k) => (r.code ? `error: ${r.error.split('\n')[0]}` : r.unsupported ? '-' : r.bottlenecks.join(', ') || (extra[k].ins?.largest ? `- (nearest ${extra[k].ins.largest.join(', ')})` : '-')));
+      const bns = c.results.map((r, k) => (r.code ? `error: ${r.error.split('\n')[0]}` : r.unsupported ? '-' : bottleneckCell(r, extra[k].ins)));
       // the Bottlenecks column as wide as its widest entry (an error's message, the last thing on its row, not counted)
       const bw = Math.max(11, ...bns.filter((b, k) => !c.results[k].code).map((b) => b.length));
       if (!o.tpOnly) out.write(`${'Arch'.padEnd(kw)}  ${'Model'.padEnd(nw)}  Year  ${'TP'.padStart(6)}${o.per ? `  ${'per el'.padStart(6)}` : ''}  ${'Bottlenecks'.padEnd(bw)}  Notes\n`);
@@ -559,6 +565,10 @@ export async function main(argv, io = { stdin: process.stdin, stdout: process.st
     const d = diagnosis(ins, r);
     let text = r.text;
     if (ins?.largest && /^Bottleneck: unknown$/m.test(text)) text = text.replace(/^Bottleneck: unknown$/m, d.shift());
+    // the chains through memory after the Bottleneck line
+    const mc = memoryChainLines(ins);
+    if (mc.length && /^Bottlenecks?: .*$/m.test(text)) text = text.replace(/^Bottlenecks?: .*$/m, (l) => [l, ...mc].join('\n'));
+    else d.unshift(...mc);
     out.write(text);
     if (r.unsupported) d.unshift(`Not a result for ${r.arch}: ${r.unsupported} (the throughput leaves out what it cannot run)`);
     else if (r.noData) d.push(`${r.noData} instruction${r.noData === 1 ? '' : 's'} without data (not in the instruction tables): the throughput leaves their cost out`);
@@ -738,7 +748,7 @@ async function batch(w, o, io) {
       const status = STATUS(c);
       if (c.code) { docs.set(it, { doc: c, status, rows: [rowOf(c, null, per)] }); continue; }
       const base = bases[k];
-      const insOf = (r) => (base?.code === 0 && r.code === 0 ? w.insights({ ...base, arch: r.arch, tp: r.tp, limits: r.limits, bottlenecks: r.bottlenecks }) : null);
+      const insOf = (r) => (base?.code === 0 && r.code === 0 ? w.insights({ ...base, arch: r.arch, tp: r.tp, limits: r.limits, bottlenecks: r.bottlenecks, memoryChains: r.memoryChains ?? [] }) : null);
       const extra = c.results.map((r) => ({ ins: insOf(r), per: r.code === 0 ? per(r.tp) : undefined }));
       const wi = o.whatif ? await whatIfs(it.req, c.results.filter((r) => r.code === 0).map((r) => r.arch)) : null;
       const results = c.results.map((r, j) => ({ ...r, ...(extra[j].per !== undefined ? { perElement: extra[j].per } : {}), ...(extra[j].ins?.caveats ? { caveats: extra[j].ins.caveats } : {}) }));
@@ -842,7 +852,7 @@ function rowOf(r, ins, per) {
   if (r.code) return { code: r.code, bn: `error: ${String(r.error).split('\n')[0]}`, notes: [] };
   return {
     code: 0, tp: r.tp, pe: per(r.tp), decodeErrors: r.decodeErrors, unsupported: r.unsupported ?? null,
-    bn: r.bottlenecks.join(', ') || (ins?.largest ? `- (nearest ${ins.largest.join(', ')})` : '-'),
+    bn: bottleneckCell(r, ins),
     notes: [r.unsupported ? `not a result: ${r.unsupported}` : null, r.decodeErrors ? `${r.decodeErrors} undecodable (left out)` : null, r.noData ? `${r.noData} without data (cost left out)` : null, ...(ins?.caveats ?? []).map((x) => x.text)].filter(Boolean),
   };
 }

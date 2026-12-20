@@ -142,6 +142,25 @@ On success:
   leads back to the first), starting after a carried edge.
   `ratio` = sum of the latencies / number of carried edges (the iterations the cycle spans) = the `"Dependencies"` limit before
   rounding.
+- `memoryChains` (present only if there is one; not in uiCA): the loop-carried chains through memory, a store whose value a
+  later load reads (store forwarding), that account for the simulated `tp`: at least 98 % of it and at most `tp / 0.98`.
+  The simulation's, not the latency graph's: the `"Dependencies"` limit (and `criticalPath`) gives a store-to-load edge no
+  forwarding delay and does not know memory renaming. A load whose value came by memory renaming (ZEN3, ADL-P) is not on a
+  chain through memory. The longest first:
+
+  ```json
+  "memoryChains": [
+    {"cycles": 6.0, "steps": [
+      {"row": 2, "latency": 4, "address": "[rbp+0x20]"}, {"row": 3, "latency": 1}, {"row": 4, "latency": 1}]}
+  ]
+  ```
+
+  `steps` are the instructions on the chain in order (`row`: an index into `rows`), starting at a load that reads a store;
+  `latency` is the cycles the chain spends in the instruction (for that load: the store-forwarding delay, with the penalty
+  when forwarding fails, and for a load-op instruction its operation too; for the store: until its data is ready for the
+  load); `address` is the memory operand of each such load. The latencies add up to `cycles` times the number of
+  iterations the chain spans. The reference has no such field, and no other field changes
+  (crates/wuica-core/src/memchain.rs).
 
 ## Details (`"details": true`)
 
@@ -297,7 +316,8 @@ Only the package's CLI takes `-loop`; the reference/test binary (`crates/wuica-c
 
 These fields are not in this module's response; the package computes them (`packages/wuica/API.md`, "Compact form").
 `insights.binding` is exactly `bottlenecks`, `Divider` included. `insights.largest` is, when `bottlenecks` is empty, the
-largest limit (the nearest bound). `insights.caveats` lists the known blind spots the block meets: `rmw-index`, `paths` (a
+largest limit (the nearest bound). `insights.memoryChains` is `memoryChains` with the instructions' text and the loads'
+addresses. `insights.caveats` lists the known blind spots the block meets: `rmw-index`, `paths` (a
 branch inside the block, with both sides simulated), `exit` and `split`; `split` depends on the CPU's `splitLoadCycles`.
 The package also computes the `acc2`/`acc3`/`acc4`/`acc8` variants of `what_if`, with `accumulators.best`. A variant with N
 accumulators renames the

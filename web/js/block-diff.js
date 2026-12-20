@@ -9,11 +9,13 @@
 // rounded to two decimals as the uop table shows them.
 
 import { compareResponses, MINOR } from './ab-diff.js';
-import { compare as compareMarkdown, shownLabels, text as mdText } from './markdown.js';
+import { compare as compareMarkdown, shownLabels, text as mdText, memoryChainsAB } from './markdown.js';
+import { memoryChains } from './bound-core.js';
 
 const r2 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
 const side = (r, per) => ({
   tp: r.tp, mode: r.mode, bottlenecks: r.bottlenecks, decodeErrors: r.decodeErrors ?? 0,
+  ...(memoryChains(r).length ? { memoryChains: memoryChains(r) } : {}), // (bound-core.js: the chains through memory)
   ...(r.unsupported ? { unsupported: r.unsupported } : {}), // (the CPU cannot run this side's code: caveats.js cannotRun)
   ...(per ? { perElement: r.tp / per } : {}), ...(r.loop ? { loop: r.loop } : {}),
   ...(r.stderr?.length ? { stderr: r.stderr } : {}),
@@ -143,6 +145,7 @@ export function diffText(r) {
   if (r.perElement) lines.push(`per element: A ${fe(r.perElement.a)}  B ${fe(r.perElement.b)}  (${verdict(`${sg(r.perElement.delta, fe)}; speedup ${f2(r.perElement.speedup)}x`, r.perElement.verdict === 'same')})`);
   const names = (xs) => (xs.length ? xs.join(', ') : 'unknown');
   lines.push(`bottleneck: A ${names(r.bottlenecks.a)} -> B ${names(r.bottlenecks.b)}`);
+  { const line = memoryChainsAB(r.a, r.b); if (line) lines.push(line); }
   for (const l of r.stderr ?? []) lines.push(`warning: ${l.text.replace(/^([AB]: )Warning: /, '$1')}`);
   const w = Math.max(5, ...r.limits.map((l) => l.name.length));
   lines.push('', `  ${'limit'.padEnd(w)}  ${'A'.padStart(7)}  ${'B'.padStart(7)}  ${'delta'.padStart(7)}`);

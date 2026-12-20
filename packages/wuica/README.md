@@ -202,11 +202,12 @@ Diagnostics go to stderr.
 
   </details>
 
-- **Tables.** `-arch A,B,C` prints one row per CPU. `-` means unknown (uiCA names no single bottleneck; the notes give
-  the nearest limit), and `5.00*` means that the CPU could not decode some instructions, which are left out. The notes
+- **Tables.** `-arch A,B,C` prints one row per CPU. `-` means unknown (uiCA names no single bottleneck; in parentheses
+  the chain through memory that sets the throughput, else the nearest limit), and `5.00*` means that the CPU could not decode some instructions, which are left out. The notes
   column gives the caveats (what the model does not simulate, such as store forwarding through an indexed address).
-- **After the report**, wuica prints what uiCA's text leaves out: the nearest limit when the bottleneck is unknown, the
-  next limit, and `Not modelled:` lines.
+- **After the report**, wuica prints what uiCA's text leaves out: the nearest limit when the bottleneck is unknown, a
+  `Memory chain:` line when a chain through memory (a store that a later load reads) sets the throughput, the next
+  limit, and `Not modelled:` lines.
 - **What if** (`-whatif`): a table per CPU, in cycles per original iteration, or per element with `-per N`.
 
   <details>
@@ -225,7 +226,7 @@ Diagnostics go to stderr.
   <summary>What the Markdown contains, and which flags it works with</summary>
 
   With one CPU it gives the headline (cycles per iteration, or per element with `-per N`; the CPU; the bottleneck or
-  `unknown · nearest X`), the limits, the next limit, the `not modelled` caveats, the critical chain, the uop table
+  `unknown · nearest X`), the limits, the next limit, the `not modelled` caveats, the critical chain, the memory chain, the uop table
   (branch targets as the labels in the text) and the analyzed code. `-arch A,B,C` gives the CPU table, several files the
   files × CPUs table (with `-report`, each file's report too), and `-whatif` and `-loops` their tables. Columns are
   padded to line up in a monospace font. `-md` does not work with `-json` or `-TPonly`; diagnostics and the exit status
@@ -234,8 +235,8 @@ Diagnostics go to stderr.
   </details>
 
 - **JSON** (`-json`): one CPU gives the analyze response (`tp`, `bottlenecks`, `limits`, `rows`, `criticalPath`,
-  `insights`, `loop`, `syntax`, and `perElement` / `whatIf` when asked); several give `{code, hex, loop, stderr,
-  results: [{arch, tp, bottlenecks, limits, decodeErrors, perElement?, caveats?}]}`.
+  `memoryChains`, `insights`, `loop`, `syntax`, and `perElement` / `whatIf` when asked); several give `{code, hex, loop,
+  stderr, results: [{arch, tp, bottlenecks, limits, decodeErrors, memoryChains?, perElement?, caveats?}]}`.
 
   <details>
   <summary>The JSON shapes of what-if results, caveats, several inputs and the version</summary>

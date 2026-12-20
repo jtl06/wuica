@@ -4,7 +4,7 @@
 // Usage: node tests-js/web_bound.mjs
 import fs from 'node:fs';
 import { boundModel, blame, topRows, shortPort, defaultResource } from '../web/js/bound.js';
-import { insights } from '../web/js/bound-core.js';
+import { insights, memoryChains, memoryChainName, memoryChainText } from '../web/js/bound-core.js';
 import { nearestLimit } from '../web/js/render.js';
 import { WasmEngine, makeRequest } from '../web/js/engine.js';
 import { EXAMPLES, CLASSIC_EXAMPLES } from '../web/js/examples.js';
@@ -58,6 +58,15 @@ const CHAIN = {
   const dec = blame(CHAIN, 'Decoder');
   check(dec.unit === 'instructions' && [...dec.weights].join() === '1,1,1,0', 'blame: Decoder without MITE uops = instructions, a macro-fused one counts with its partner');
   check(blame(CHAIN, 'LSD') === null && blame(CHAIN, 'other') === null && blame(CHAIN, 'col:Port 9') === null, 'blame: nothing to attribute');
+
+  // the chains through memory (the response's memoryChains: rows of the uop table) with the instructions' text
+  check(insights(CHAIN).memoryChains === undefined && memoryChains(CHAIN).length === 0, 'memory chains: none without the field');
+  const MEM = { ...CHAIN, tp: 6, bottlenecks: [], rows: [instr('mov rax, qword ptr [rsp+0x8]', '488B442408', []), instr('add rax, 0x1', '4883C001', []), instr('mov qword ptr [rsp+0x8], rax', '4889442408', []), ...CHAIN.rows.slice(2)],
+    memoryChains: [{ cycles: 6, steps: [{ row: 0, latency: 4, address: '[rsp+0x8]' }, { row: 1, latency: 1 }, { row: 2, latency: 1 }] }] };
+  const mc = insights(MEM).memoryChains;
+  check(JSON.stringify(mc) === JSON.stringify([{ cycles: 6, address: '[rsp+0x8]', instructions: [{ index: 0, instr: 'mov rax, qword ptr [rsp+0x8]', latency: 4, address: '[rsp+0x8]' }, { index: 1, instr: 'add rax, 0x1', latency: 1 }, { index: 2, instr: 'mov qword ptr [rsp+0x8], rax', latency: 1 }] }]), 'memory chains: with the instructions', JSON.stringify(mc));
+  check(JSON.stringify(memoryChains({ memoryChains: mc })) === JSON.stringify(mc), 'memory chains: a compare row\'s (already with the instructions) as they are');
+  check(memoryChainName(mc[0]) === 'memory chain [rsp+0x8] 6.00' && memoryChainText(mc[0]) === '6.00 cycles/iteration through [rsp+0x8]: mov rax, qword ptr [rsp+0x8] (4) -> add rax, 0x1 (1) -> mov qword ptr [rsp+0x8], rax (1)', 'memory chains: name and text', memoryChainText(mc[0]));
 
   // no limit explains tp: a gap, and the binding one is the largest limit
   const g = boundModel({ ...CHAIN, tp: 2.5, bottlenecks: [] });

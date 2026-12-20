@@ -59,6 +59,21 @@ test('analyze (source, SKL)', async () => {
   assert.match(r.content[1].text, /^Throughput \(in cycles per iteration\): 2\.00/);
 });
 
+test('analyze, compare_archs, diff_blocks: the chain through memory (store to load) that sets tp', async () => {
+  const MEM = 'top:\n  mov rax, [rsp+8]\n  add rax, 1\n  mov [rsp+8], rax\n  dec rcx\n  jnz top\n';
+  const r = await call('analyze', { source: MEM, arch: 'SKL', format: 'json' });
+  assert.equal(r.json.tp, 6);
+  const [c] = r.json.insights.memoryChains;
+  assert.equal(c.cycles, 6);
+  assert.equal(c.address, '[rsp+0x8]');
+  assert.deepEqual(c.instructions.map((x) => [r.json.instructions[x.index].instr, x.latency]), [['mov rax, qword ptr [rsp+0x8]', 4], ['add rax, 0x1', 1], ['mov qword ptr [rsp+0x8], rax', 1]]);
+  const cmp = await call('compare_archs', { source: MEM, archs: ['ZEN3', 'SKL'] });
+  assert.deepEqual(cmp.json.results.map((x) => [x.arch, x.memoryChains?.[0].address]), [['ZEN3', undefined], ['SKL', '[rsp+0x8]']]);
+  const d = await call('diff_blocks', { arch: 'SKL', a: { source: MEM }, b: { source: ASM } });
+  assert.equal(d.json.a.memoryChains[0].cycles, 6);
+  assert.equal(d.json.b.memoryChains, undefined);
+});
+
 test('what_if: every variant against analyses of the library', async () => {
   const { createWuica } = await import('../lib/index.js');
   const w = await createWuica({ threads: 1 });

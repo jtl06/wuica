@@ -178,6 +178,9 @@ export interface AnalyzeResult {
     ratio: number;
     edges: { from: number; to: number; operand: string; latency: number; carried: boolean }[];
   };
+  /** The loop-carried chains through memory (a store that a later load reads) that account for the simulated tp, from
+   * the simulation (the Dependencies limit does not see store forwarding); absent if none (docs/WASM-API.md). */
+  memoryChains?: { cycles: number; steps: { row: number; latency: number; address?: string }[] }[];
   /** With options.details: per row its allowed ports, latencies, front-end facts; the port set and issue slots
    * (docs/WASM-API.md, "Details"). */
   details?: { rows: unknown[]; ports?: unknown; slots?: unknown };
@@ -262,6 +265,9 @@ export interface Insights {
   unexplained?: number;
   /** The critical loop-carried dependency chain (index: into `instructions`). */
   chain?: { index: number; instr: string; line?: number; loc?: string; operand: string; latency: number; carried: boolean }[];
+  /** The chains through memory that account for tp (AnalyzeResult.memoryChains with the instructions' text; absent if
+   * none): cycles per iteration, the loads' memory operands, the instructions in order (latency: their cycles on it). */
+  memoryChains?: MemoryChain[];
   /** The instructions with the largest share of the binding resource, or of the largest limit (top 5). */
   hot?: { resource: string; ports?: string[]; instructions: { index: number; instr: string; line?: number; loc?: string; share: number }[] };
   /** Known blind spots of the model the block meets (absent if none): rmw-index, paths, exit, split. */
@@ -297,7 +303,7 @@ export interface AssembleResult {
 }
 
 export type CompareRow =
-  | { arch: string; name: string; year: number | null; prototype: boolean; code: 0; tp: number; mode: 'loop' | 'unroll'; bottlenecks: string[]; limits: Limit[]; decodeErrors: number; unsupported?: string; noData?: number; perElement?: number }
+  | { arch: string; name: string; year: number | null; prototype: boolean; code: 0; tp: number; mode: 'loop' | 'unroll'; bottlenecks: string[]; limits: Limit[]; decodeErrors: number; memoryChains?: MemoryChain[]; unsupported?: string; noData?: number; perElement?: number }
   | { arch: string; name: string; year: number | null; prototype: boolean; code: 1 | 2 | 3; error: string };
 
 export interface CompareResult {
@@ -405,6 +411,14 @@ export const ARCH_INFO: Record<string, { name: string; year: number }>;
  * without it, as on a CPU without a split-load cost. The instance's insights() passes it. */
 export function insights(result: AnalyzeResult, config?: { splitLoadCycles?: number } | null): Insights | null;
 
+/** A loop-carried chain through memory (Insights.memoryChains, compare rows, diff sides). */
+export interface MemoryChain {
+  cycles: number;
+  /** The memory operands of the loads on the chain, e.g. "[rbp+0x20]". */
+  address: string;
+  instructions: { index: number; instr: string; line?: number; loc?: string; latency: number; address?: string }[];
+}
+
 /** A known blind spot of the model that the block meets (Insights.caveats; the CLI's -json, one CPU or several). */
 export interface Caveat {
   /** rmw-index: a read-modify-write to an indexed address (store forwarding depends on the data); paths: a conditional
@@ -462,7 +476,7 @@ export type WhatIfPerElement = WhatIfResult & { elementsPerIteration?: number; p
  * `per` elements per iteration (N for both, or [A, B]). */
 export interface DiffRequest { a: AnalyzeRequest; b: AnalyzeRequest; options?: AnalysisOptions; per?: number | [number, number] }
 /** One side of a DiffResult: as analyze gives it; perElement = tp / per (unrounded, as compare's and what-if's). */
-export interface DiffSide { tp: number; mode: 'loop' | 'unroll'; bottlenecks: string[]; decodeErrors: number; unsupported?: string; perElement?: number; loop?: LoopInfo; stderr?: StderrLine[] }
+export interface DiffSide { tp: number; mode: 'loop' | 'unroll'; bottlenecks: string[]; decodeErrors: number; memoryChains?: MemoryChain[]; unsupported?: string; perElement?: number; loop?: LoopInfo; stderr?: StderrLine[] }
 /** The result of Wuica.diff. tp and limits as analyze gives them; delta (B − A, 0 when the same within 0.25 %) and
  * speedup (A / B) rounded to two decimals; perElement's a, b and delta unrounded; uop changes rounded to two decimals.
  * Both blocks must be analyzed the same way (both loops, or both unrolled): else a Failure "not comparable". */
@@ -529,7 +543,7 @@ export function whatIf(analyze: (arch: string, request: AnalyzeRequest) => Promi
  * the assembly ({text, from, to}), or the request's source text; else the offset in the block ("jnz 0x0"). */
 export interface MarkdownLabels { shown?: (string | null)[] | null; src?: { text: string; from?: number; to?: number } | null; source?: string }
 export namespace markdown {
-  /** The whole result: headline, limits, next limit, caveats ("not modelled"), critical chain, uop table, the code
+  /** The whole result: headline, limits, next limit, caveats ("not modelled"), critical chain, memory chains, uop table, the code
    * (meta.code) in a fenced block, a link (meta.link). A failure: its error and stderr lines. */
   function report(result: AnalyzeResult | Failure, meta?: MarkdownLabels & { arch?: string; archTitle?: string; per?: number; insights?: Insights | null;
     config?: { splitLoadCycles?: number } | null; code?: string; lang?: string; link?: string; title?: string }): string;

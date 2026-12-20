@@ -139,6 +139,10 @@ pub struct Response {
     /// the loop-carried dependency cycle that gives the "Dependencies" limit; only if that limit is not 0
     #[serde(rename = "criticalPath", skip_serializing_if = "Option::is_none")]
     pub critical_path: Option<CriticalPath>,
+    /// the loop-carried chains through memory (a store read by a later load) that account for the simulated throughput
+    /// ([`crate::memchain`]); not in the reference's outputs
+    #[serde(rename = "memoryChains", skip_serializing_if = "Vec::is_empty")]
+    pub memory_chains: Vec<crate::memchain::MemoryChain>,
     /// only with `"details": true` in the request
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<crate::details::Details>,
@@ -421,6 +425,7 @@ pub fn analyze(decoded: &[DecodedInstr], decode_errors: u32, request: &Request, 
         let columns = table_data.columns;
         let row_of_instr: Vec<usize> = kinds.iter().enumerate().filter_map(|(line, k)| k.1.map(|_| line)).collect();
         let details = request.details.then(|| crate::details::details(&instrs, config, &r, request.alignment_offset, &row_of_instr, kinds.len()));
+        let memory_chains = crate::memchain::memory_chains(&instrs, &r, &row_of_instr);
         let rows = kinds
             .into_iter()
             .zip(table_data.rows)
@@ -456,6 +461,7 @@ pub fn analyze(decoded: &[DecodedInstr], decode_errors: u32, request: &Request, 
             text_with_hyperlinks,
             trace: request.include_trace.then(|| TraceJson(r.trace_json())),
             critical_path: critical_path_for(&instrs, &dep_cycle, &row_of_instr),
+            memory_chains,
             details,
         })
     }));

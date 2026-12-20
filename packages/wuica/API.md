@@ -177,7 +177,12 @@ page's "bound" view. It has `utilization` (each limit and port: cycles / tp), `b
 always the same as `bottlenecks`, `[]` when it names none), `largest` (only when `binding` is `[]`: the largest limit,
 the nearest bound, which alone does not reach tp; the web page shows "unknown · nearest Ports"), `next` (`{limit, tp,
 maxSpeedup}`: the next limit, and the largest possible speedup if the binding limit went away), `unexplained` (cycles
-no single limit explains), `chain` (the critical loop-carried chain: `{index, instr, operand, latency, carried}`) and
+no single limit explains), `chain` (the critical loop-carried chain: `{index, instr, operand, latency, carried}`),
+`memoryChains` (only if any: the loop-carried chains through memory, a store that a later load reads, that account for
+tp: `[{cycles, address, instructions: [{index, instr, latency, address?}]}]`; the simulation's, which the Dependencies
+limit does not see; the CLI prints "Memory chain: 6.00 cycles/iteration through [rbp+0x20]: ..." after the Bottleneck
+line, diff names each side's, and the tables and the web page name it in place of the nearest limit when uiCA names no
+bottleneck) and
 `hot` (`{resource, ports?, instructions: [{index, instr, share}]}`: the largest shares of the binding resource, or of
 the largest limit). It also has `caveats`, only if any apply: `[{id, text, title, instructions}]`, the known blind
 spots of the model that the block meets. The web page shows them in one line under the throughput. `rmw-index` marks a
@@ -235,7 +240,7 @@ iteration; it adds `elementsPerIteration` and each row's `perElement`, as `wuica
 ```
 
 The top-level `code` is non-zero only if the request or the assembly fails. A failure on one microarchitecture is
-reported in its row.
+reported in its row. A row has `memoryChains` (as `insights.memoryChains`) only if that CPU's simulation has one.
 
 ## What-if: `POST /api/what-if/<arch>`
 
@@ -252,7 +257,7 @@ base `tp`; per variant, `tp` per original iteration, `delta` and `speedup`, or `
 
 The request is `{a: block, b: block, options?, per?}`. Each block is an analyze request; `options` applies to both;
 `per` is the number of elements per iteration (N for both, or [A, B]). The response (`DiffResult` in index.d.ts;
-`wuica diff -json`): `a` and `b` (`tp`, `bottlenecks`, `perElement`), `delta`, `speedup`, `verdict`, `perElement`,
+`wuica diff -json`): `a` and `b` (`tp`, `bottlenecks`, `perElement`, `memoryChains` if any), `delta`, `speedup`, `verdict`, `perElement`,
 `bottlenecks` (`gone`, `new`), `limits`, `ports` (uops per iteration before and after) and `instructions` (`counts`;
 `changes`: `changed`, `modified`, `added`, `removed`, with the change of their uops). A failure of one block has an
 `error` that starts with `A: ` or `B: `. `text/plain` gives the CLI's text, `text/markdown` the web page's A–B tables.

@@ -13,6 +13,7 @@ mod fasthash;
 pub use fasthash::{LookupMap, LookupSet};
 pub mod instr_builder;
 pub mod jsoncmp;
+pub mod memchain;
 pub mod model;
 pub mod sim;
 mod substr;
