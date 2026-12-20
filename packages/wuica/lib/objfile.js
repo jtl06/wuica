@@ -132,6 +132,13 @@ function readElf(b) {
 // executable still says about where its functions start. [] without .eh_frame; an FDE whose address is encoded in an
 // unusual way is left out.
 function ehFrameStarts(b, dv, sh) {
+  try {
+    return frameStarts(b, dv, sh);
+  } catch {
+    return []; // (a damaged .eh_frame: only a range's decoding starts further back)
+  }
+}
+function frameStarts(b, dv, sh) {
   const e = sh.find((s) => s.name === '.eh_frame' && s.size > 0 && s.type !== 8);
   if (!e) return [];
   const end = Math.min(b.length, e.offset + e.size);
@@ -263,7 +270,7 @@ function readMachO(b) {
   }
   // LC_FUNCTION_STARTS: ULEB128 deltas from the __TEXT segment's address, ended by a 0
   const starts = [];
-  if (fstarts) {
+  if (fstarts && fstarts.off + fstarts.size <= b.length) {
     let a = textAddr, v = 0, shift = 0;
     for (let p = fstarts.off; p < Math.min(b.length, fstarts.off + fstarts.size); p++) {
       v += (b[p] & 0x7f) * 2 ** shift;

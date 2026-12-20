@@ -149,8 +149,11 @@ test('analyze: an address range of objdump text (range)', async () => {
   const bad = await call('analyze', { source: od, range: '6:d' });
   assert.equal(bad.isError, true);
   assert.match(bad.json.error, /^range: no instruction starts at 0x6/);
+  const d = await call('diff_blocks', { a: { source: od, range: '5:d' }, b: { source: od, range: '0:d' } });
+  assert.equal(d.json.code, 0);
   const { tools } = await client.listTools();
   for (const t of ['analyze', 'what_if', 'compare_archs']) assert.ok(tools.find((x) => x.name === t).inputSchema.properties.range, t);
+  assert.ok(tools.find((x) => x.name === 'diff_blocks').inputSchema.properties.a.properties.range);
 });
 
 test('analyze errors are tool errors', async () => {

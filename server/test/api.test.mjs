@@ -345,3 +345,24 @@ test('a whole function: its loop (`loop`), as the library reads it; a bad `loop`
   assert.equal(c.json.loop.name, 'loop .L3');
   assert.equal(c.json.results.find((r) => r.arch === 'ZEN3').tp, lib.tp);
 });
+
+test('an address range of objdump text (`range`): as the library reads it; the instruction limit counts the range', async () => {
+  const od = fs.readFileSync(path.join(ROOT, 'tests-js/fixtures/obj/kernels.elf.objdump.txt'), 'utf8');
+  const a = await post(s.base, '/api/analyze/SKL', { source: od, range: '0x30:0x9f' });
+  assert.equal(a.status, 200);
+  const lib = await w.analyze('SKL', { source: od, range: '0x30:0x9f' });
+  assert.deepEqual([a.json.loop.name, a.json.hex, a.json.tp], ['range 0x30:0x9f', lib.hex, lib.tp]);
+  const bad = await post(s.base, '/api/analyze/SKL', { source: od, range: '0x31:0x9f' });
+  assert.equal(bad.status, 400);
+  assert.match(bad.json.error, /^range: no instruction starts at 0x31/);
+  // (the default loop of the text has 19 instructions; the range 0x0:0x3cb all of them)
+  const small = await start({ maxInstructions: 100 });
+  try {
+    assert.equal((await post(small.base, '/api/analyze/SKL', { source: od, range: '0x30:0x9f' })).json.code, 0);
+    const big = await post(small.base, '/api/analyze/SKL', { source: od, range: '0x0:0x3cb' });
+    assert.equal(big.status, 400);
+    assert.match(big.json.error, /^too many instructions: \d+ \(the limit of this server is 100\)$/);
+  } finally {
+    await small.close();
+  }
+});

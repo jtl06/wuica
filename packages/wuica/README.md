@@ -174,8 +174,9 @@ Diagnostics go to stderr.
 - **Object files.** wuica reads an ELF or Mach-O x86-64 object, executable or shared object directly. Give a large
   executable a `-func`: with it, a 2.6 MB static executable takes 0.2 s; without it, the whole file is read, which
   takes minutes and can fail. `-range START:END` (hex addresses, END excluded) analyzes the instructions at those
-  addresses as one block, for a hot spot from a profiler or a stripped executable; only that code is decoded, so it is
-  as fast as `-func`. It also takes objdump and perf annotate text. COFF is not supported yet; use
+  addresses as one block, for a hot spot from a profiler or a stripped executable; only the code from the start of its
+  function is decoded, so it is as fast as `-func` (a stripped file without `.eh_frame` is decoded from the start of
+  its code section: about 1 s for 1.5 MB). It also takes objdump and perf annotate text. COFF is not supported yet; use
   `llvm-objdump -d f.obj | wuica`.
 
   <details>

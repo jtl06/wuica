@@ -68,7 +68,7 @@ export function diffResult(ra, rb, { per = null, sourceA = null, sourceB = null 
 }
 
 // The two analyses and the result: {result, a, b} (a, b: the analyze() responses), or {failure}. request: {a: {source
-// | hex, syntax, loop, func, options?}, b: {...}, options?, per?: N | [A, B]}; `options` apply to both sides unless a
+// | hex, syntax, loop, func, range, options?}, b: {...}, options?, per?: N | [A, B]}; `options` apply to both sides unless a
 // side has its own. w: anything with analyze(arch, request) (and resolveArch). A failure names the side ("A: ", "B: ")
 // only when it belongs to that side.
 /** @param {any} w @param {string} arch @param {any} request @returns {Promise<any>} */
@@ -79,7 +79,7 @@ export async function diffAnalyses(w, arch, request) {
   if (unknown.length) return bad(`unknown request field(s): ${unknown.join(', ')} (known: a, b, options, per)`);
   for (const k of ['a', 'b']) {
     const x = request[k];
-    if (x === null || typeof x !== 'object' || Array.isArray(x)) return bad(`\`${k}\` must be a block: {source | hex, syntax?, loop?, func?, options?}`);
+    if (x === null || typeof x !== 'object' || Array.isArray(x)) return bad(`\`${k}\` must be a block: {source | hex, syntax?, loop?, func?, range?, options?}`);
   }
   if (request.options !== undefined && (request.options === null || typeof request.options !== 'object' || Array.isArray(request.options))) return bad('`options` must be an object');
   let per = request.per ?? null;

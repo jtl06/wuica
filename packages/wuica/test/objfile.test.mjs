@@ -211,6 +211,14 @@ test('-range: an object file, an executable (stripped too), objdump text and obj
   assert.deepEqual(two.rows.filter((x) => x.kind === 'instr').map((x) => String(x.label).trim().split(' ')[0]), ['ret', 'nop', 'test', 'jz']);
 });
 
+test('-range of perf annotate --stdio text: the same loop as its label picks, with the samples', () => {
+  const perf = '../profiles/perf-annotate-hot.txt';
+  assert.equal(run([perf, '-range', '1400:1435', '-TPonly']).out, run([perf, '-loop', '0x1400', '-TPonly']).out);
+  assert.match(run([perf, '-range', '1400:1435']).err, /^analyzed: range 0x1400:0x1435 \(15 instructions in matvec, lines 43-58\), AT&T syntax \(detected\); it ends with a branch to its start: a loop$/m);
+  const j = JSON.parse(run([perf, '-range', '1400:1435', '-json']).out);
+  assert.ok(j.rows.some((x) => x.kind === 'instr' && x.samples > 0), 'samples per instruction');
+});
+
 test('-range with the output modes: -md, -whatif, -per, -TPonly', () => {
   const md = run(['range.elf.stripped', '-range', '0x401030:0x401085', '-md']);
   assert.equal(md.code, 0);
@@ -281,6 +289,10 @@ test('the library: disassemble() and analyze() with a range; readObject\'s funct
   const c = await w.compare({ source: text, range: '0x30:0x9f', archs: ['SKL', 'ZEN3'] });
   assert.deepEqual(c.results.map((x) => x.tp), [32, 32]);
   assert.equal(c.loop.range.branchTo, 0x30);
+  // a range on each side of a diff
+  const d2 = await w.diff('SKL', { a: { source: text, range: '0x30:0x9f' }, b: { source: text, range: '0xb0:0xc3' } });
+  assert.equal(d2.code, 0);
+  assert.deepEqual([d2.a.tp, d2.b.tp], [32, 4]);
   const h = await w.analyze('SKL', { hex: '4801d8', range: '0:3' });
   assert.equal(h.code, 1);
   assert.match(h.error, /^range: needs `source` with addresses/);
