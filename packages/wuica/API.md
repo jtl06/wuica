@@ -57,6 +57,13 @@ Request:
   - `"whole"`: the whole text, with no loop picked. A number picks that loop (0-based, in the order `listLoops` and
     `-loops` list them: the deepest innermost first, then in code order; the default need not be 0). Any other string
     picks the loop with that label (`".LBB0_12"`, `"0x10"`). `func` (optional) keeps one function's loops.
+  - `range` (optional; objdump or perf annotate text) analyzes the instructions at an address range as one block,
+    instead of a loop: `"START:END"` (END excluded) or `"START+LENGTH"`, hex addresses (`0x` optional) and LENGTH in
+    bytes (decimal, or hex with `0x`), or `{start, end}`. The text's other lines are left out, as
+    `objdump -d --start-address --stop-address` would leave them out. START and END must be instruction boundaries of the
+    text (the error names the nearest ones). Not with `hex`, `func`, or a `loop` other than `"auto"` or `"whole"`.
+    `loop` in the response is then `{name: "range 0x30:0x9f", function, instructions, range: {start, end, branchTo},
+    ...}`, `branchTo` being the target of the range's last instruction if that is a jump, else null.
 - `syntax` is `"auto"` (the default: detected from the text), `"intel"` (noprefix) or `"att"`; the response's
   `syntax` says which was used. The source may also switch syntax itself with `.intel_syntax noprefix` /
   `.att_syntax`.
@@ -95,9 +102,11 @@ Request:
   only models 64-bit mode. `assemble` alone accepts them.
 - `loop` is accepted by the library, REST (`/api/analyze`, `/api/compare`, `/api/what-if`, each block of `/api/diff`),
   the MCP tools `analyze`, `what_if`, `compare_archs` and `diff_blocks` (per block), and the package's CLI (`wuica
-  -loop auto|whole|N`, also for `wuica diff`). The reference/test binary (`crates/wuica-cli`) reads machine code only
-  (hex or `-raw`), so it has no `-loop`. When the text has more than one loop, `otherLoops` lists the others (as
-  `listLoops` and `-loops` give them, without `auto`) in the analyze, summary and compare results.
+  -loop auto|whole|N`, also for `wuica diff`). `range` is accepted in the same places, and by the CLI as `-range`
+  (also for object files; not in `wuica diff` or with several inputs). The reference/test binary (`crates/wuica-cli`)
+  reads machine code only (hex or `-raw`), so it has no `-loop` or `-range`. When the text has more than one loop,
+  `otherLoops` lists the others (as `listLoops` and `-loops` give them, without `auto`) in the analyze, summary and
+  compare results.
 - Assembly input: each instruction row (and `instructions[]`, `insights.chain[]`, `insights.hot.instructions[]`) has
   `line`, its 1-based line in the text, and `loc` ("file.c:12") when the text has `.file`/`.loc` directives. Both come
   from what the loop finder and the assembler record, not from matching the text. Machine code has neither.

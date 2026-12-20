@@ -1,0 +1,25 @@
+
+kernels.elf.o:	file format elf64-x86-64
+
+Disassembly of section .text:
+
+0000000000000000 <dot>:
+      30: c5 fa 10 0c 8f               	vmovss	(%rdi,%rcx,4), %xmm1
+      35: c5 fa 10 54 8f 04            	vmovss	0x4(%rdi,%rcx,4), %xmm2
+      3b: c4 e2 79 99 0c 8e            	vfmadd132ss	(%rsi,%rcx,4), %xmm0, %xmm1 # xmm1 = (xmm1 * mem) + xmm0
+      41: c4 e2 69 b9 4c 8e 04         	vfmadd231ss	0x4(%rsi,%rcx,4), %xmm2, %xmm1 # xmm1 = (xmm2 * mem) + xmm1
+      48: c5 fa 10 44 8f 08            	vmovss	0x8(%rdi,%rcx,4), %xmm0
+      4e: c4 e2 71 99 44 8e 08         	vfmadd132ss	0x8(%rsi,%rcx,4), %xmm1, %xmm0 # xmm0 = (xmm0 * mem) + xmm1
+      55: c5 fa 10 4c 8f 0c            	vmovss	0xc(%rdi,%rcx,4), %xmm1
+      5b: c4 e2 79 99 4c 8e 0c         	vfmadd132ss	0xc(%rsi,%rcx,4), %xmm0, %xmm1 # xmm1 = (xmm1 * mem) + xmm0
+      62: c5 fa 10 44 8f 10            	vmovss	0x10(%rdi,%rcx,4), %xmm0
+      68: c4 e2 71 99 44 8e 10         	vfmadd132ss	0x10(%rsi,%rcx,4), %xmm1, %xmm0 # xmm0 = (xmm0 * mem) + xmm1
+      6f: c5 fa 10 4c 8f 14            	vmovss	0x14(%rdi,%rcx,4), %xmm1
+      75: c4 e2 79 99 4c 8e 14         	vfmadd132ss	0x14(%rsi,%rcx,4), %xmm0, %xmm1 # xmm1 = (xmm1 * mem) + xmm0
+      7c: c5 fa 10 54 8f 18            	vmovss	0x18(%rdi,%rcx,4), %xmm2
+      82: c4 e2 71 99 54 8e 18         	vfmadd132ss	0x18(%rsi,%rcx,4), %xmm1, %xmm2 # xmm2 = (xmm2 * mem) + xmm1
+      89: c5 fa 10 44 8f 1c            	vmovss	0x1c(%rdi,%rcx,4), %xmm0
+      8f: c4 e2 69 99 44 8e 1c         	vfmadd132ss	0x1c(%rsi,%rcx,4), %xmm2, %xmm0 # xmm0 = (xmm0 * mem) + xmm2
+      96: 48 83 c1 08                  	addq	$0x8, %rcx
+      9a: 48 39 ca                     	cmpq	%rcx, %rdx
+      9d: 75 91                        	jne	0x30 <dot+0x30>

@@ -97,7 +97,7 @@ async function code(req) {
   // .rept, .fill, .p2align, .macro, ...) make code out of nothing; any '.' takes the slow path (assemble and count)
   if (source.length <= cfg.maxInstructions && !source.includes('.')) return { small: true };
   // the code the analysis gets (the loop of a whole function, exits as not taken: the library's machineCode)
-  const a = await w.machineCode(source, req.syntax ?? 'intel', req.loop ?? 'auto');
+  const a = await w.machineCode(source, req.syntax ?? 'intel', req.loop ?? 'auto', null, req.range ?? null);
   return a.code === 0 ? { bytes: a.bytes } : null;
 }
 

@@ -169,3 +169,124 @@ test('the library: disassemble() with a repeated name; a long list of functions 
   assert.match(resolveFunction(many, 'nope').error, /\(functions: f0, f1, .*, f19, and 10 more: -funcs lists them\)$/);
   await w.close();
 });
+
+// -range START:END (fixtures: kernels.*.range.objdump.txt, llvm-objdump -d --start-address --stop-address, build.sh;
+// range.elf.* and range.elf.range.objdump.txt, GNU objdump, build-range.sh): the instructions at those addresses as one
+// block, from an object file or from objdump text; the same throughput as objdump's listing of the range with -loop whole.
+test('-range: an object file, an executable (stripped too), objdump text and objdump --start/--stop-address agree', () => {
+  const tps = (args) => {
+    const r = run([...args, '-arch', 'SKL,ZEN3,ADL-P', '-TPonly']);
+    assert.equal(r.code, 0, `${args.join(' ')}: ${r.err}`);
+    return r.out;
+  };
+  for (const [file, range, listing, text] of [
+    ['kernels.elf.o', '0x30:0x9f', 'kernels.elf.range.objdump.txt', 'kernels.elf.objdump.txt'],
+    ['kernels.macho.o', '0x30+111', null, 'kernels.macho.objdump.txt'],
+    ['kernels.macho.exe', '0x100000320:0x10000038f', 'kernels.macho.exe.range.objdump.txt', 'kernels.macho.exe.objdump.txt'],
+    ['range.elf.exe', '0x401030:0x401085', 'range.elf.range.objdump.txt', null],
+    ['range.elf.stripped', '401030:401085', 'range.elf.range.objdump.txt', null],
+  ]) {
+    const want = tps([file, '-range', range]);
+    // dot's loop: as -func dot picks it
+    assert.equal(want, tps([file.replace('stripped', 'exe'), '-func', 'dot']), file);
+    if (listing) assert.equal(tps([listing, '-loop', 'whole']), want, listing);
+    if (listing) assert.equal(tps([listing, '-range', range]), want, `${listing} -range`);
+    if (text) assert.equal(tps([text, '-range', range]), want, `${text} -range`);
+  }
+  const j = JSON.parse(run(['kernels.elf.o', '-range', '0x30:0x9f', '-json']).out);
+  assert.equal(j.code, 0);
+  assert.deepEqual([j.loop.name, j.loop.function, j.loop.instructions, j.loop.address, j.loop.alignmentOffset, j.loop.range],
+    ['range 0x30:0x9f', 'dot', 19, 0x30, 48, { start: 0x30, end: 0x9f, branchTo: 0x30 }]);
+  assert.match(run(['kernels.elf.o', '-range', '0x30:0x9f']).err, /^analyzed: range 0x30:0x9f \(19 instructions in dot\); it ends with a branch to its start: a loop\nalignment offset 48 \(from the addresses\)$/m);
+  assert.match(run(['range.elf.stripped', '-range', '0x401030:0x401085']).err, /^analyzed: range 0x401030:0x401085 \(20 instructions in \.text\); it ends/m);
+  assert.match(run(['kernels.elf.objdump.txt', '-range', '0x30:0x9f']).err, /^analyzed: range 0x30:0x9f \(19 instructions in dot, lines 22-40\), AT&T syntax \(detected\); it ends with a branch to its start: a loop$/m);
+  // not a loop: no branch at its end; a branch elsewhere; one instruction
+  assert.match(run(['kernels.elf.o', '-range', '0x20:0x9d']).err, /^analyzed: range 0x20:0x9d \(22 instructions in dot\); it does not end with a branch: simulated as if repeated back to back$/m);
+  assert.match(run(['kernels.elf.o', '-range', '0x9f:0xa4']).err, /^analyzed: range 0x9f:0xa4 \(2 instructions in dot\); it ends with a branch to 0xc3, not to its start: simulated as a loop all the same$/m);
+  assert.equal(JSON.parse(run(['kernels.elf.o', '-range', '0x9d:0x9f', '-json']).out).loop.instructions, 1);
+  // a range over two functions of a section
+  const two = JSON.parse(run(['kernels.elf.o', '-range', '0xc3:0xd9', '-json']).out);
+  assert.equal(two.code, 0);
+  assert.deepEqual([two.loop.function, two.loop.instructions], ['dot', 4]);
+  assert.deepEqual(two.rows.filter((x) => x.kind === 'instr').map((x) => String(x.label).trim().split(' ')[0]), ['ret', 'nop', 'test', 'jz']);
+});
+
+test('-range with the output modes: -md, -whatif, -per, -TPonly', () => {
+  const md = run(['range.elf.stripped', '-range', '0x401030:0x401085', '-md']);
+  assert.equal(md.code, 0);
+  assert.match(md.out, /^\*\*32\.00 cycles\/iteration\*\* · SKL/m);
+  assert.match(md.out, /^```asm\n  401030: c5 fc 10 0c 06 /m);
+  const wi = run(['kernels.elf.o', '-range', '0x30:0x9f', '-whatif', '-per', '8', '-TPonly']);
+  assert.equal(wi.code, 0);
+  assert.match(wi.out, /^32\.00 4\.00\nunroll2 /);
+  assert.match(wi.out, /^acc4 \d+\.\d\d \d/m);
+});
+
+test('-range: the errors (exit status 1)', () => {
+  const err = (args, re) => {
+    const r = run(args);
+    assert.equal(r.code, 1, args.join(' '));
+    assert.match(r.err, re, args.join(' '));
+  };
+  // instruction boundaries: the nearest ones; decoded from the function's start, or from .eh_frame's (stripped)
+  err(['kernels.elf.o', '-range', '0x31:0x9f'], /^wuica: range: no instruction starts at 0x31 \(it is inside the instruction at 0x30, 5 bytes; decoded from 0x0, the start of dot\); the nearest instruction boundaries are 0x30 and 0x35$/m);
+  err(['kernels.elf.o', '-range', '0x30:0x9e'], /^wuica: range: the end 0x9e is inside the instruction at 0x9d \(2 bytes; decoded from 0x0, the start of dot\); the nearest instruction boundaries are 0x9d and 0x9f$/m);
+  err(['range.elf.stripped', '-range', '0x401181:0x4011a0'], /range: no instruction starts at 0x401181 \(it is inside the instruction at 0x401180, 3 bytes; decoded from 0x401180, a function start the file lists\); the nearest instruction boundaries are 0x401180 and 0x401183$/m);
+  err(['kernels.elf.objdump.txt', '-range', '0x31:0x9f'], /^range: no instruction starts at 0x31 \(it is inside the instruction at 0x30, 5 bytes\); the nearest instruction boundaries are 0x30 and 0x35$/m);
+  err(['kernels.elf.objdump.txt', '-range', '0x30:0x9e'], /^range: the end 0x9e is inside the instruction at 0x9d \(2 bytes\); the nearest instruction boundaries are 0x9d and 0x9f$/m);
+  // outside the code; over two sections; empty; not a range
+  err(['kernels.elf.o', '-range', '0x1000:0x1010'], /^wuica: range: 0x1000 is not in the code \(code sections: \.text 0x0 to 0x3cb\)$/m);
+  err(['range.elf.exe', '-range', '0x401200:0x402010'], /^wuica: range: 0x401200:0x402010 runs past the end of section \.text \(0x40122b\): a range must lie in one code section$/m);
+  err(['kernels.fs.o', '-range', '0x0:0x100'], /^wuica: range: 0x0:0x100 runs past the end of section \.text\.dot \(0xc4\)/m);
+  err(['kernels.elf.objdump.txt', '-range', '0x3000:0x3010'], /^range: 0x3000 is not in the code of the text \(0x0 to 0x3cb\)$/m);
+  err(['kernels.elf.objdump.txt', '-range', '0x30:0x3010'], /^range: 0x30:0x3010 ends after the code of the text \(its last instruction ends at 0x3cb\)$/m);
+  err(['kernels.elf.o', '-range', '0x30:0x30'], /^wuica: -range: 0x30:0x30 is empty \(END must be after START\)$/m);
+  err(['kernels.elf.o', '-range', '0x30-0x9f'], /^wuica: -range: "0x30-0x9f" is not START:END or START\+LENGTH \(hex addresses, 0x optional; END excluded; LENGTH in bytes\)$/m);
+  // options it does not combine with; several inputs; diff
+  for (const o of [['-loop', '0'], ['-func', 'dot'], ['-loops'], ['-funcs'], ['-hex']]) err(['kernels.elf.o', '-range', '0x30:0x9f', ...o], new RegExp(`^wuica: -range and ${o[0]} cannot be combined \\(the range is what is analyzed\\)$`, 'm'));
+  err(['-example', 'dot1', '-range', '0x30:0x9f'], /^wuica: -range and -example cannot be combined/m);
+  err(['kernels.elf.o', 'kernels.macho.o', '-range', '0x30:0x9f'], /^wuica: -range: one input per run \(not with several inputs\)$/m);
+  err(['diff', 'kernels.elf.o', 'kernels.macho.o', '-range', '0x30:0x9f'], /^wuica diff: -range is not available here$/m);
+  // no addresses: assembly text, machine code
+  err(['../cli/dot.hsw.s', '-range', '0x30:0x9f'], /^range: the text has no addresses \(a range needs objdump -d or perf annotate --stdio output, or an object file\)$/m);
+  err(['4801d8', '-range', '0:3'], /^wuica: -range: needs addresses \(an object file, or objdump -d or perf annotate --stdio text\), not machine code \("4801d8" is not a file\)$/m);
+  // the same addresses twice in a text (the sections of a relocatable object each start at 0)
+  const twice = fs.readFileSync(path.join(OBJ, 'kernels.elf.range.objdump.txt'), 'utf8').repeat(2);
+  const r = spawnSync(process.execPath, [BIN, '-', '-range', '0x30:0x9f'], { input: twice, encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^range: the text has the addresses of 0x30:0x9f more than once \(every section of a relocatable object starts at 0\): give the object file, or the text of one section$/m);
+  // -json: the error as JSON
+  const j = JSON.parse(run(['kernels.elf.objdump.txt', '-range', '0x31:0x9f', '-json']).out);
+  assert.equal(j.code, 1);
+  assert.match(j.error, /^range: no instruction starts at 0x31/);
+});
+
+test('the library: disassemble() and analyze() with a range; readObject\'s function starts', async () => {
+  const w = await createWuica();
+  const bytes = fs.readFileSync(path.join(OBJ, 'range.elf.stripped'));
+  const d = w.disassemble(bytes, { name: 'range.elf.stripped', range: { start: 0x401030, end: 0x401085 } });
+  assert.equal(d.code, 0);
+  assert.deepEqual(d.range, { start: 0x401030, end: 0x401085 });
+  // (llvm-objdump's form: the function's header at its address, then the range)
+  assert.deepEqual(d.text.match(/^[0-9a-f]{16} <[^>]+>:$/gm), ['0000000000401000 <.text>:']);
+  assert.equal(d.text.match(/^ +[0-9a-f]+: /gm).length, 20);
+  const r = await w.analyze('SKL', { source: d.text, range: '0x401030:0x401085' });
+  assert.equal(r.code, 0);
+  assert.equal(r.tp, 32);
+  assert.equal(r.loop.name, 'range 0x401030:0x401085');
+  assert.equal(w.disassemble(bytes, { range: '0x401030:0x401085', func: 'dot' }).code, 1);
+  assert.match(w.disassemble(bytes, { range: 'nope' }).error, /^range: "nope" is not START:END/);
+  // a range of objdump text through compare(); `hex` with a range is a bad request
+  const text = fs.readFileSync(path.join(OBJ, 'kernels.elf.objdump.txt'), 'utf8');
+  const c = await w.compare({ source: text, range: '0x30:0x9f', archs: ['SKL', 'ZEN3'] });
+  assert.deepEqual(c.results.map((x) => x.tp), [32, 32]);
+  assert.equal(c.loop.range.branchTo, 0x30);
+  const h = await w.analyze('SKL', { hex: '4801d8', range: '0:3' });
+  assert.equal(h.code, 1);
+  assert.match(h.error, /^range: needs `source` with addresses/);
+  assert.equal((await w.analyze('SKL', { source: text, range: '0x30:0x9f', loop: 0 })).code, 1);
+  // function starts besides the symbols: .eh_frame (ELF), LC_FUNCTION_STARTS (Mach-O)
+  assert.deepEqual(readObject(bytes).starts.slice(0, 3), [0x401000, 0x401130, 0x401160]);
+  assert.deepEqual(readObject(fs.readFileSync(path.join(OBJ, 'kernels.macho.exe'))).starts, [0x1000002f0, 0x1000003c0, 0x100000480, 0x100000540, 0x100000690, 0x1000006e0, 0x1000006f0]);
+  await w.close();
+});

@@ -6,7 +6,7 @@
 // (loop-find/default) are clang 23 and gcc 16.2 output of the C files there (make-fixtures.sh).
 // Usage: node tests-js/web_loop_find.mjs
 import fs from 'node:fs';
-import { preparePaste, fromObjdump, leadingSemicolons, findLoops, scan, replacesText, detectSyntax, vectorWidth, defaultLoop, LEGACY_AUTO } from '../web/js/loop-find.js';
+import { preparePaste, fromObjdump, leadingSemicolons, findLoops, scan, replacesText, detectSyntax, vectorWidth, defaultLoop, LEGACY_AUTO, parseRange, loopName } from '../web/js/loop-find.js';
 import { withRegions } from '../web/js/asm-regions.js';
 import { WasmAssembler, codeModeError } from '../web/js/assembler.js';
 import { EXAMPLES, CLASSIC_EXAMPLES } from '../web/js/examples.js';
@@ -335,6 +335,23 @@ if (!fs.existsSync(asmPath)) {
   fast('many labels on a line before note lines', () => preparePaste(fill((i) => `a${i}:`, 2 * KB64).slice(0, 2 * KB64) + '\n' + '# Loop\n'.repeat(2 * KB64 / 7)));
   // block comments: an unterminated one, many times (512 KB)
   fast('unterminated block comments', () => { preparePaste('/* '.repeat(8 * KB64 / 3)); codeModeError('/* '.repeat(8 * KB64 / 3)); });
+}
+
+// --- an address range of objdump text (the npm CLI's -range) ---------------------------------------------------------
+{
+  check(j(parseRange('0x30:0x9f')) === j({ start: 0x30, end: 0x9f }) && j(parseRange('30+16')) === j({ start: 0x30, end: 0x40 })
+    && j(parseRange('0x30+0x10')) === j({ start: 0x30, end: 0x40 }) && j(parseRange({ start: 1, end: 2 })) === j({ start: 1, end: 2 }), 'parseRange: START:END, START+LENGTH, {start, end}');
+  check(/is empty/.test(parseRange('40:30').error) && /is not START:END/.test(parseRange('0x30').error) && /is not START:END/.test(parseRange('g:1').error), 'parseRange: errors');
+  const od = '0000000000000000 <f>:\n   0:\t48 01 d8 \tadd rax, rbx\n   3:\t48 ff c9 \tdec rcx\n   6:\t75 f8 \tjne 0 <f>\n   8:\tc3 \tret\n';
+  const p = preparePaste(od, { range: '0:8' });
+  check(p.choice === 'range' && p.pick.begin === 2 && p.pick.end === 4 && j(p.pick.lines) === '[2,3,4]' && p.alignment === 0 && loopName(p) === 'range 0x0:0x8', 'range: the instructions in it', j(p.pick));
+  check(p.range.branchTo === 0 && p.range.function === 'f' && p.text.split('\n')[4] === '', 'range: its last branch; the lines after it blank', j(p.range));
+  const one = preparePaste(od, { range: '3+3' });
+  check(one.choice === 'range' && j(one.pick.lines) === '[3]' && one.alignment === 3, 'range: one instruction', j(one.pick));
+  check(/no instruction starts at 0x1 \(it is inside the instruction at 0x0, 3 bytes\); the nearest instruction boundaries are 0x0 and 0x3/.test(preparePaste(od, { range: '1:8' }).error), 'range: not at an instruction');
+  check(/the end 0x7 is inside the instruction at 0x6/.test(preparePaste(od, { range: '0:7' }).error), 'range: an end inside an instruction');
+  check(/the text has no addresses/.test(preparePaste('add rax, 1', { range: '0:4' }).error) && /not with loop 0/.test(preparePaste(od, { range: '0:8', loop: 0 }).error)
+    && /not with func/.test(preparePaste(od, { range: '0:8', func: 'f' }).error), 'range: no addresses; with a loop or func');
 }
 
 console.log(`${count} loop-find checks, ${failed} failed`);

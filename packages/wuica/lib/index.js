@@ -18,14 +18,14 @@ import { analyzedLines, analyzedText } from './web/branch-label.js';
 import { instrDetails, detailInsights } from './details.js';
 export { detailInsights };
 import { readMaybeCompressed, readMaybeCompressedSync, tableFile } from './files.js';
-import { readObject, objdumpText, resolveFunction, objectKind } from './objfile.js';
+import { readObject, objdumpText, resolveFunction, objectKind, rangeFunctions } from './objfile.js';
 import { DEFAULT_MIN_CYCLES } from './web/sim-window.js';
 import { CODES, WARM_HEX, failure, tableFailure, analysisResult, compareFields } from './core.js';
 import { ThreadPool, threadLimit, threadOption, threadsForWork } from './threads.js';
 // the web page's reading of pasted assembly (copies of web/js in lib/web: tests-js/web_pkg_copies.mjs): the loop of a whole function, objdump lines,
 // exits as not taken, ';' comments, region markers
 import { assembleMarked, commentFixes, separatorNotes, spanLines } from './web/asm-regions.js';
-import { normalizeText, detectSyntax, preparePaste, syntaxSigns } from './web/loop-find.js';
+import { normalizeText, detectSyntax, preparePaste, syntaxSigns, parseRange } from './web/loop-find.js';
 export { detectSyntax };
 
 // The loops of assembly text, as `loop` and `func` choose among them: [{index, label, function, line, endLine,
@@ -133,7 +133,7 @@ export function stderrLines(message) {
   });
 }
 
-const REQUEST_KEYS = ['source', 'asm', 'hex', 'syntax', 'loop', 'func', 'options'];
+const REQUEST_KEYS = ['source', 'asm', 'hex', 'syntax', 'loop', 'func', 'range', 'options'];
 
 // `loop` of a request: what of the source is analyzed (web/js/loop-find.js). null if it is not one of these.
 export const LOOP_CHOICES = /** @type {readonly ['auto', 'whole']} */ (Object.freeze(['auto', 'whole']));
@@ -318,14 +318,16 @@ class Wuica {
 
   // The machine code an analysis of assembly text gets (as the web page reads it): the loop of a whole function, objdump
   // lines, exits as not taken, ';' comments, a marked region (web/js/loop-find.js, asm-regions.js). loop: 'auto',
-  // 'whole', a loop's index or its label; func: the function whose loops count (or null).
+  // 'whole', a loop's index or its label; func: the function whose loops count (or null); range: an address range of
+  // objdump text ("START:END", "START+LENGTH" or {start, end}; loop-find.js parseRange), analyzed instead of a loop.
   // -> {code: 0, hex, bytes, stderr, loop, syntax} (loop: what was picked, or null; syntax: {name, detected}) or a failure.
-  /** @param {string} source @param {string} [syntax] @param {string | number} [loop] @param {string | null} [func] @returns {Promise<any>} */
-  async machineCode(source, syntax = 'auto', loop = 'auto', func = null) {
+  /** @param {string} source @param {string} [syntax] @param {string | number} [loop] @param {string | null} [func] @param {string | {start: number, end: number} | null} [range] @returns {Promise<any>} */
+  async machineCode(source, syntax = 'auto', loop = 'auto', func = null, range = null) {
     if (typeof source !== 'string') return failure(CODES.REQUEST, '`source` must be a string');
     if (syntaxCode(syntax) < 0) return failure(CODES.REQUEST, SYNTAX_ERROR(syntax));
     if (loopChoice(loop) === null) return failure(CODES.REQUEST, LOOP_ERROR);
     if (func !== null && func !== undefined && typeof func !== 'string') return failure(CODES.REQUEST, '`func` must be the name of a function');
+    if (range !== null && range !== undefined && parseRange(range).error) return failure(CODES.REQUEST, parseRange(range).error);
     const syn = syntaxOf(syntax, normalizeText(source));
     const s = syn.code;
     const asm = await this.#getAssembler();
@@ -336,10 +338,10 @@ class Wuica {
       return { ok: r.ok, bytes: r.bytes, diagnostics: parseDiagnostics(r.message) };
     };
     const text = normalizeText(source).replace(/^\uFEFF/, '');
-    const r = await assembleMarked(assemble, text, { loop: loopChoice(loop), func });
+    const r = await assembleMarked(assemble, text, { loop: loopChoice(loop), func, range });
     if (trap) return failure(CODES.ASSEMBLER, trap, undefined, { trapped: true });
     if (!r.ok) {
-      const bad = r.diagnostics.find((d) => /^(?:loop|func|input): /.test(d.message));
+      const bad = r.diagnostics.find((d) => /^(?:loop|func|range|input): /.test(d.message));
       if (bad) return failure(CODES.REQUEST, bad.message);
       if (looksAArch64(text)) return failure(CODES.ASSEMBLER, 'this looks like AArch64 assembly; wuica analyzes x86-64 (compile with --target=x86_64-linux-gnu)');
       const first = r.diagnostics.find((d) => d.severity === 'error');
@@ -355,6 +357,7 @@ class Wuica {
     const info = picked && Number.isInteger(picked.index) ? r.loops[picked.index] : null;
     const loopInfo = picked && { index: picked.index, count: picked.count, name: picked.name, line: picked.line, endLine: picked.endLine, ...(picked.lines ? { lines: picked.lines } : {}),
       ...(info ? { function: info.function, depth: info.depth, instructions: info.instructions } : {}),
+      ...(picked.range ? { function: picked.range.function, instructions: picked.range.instructions, range: { start: picked.range.start, end: picked.range.end, branchTo: picked.range.branchTo } } : {}),
       ...(picked.address !== null && picked.address !== undefined ? { address: picked.address } : {}), ...(r.alignment !== null ? { alignmentOffset: r.alignment } : {}) };
     // the other loops of the text, when it has more than one and one of them was analyzed (with -loop whole every loop
     // is in the analyzed code; a marked region has none)
@@ -372,6 +375,7 @@ class Wuica {
     if (hasSource === hasHex) return failure(CODES.REQUEST, 'give exactly one of `source` (assembly text) and `hex` (machine code)');
     if (loopChoice(req.loop) === null) return failure(CODES.REQUEST, LOOP_ERROR);
     if (hasHex) {
+      if (req.range !== undefined && req.range !== null) return failure(CODES.REQUEST, 'range: needs `source` with addresses (objdump -d or perf annotate --stdio text), not `hex`');
       if (req.syntax !== undefined && syntaxCode(req.syntax) < 0) return failure(CODES.REQUEST, SYNTAX_ERROR(req.syntax));
       const hex = normalizeHex(req.hex);
       if (hex === null && typeof req.hex === 'string' && normalizeHex(req.hex + '00') === '00') return failure(CODES.REQUEST, '`hex` is empty: no machine code');
@@ -381,7 +385,7 @@ class Wuica {
     // 16- or 32-bit code would be analyzed as 64-bit code (the analyzer only models 64-bit mode)
     const mode = typeof source === 'string' ? codeModeError(source) : null;
     if (mode) return failure(CODES.REQUEST, `line ${mode.line}: ${mode.message}`);
-    const a = await this.machineCode(source, req.syntax ?? 'auto', loopChoice(req.loop), req.func ?? null);
+    const a = await this.machineCode(source, req.syntax ?? 'auto', loopChoice(req.loop), req.func ?? null, req.range ?? null);
     if (a.code !== CODES.OK) return a;
     if (a.bytes.length === 0) return failure(CODES.REQUEST, 'the source contains no instructions');
     // (analyzed: the text of what was analyzed, which names an extension a CPU lacks: web/caveats.js cannotRun)
@@ -619,12 +623,29 @@ class Wuica {
   // -> {code: 0, text, format, functions: [{name, section, address, size[, symbol]}]} or a failure (another architecture
   // says how to compile for x86-64). A name the file gives several functions is NAME.0xADDR, with `symbol` the name in
   // the file (objfile.js uniqueNames). `func`: also resolves a -func name (exact, without Mach-O's "_", or a unique
-  // part; a repeated name is an error that lists the functions): `func`, and `text` is that function's alone.
-  /** @param {Uint8Array} bytes @param {{name?: string, func?: string | null}} [opts] @returns {any} */
-  disassemble(bytes, { name = 'input', func = null } = {}) {
+  // part; a repeated name is an error that lists the functions): `func`, and `text` is that function's alone. `range`
+  // (instead: "START:END", "START+LENGTH" or {start, end}; END excluded): `range` ({start, end}), and `text` is the
+  // instructions at those addresses alone (llvm-objdump -d --start-address --stop-address), which analyze() takes with
+  // the same `range`; START and END must be instruction boundaries of one code section.
+  /** @param {Uint8Array} bytes @param {{name?: string, func?: string | null, range?: string | {start: number, end: number} | null}} [opts] @returns {any} */
+  disassemble(bytes, { name = 'input', func = null, range = null } = {}) {
     const obj = readObject(bytes);
     if (obj.error) return failure(CODES.REQUEST, obj.error);
     if (!obj.functions.length) return failure(CODES.REQUEST, 'no functions in the code sections');
+    const decode = (b) => this.#analyzer.decode(b, 'ALL');
+    const listing = () => obj.functions.map(({ name: n, section, address, size, symbol }) => ({ name: n, section, address, size, ...(symbol !== undefined ? { symbol } : {}) }));
+    if (range !== null && range !== undefined) {
+      if (func !== null && func !== undefined) return failure(CODES.REQUEST, 'range: not with func (the range says what is analyzed)');
+      const p = parseRange(range);
+      if (p.error) return failure(CODES.REQUEST, p.error);
+      try {
+        const r = rangeFunctions(obj, decode, p.start, p.end);
+        if (r.error) return failure(CODES.REQUEST, r.error);
+        return { code: CODES.OK, text: objdumpText({ ...obj, functions: r.functions }, decode, name), format: obj.format, functions: listing(), range: { start: p.start, end: p.end } };
+      } catch (e) {
+        return failure(CODES.ANALYSIS, `the decoder failed (${e.message})`);
+      }
+    }
     let resolved = null;
     if (func !== null && func !== undefined) {
       const r = resolveFunction(obj.functions, func);
@@ -637,7 +658,6 @@ class Wuica {
     // megabytes of text).
     // A function of one instruction comes with the function after it (or before it, the last one): text with a single
     // instruction line is not read as objdump output (loop-find.js fromObjdump)
-    const decode = (b) => this.#analyzer.decode(b, 'ALL');
     let text;
     try {
       if (resolved === null) text = objdumpText(obj, decode, name);
@@ -651,7 +671,7 @@ class Wuica {
     } catch (e) {
       return failure(CODES.ANALYSIS, `the decoder failed (${e.message})`);
     }
-    return { code: CODES.OK, text, format: obj.format, functions: obj.functions.map(({ name: n, section, address, size, symbol }) => ({ name: n, section, address, size, ...(symbol !== undefined ? { symbol } : {}) })), ...(resolved !== null ? { func: resolved } : {}) };
+    return { code: CODES.OK, text, format: obj.format, functions: listing(), ...(resolved !== null ? { func: resolved } : {}) };
   }
 
   get restarts() { return this.#analyzer.restarts; }

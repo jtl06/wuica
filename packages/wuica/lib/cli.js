@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { OPTION_DEFAULTS, createWuica, normalizeHex, listLoops, whatIf, WHAT_IF_VARIANTS, WHAT_IF_OPT_IN_VARIANTS, CODES, examples, findExample, objectKind, markdown } from './index.js';
 import { analyzedLines } from './web/branch-label.js';
+import { parseRange, rangeName } from './web/loop-find.js';
 import { whatIfPerElement, whatIfText } from './web/whatif-core.js';
 import { diffAnalyses, diffMarkdown, diffText } from './web/block-diff.js';
 
@@ -45,8 +46,13 @@ Input:
   -func NAME             only the loops of function NAME (with -loop: its index or label among them); in an object
                          file its symbol, or a unique part of it
   -funcs                 list the functions of an object file (name, section, address, size)
+  -range START:END       analyze the instructions at these addresses as one block (END excluded; START+LENGTH with
+                         LENGTH in bytes, decimal or 0x hex): of an object file or executable, or of objdump -d or
+                         perf annotate text; addresses in hex as -funcs and -loops print them (0x optional); START
+                         and END must be instruction boundaries; not with -loop or -func
 Object files: an ELF or Mach-O x86-64 object, executable or shared object is read directly (wuica dot.o -func dot):
-its code as llvm-objdump -d prints it, the loop at its address.
+its code as llvm-objdump -d prints it, the loop at its address; -range 0x401030:0x401085 a range of its addresses
+(a profiler's hot spot, a stripped executable).
 
 Output:
   -arch NAME             microarchitecture (default: SKL; case-insensitive); "all" prints a table for every one,
@@ -118,7 +124,7 @@ const FLAGS = {
   h: ['help'], help: ['help'], v: ['version'], version: ['version'],
   examples: ['examples'], example: ['example', 1], show: ['show'], files: ['files', 1], report: ['report'], funcs: ['funcs'],
   arch: ['arch', 1], list: ['list'], hex: ['hex'], att: ['att'], intel: ['intel'], raw: ['raw', 1], data: ['data', 1],
-  loop: ['loop', 1], loops: ['loops'], func: ['func', 1], per: ['per', 1], whatif: ['whatif'], threads: ['threads', 1],
+  loop: ['loop', 1], loops: ['loops'], func: ['func', 1], range: ['range', 1], per: ['per', 1], whatif: ['whatif'], threads: ['threads', 1],
   tponly: ['tpOnly'], json: ['json'], md: ['md'], variants: ['variants', 1], trace: ['trace'], details: ['details'],
   alignmentoffset: ['alignmentOffset', 1], initpolicy: ['initPolicy', 1], simplefrontend: ['simpleFrontEnd'],
   nomicrofusion: ['noMicroFusion'], nomacrofusion: ['noMacroFusion'], miniterations: ['minIterations', 1], mincycles: ['minCycles', 1],
@@ -172,6 +178,12 @@ export function parseArgs(argv) {
     }
   }
   if (o.md && (o.json || o.tpOnly)) throw new UsageError(`-md: Markdown instead of the text report; not with ${o.json ? '-json (JSON is its own format)' : '-TPonly (one number per line)'}`);
+  if (o.range !== undefined) {
+    const r = parseRange(o.range);
+    if (r.error) throw new UsageError(`-${r.error}`);
+    const other = ['loop', 'func', 'loops', 'funcs', 'example', 'raw', 'hex'].find((k) => o[k] !== undefined);
+    if (other) throw new UsageError(`-range and -${other} cannot be combined (the range is what is analyzed)`);
+  }
   o.arch = o.arch.trim();
   if (o.arch.toLowerCase() === 'list') o.list = true;
   // several microarchitectures: all, or a comma-separated list
@@ -241,12 +253,13 @@ async function readInput(o, io, w = null) {
     name = o.input;
     // an object file or executable: llvm-objdump -d's text of its code (Wuica.disassemble), read as objdump output
     if (objectKind(b) && !o.hex) {
-      const d = w.disassemble(new Uint8Array(b.buffer, b.byteOffset, b.byteLength), { name: path.basename(name), func: o.func ?? null });
-      if (d.code) throw new UsageError(/^func: /.test(d.error) ? d.error : `${name}: ${d.error}`);
-      return { request: { source: d.text, syntax: 'intel', ...(o.loop !== undefined ? { loop: o.loop } : {}), ...(d.func ? { func: d.func } : {}) }, name, notes, object: d };
+      const d = w.disassemble(new Uint8Array(b.buffer, b.byteOffset, b.byteLength), { name: path.basename(name), func: o.func ?? null, range: o.range ?? null });
+      if (d.code) throw new UsageError(/^(?:func|range): /.test(d.error) ? d.error : `${name}: ${d.error}`);
+      return { request: { source: d.text, syntax: 'intel', ...(o.loop !== undefined ? { loop: o.loop } : {}), ...(d.func ? { func: d.func } : {}), ...(d.range ? { range: o.range } : {}) }, name, notes, object: d };
     }
     text = b.toString('utf8');
   } else if (normalizeHex(o.input) !== null) {
+    if (o.range !== undefined) throw new UsageError(`-range: needs addresses (an object file, or objdump -d or perf annotate --stdio text), not machine code ("${o.input}" is not a file)`);
     const n = String(normalizeHex(o.input)).length / 2;
     notes.push(`analyzed: ${n} byte${n === 1 ? '' : 's'} of machine code from the argument "${o.input}" (not a file)`);
     return { request: { hex: o.input }, name: 'the argument', notes };
@@ -254,7 +267,7 @@ async function readInput(o, io, w = null) {
     readFile(o.input); // the error
   }
   if (o.hex) return { request: { hex: text }, name, notes };
-  return { request: { source: text, syntax: o.syntax, ...(o.loop !== undefined ? { loop: o.loop } : {}), ...(o.func ? { func: o.func } : {}) }, name, notes };
+  return { request: { source: text, syntax: o.syntax, ...(o.loop !== undefined ? { loop: o.loop } : {}), ...(o.func ? { func: o.func } : {}), ...(o.range !== undefined ? { range: o.range } : {}) }, name, notes };
 }
 
 // The -loops table
@@ -311,7 +324,8 @@ function printStderr(r, err, name) {
 function printAnalyzed(r, err, o) {
   const p = r.loop;
   const syn = r.syntax ? `${r.syntax === 'att' ? 'AT&T' : 'Intel'} syntax${o.syntax === 'auto' ? ' (detected)' : ''}` : null;
-  if (p && p.line) {
+  if (p?.range) err.write(`${rangeLine(p, o, o.objectInput ? null : syn)}\n`);
+  else if (p && p.line) {
     const others = (p.count ?? 1) - (Number.isInteger(p.index) ? 1 : 0);
     // (an object file's function: the loop's, or for a body the -func it was given)
     const fn = p.function ?? (o.objectInput ? o.objectFunc : null);
@@ -322,6 +336,16 @@ function printAnalyzed(r, err, o) {
     err.write(`analyzed: the whole text, ${syn}; -intel forces Intel\n`);
   }
   if (p && p.alignmentOffset !== undefined && o.options.alignmentOffset === undefined) err.write(`alignment offset ${p.alignmentOffset} (from the addresses)\n`);
+}
+
+// -range: "analyzed: range 0x30:0x77 (15 instructions in dot); it ends with a branch to its start: a loop"
+function rangeLine(p, o, syn) {
+  const { start, branchTo } = p.range;
+  const what = branchTo === start ? 'it ends with a branch to its start: a loop'
+    : branchTo !== null && branchTo !== undefined ? `it ends with a branch to 0x${branchTo.toString(16)}, not to its start: simulated as a loop all the same`
+      : 'it does not end with a branch: simulated as if repeated back to back';
+  const where = [`${p.instructions} instruction${p.instructions === 1 ? '' : 's'}${p.function ? ` in ${p.function}` : ''}`, o.objectInput ? null : `lines ${p.line}-${p.endLine}`].filter(Boolean);
+  return `analyzed: range ${rangeName(p.range)} (${where.join(', ')})${syn ? `, ${syn}` : ''}; ${what}`;
 }
 
 // The registers a loop advances by a constant and uses in an address or a compare, with what the step counts: "rcx +=
@@ -442,6 +466,7 @@ export async function main(argv, io = { stdin: process.stdin, stdout: process.st
     if (o.options.includeTrace && (!o.json || o.archs)) { err.write('-trace: shown only with -json and one microarchitecture; ignored\n'); delete o.options.includeTrace; }
     if (o.inputs.length > 1 || o.files !== undefined) {
       if (o.raw !== undefined) throw new UsageError('-raw: one input per run (not with several inputs)');
+      if (o.range !== undefined) throw new UsageError('-range: one input per run (not with several inputs)');
       return await batch(w, o, io);
     }
     if (o.report) err.write('-report: with several inputs (one input prints its report anyway); ignored\n');
@@ -604,7 +629,7 @@ async function diffMain(argv, io) {
     if (o.md && (o.json || o.tpOnly)) throw new UsageError(`-md: Markdown instead of the text report; not with ${o.json ? '-json (JSON is its own format)' : '-TPonly (one number per line)'}`);
     if (o.inputs.length !== 2) throw new UsageError(`two inputs, A and B (got ${o.inputs.length})`);
     if (o.archs) throw new UsageError('one microarchitecture (-arch NAME)');
-    const NOT = { whatif: '-whatif', variants: '-variants', loops: '-loops', funcs: '-funcs', example: '-example', files: '-files', raw: '-raw', tpOnly: '-TPonly', report: '-report' };
+    const NOT = { whatif: '-whatif', variants: '-variants', loops: '-loops', funcs: '-funcs', example: '-example', files: '-files', raw: '-raw', range: '-range', tpOnly: '-TPonly', report: '-report' };
     for (const [f, flag] of Object.entries(NOT)) if (o[f] !== undefined && o[f] !== false) throw new UsageError(`${flag} is not available here`);
     if (o.inputs.filter((n) => n === '-').length > 1) throw new UsageError('stdin (-) can be read only once');
     const w = await createWuica({ ...(o.data ? { dataDir: o.data } : {}) });

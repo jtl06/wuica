@@ -1,0 +1,27 @@
+
+range.elf.exe:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000401030 <dot+0x30>:
+  401030:	c5 fc 10 0c 06       	vmovups (%rsi,%rax,1),%ymm1
+  401035:	c5 f4 59 0c 07       	vmulps (%rdi,%rax,1),%ymm1,%ymm1
+  40103a:	48 83 c0 20          	add    $0x20,%rax
+  40103e:	c5 fa 58 c1          	vaddss %xmm1,%xmm0,%xmm0
+  401042:	c5 f0 c6 d9 55       	vshufps $0x55,%xmm1,%xmm1,%xmm3
+  401047:	c5 f0 c6 d1 ff       	vshufps $0xff,%xmm1,%xmm1,%xmm2
+  40104c:	c5 fa 58 c3          	vaddss %xmm3,%xmm0,%xmm0
+  401050:	c5 f0 15 d9          	vunpckhps %xmm1,%xmm1,%xmm3
+  401054:	c4 e3 7d 19 c9 01    	vextractf128 $0x1,%ymm1,%xmm1
+  40105a:	c5 fa 58 c3          	vaddss %xmm3,%xmm0,%xmm0
+  40105e:	c5 fa 58 c2          	vaddss %xmm2,%xmm0,%xmm0
+  401062:	c5 f0 c6 d1 55       	vshufps $0x55,%xmm1,%xmm1,%xmm2
+  401067:	c5 fa 58 c1          	vaddss %xmm1,%xmm0,%xmm0
+  40106b:	c5 fa 58 c2          	vaddss %xmm2,%xmm0,%xmm0
+  40106f:	c5 f0 15 d1          	vunpckhps %xmm1,%xmm1,%xmm2
+  401073:	c5 f0 c6 c9 ff       	vshufps $0xff,%xmm1,%xmm1,%xmm1
+  401078:	c5 fa 58 c2          	vaddss %xmm2,%xmm0,%xmm0
+  40107c:	c5 fa 58 c1          	vaddss %xmm1,%xmm0,%xmm0
+  401080:	48 39 c2             	cmp    %rax,%rdx
+  401083:	75 ab                	jne    401030 <dot+0x30>
