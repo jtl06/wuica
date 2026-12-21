@@ -9,7 +9,7 @@ that has the reference; tools/fuzz/run.sh is the entry point. See docs/PORTING.m
    fuzz.py ref-one UICA_DIR                          one case from stdin through the reference in this (fresh) process
    fuzz.py replay --uica DIR --wuica BIN --data DIR FINDING.json   the minimized case of a finding, both sides again
 
-run --reach: for each parameter of model round 11 that a configuration sets (R11_PARAMS), wuica compares each chunk again with that
+run --reach: for each parameter of model rounds 11 and 16 that a configuration sets (REACH_PARAMS), wuica compares each chunk again with that
 parameter reset to its default (a data directory per parameter in OUT/reach); the cases whose result then differs reach the
 mechanism, counted in the features as 'reach CPU parameter'.
 
@@ -23,7 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 CPUS = ['SKL', 'SKX', 'KBL', 'CFL', 'CLX', 'HSW', 'BDW', 'IVB', 'SNB', 'ICL', 'TGL', 'RKL', 'ZEN3', 'ADL-P', 'ICX', 'ADL-E']
 BIAS_TAGS = ['shuffle', 'lanecross', 'mul', 'rotate', 'narrowstore', 'sse', 'avx', 'high8', 'rip', 'lcp', 'zeroidiom', 'moveelim',
-             'stack', 'micro', 'stlf', 'fpadd', 'vecwin']
+             'stack', 'micro', 'stlf', 'fpadd', 'vecwin', 'addr']
 # the reference's default minIterations and minCycles (wuica's default window is longer: every case names its window, so that both
 # sides simulate the same one)
 REFERENCE_WINDOW = (10, 500)
@@ -33,11 +33,15 @@ ITER_LEVELS = [REFERENCE_WINDOW, (1, 0), (0, 0), (0, 200), (1, 1), (2, 30), (25,
 # blocks) are counted, and their throughput and report text are still compared
 MAX_TRACE = 4 << 20
 DEFAULT_TIMEOUT = 120
-# the parameters of model round 11 with their defaults (run --reach)
-R11_PARAMS = [('vecRegFileSize', None), ('gprRegFileSize', None), ('vecRegFreeDelay', 0), ('gprRegFreeDelay', 0),
+# the parameters of model rounds 11 and 16 with their defaults (run --reach)
+REACH_PARAMS = [('vecRegFileSize', None), ('gprRegFileSize', None), ('vecRegFreeDelay', 0), ('gprRegFreeDelay', 0),
               ('storeForwardOverlap', False), ('vectorStoreForwardDelay', None),
               ('storeForwardFailInterval', 0), ('branchPorts', None), ('fusedALUBranchPorts', None), ('amdBranchFusionRules', False),
-              ('moveElimBlockedSlots', []), ('lsdLineDelivery', False), ('schedulerQueues', []), ('fastAddBypassDelay', 0)]
+              ('moveElimBlockedSlots', []), ('lsdLineDelivery', False), ('schedulerQueues', []), ('fastAddBypassDelay', 0),
+              ('canonicalAddresses', False), ('canonicalMatchRenamed', True), ('memRenamingAddressForms', 'all'),
+              ('memRenamingLatestStore', False), ('memRenamingMaxStores', None), ('memRenamingRulesForAll', False)]
+# call to the next instruction, ret (branches, so not in the pool): in 'address' blocks, for the return address on the stack
+CALL_RET = ['E800000000', 'C3']
 
 # ---------------------------------------------------------------------------------------------------------------------------
 # the reference
@@ -394,19 +398,30 @@ class Generator:
    def block(self, r, cpu):
       ok, by_tag = self.ok[cpu], self.by_tag[cpu]
       tags = [t for t in BIAS_TAGS if by_tag[t]]
-      style = r.choices(['corpus', 'loop', 'focus'], [25, 50, 25])[0]
+      style = r.choices(['corpus', 'loop', 'focus', 'address'], [20, 45, 20, 15 if by_tag['addr'] else 0])[0]
       if style == 'corpus':
          n = r.randint(1, 8) if r.random() < 0.3 else r.randint(1, 60)
          theme = []
       elif style == 'loop':
          n = r.randint(40, 64) if r.random() < 0.6 else r.randint(10, 40)
          theme = r.sample(tags, min(len(tags), r.randint(3, 6)))
+      elif style == 'address':  # model round 16: short blocks that compute the addresses of their loads and stores
+         n = r.randint(2, 16) if r.random() < 0.8 else r.randint(16, 60)
+         theme = ['addr']
       else:
          n = r.randint(3, 50)
          theme = r.sample(tags, min(len(tags), r.randint(1, 2)))
       body, used = [], set()
       for _ in range(n):
          x = r.random()
+         if style == 'address' and x < 0.97:
+            if x < 0.03:
+               body.append(r.choice(CALL_RET))
+               continue
+            e = r.choice(by_tag['addr'])
+            body.append(e['hex'])
+            used.update(e['tags'])
+            continue
          if self.unk[cpu] and x < 0.02:
             e = r.choice(self.unk[cpu])
          elif theme and x < (0.6 if style == 'loop' else 0.85):
@@ -653,7 +668,7 @@ def reach_dirs(a):
    out = []
    for cpu in ([a.arch] if a.arch else CPUS):
       cfg = uarch['configs'][cpu]
-      for p, default in R11_PARAMS:
+      for p, default in REACH_PARAMS:
          if cfg.get(p, default) == default:
             continue
          d = os.path.join(a.out, 'reach', '%s~%s' % (cpu, p))

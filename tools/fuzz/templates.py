@@ -6,7 +6,9 @@ operands) are added when the pool is built.
 Placeholders: {r64} {r32} {r16} {r8} (any general-purpose register of that size), {l64} {l32} {l8} (legacy registers only,
 for instructions with a high-8 register), {h8} (AH, BH, CH, DH), {x} (xmm0-15), {y} (ymm0-15), {m} (a memory operand),
 {i8} {i16} {i32} (immediates), {s} (a shift count 1-63), {cc} (a condition code), {d} (a displacement from a small set near 0x100,
-so that stores and loads of one block overlap: model round 11, storeForwardOverlap), {xs} {ys} (xmm0-3, ymm0-3: chains).
+so that stores and loads of one block overlap: model round 11, storeForwardOverlap), {xs} {ys} (xmm0-3, ymm0-3: chains),
+{a64} {a32} {a16} {a8} (rax, rbx, rcx, rdx, rsp and their parts: addresses that instructions of the block compute, model round 16),
+{ad} (a small signed displacement or nothing) and {as} (a small constant to add to an address).
 """
 
 TEMPLATES = {
@@ -105,6 +107,28 @@ TEMPLATES = {
       'vpor {y}, {y}, {y}', 'paddq {x}, {x}', 'vpmovzxbw {y}, {x}', 'lea {r64}, [{r64}+{r64}]', 'imul {r64}, {r64}', 'add {r32}, {r32}',
       'mov {r64}, qword ptr {m}', 'div {r32}', 'vmovdqu {y}, ymmword ptr {m}', 'mov qword ptr {m}, {r64}',
    ],
+   # model round 16 (canonicalAddresses): the address registers move, are copied, extended, stored and loaded again, while stores and
+   # loads go through them (base, base + displacement, index, RIP-relative and absolute operands, read-modify-writes)
+   'addr': [
+      'mov {a64}, qword ptr [{a64}{ad}]', 'mov {a64}, qword ptr [{a64}{ad}]', 'mov {a64}, qword ptr [{a64}{ad}]',
+      'mov qword ptr [{a64}{ad}], {a64}', 'mov qword ptr [{a64}{ad}], {a64}', 'mov qword ptr [{a64}{ad}], {a64}',
+      'mov {a32}, dword ptr [{a64}{ad}]', 'mov dword ptr [{a64}{ad}], {a32}', 'mov word ptr [{a64}{ad}], {a16}',
+      'mov byte ptr [{a64}{ad}], {a8}', 'movzx {a32}, word ptr [{a64}{ad}]', 'movsx {a64}, byte ptr [{a64}{ad}]',
+      'movsxd {a64}, dword ptr [{a64}{ad}]', 'mov qword ptr [{a64}{ad}], {as}', 'mov dword ptr [{a64}{ad}], {as}',
+      'mov {a64}, qword ptr [{a64}+{i64}*8{ad}]', 'mov qword ptr [{a64}+{i64}*8{ad}], {a64}', 'mov qword ptr [{a64}+{i64}], {a64}',
+      'mov {a64}, qword ptr [{a64}+{i64}]', 'add qword ptr [{a64}{ad}], {a64}', 'add qword ptr [{a64}{ad}], {as}',
+      'add qword ptr [{a64}+{i64}*8{ad}], {as}', 'inc dword ptr [{a64}{ad}]', 'add {a64}, qword ptr [{a64}{ad}]',
+      'mov {a64}, qword ptr [rip+{rd}]', 'mov qword ptr [rip+{rd}], {a64}', 'add qword ptr [rip+{rd}], {as}', 'lea {a64}, [rip+{rd}]',
+      'mov {a64}, qword ptr ds:[{abs}]', 'mov qword ptr ds:[{abs}], {a64}',
+      'add {a64}, {as}', 'add {a64}, {as}', 'sub {a64}, {as}', 'inc {a64}', 'dec {a64}', 'add {a32}, {as}', 'sub {a32}, {as}',
+      'add {a64}, {a64}', 'sub {a64}, {a64}', 'add {a32}, {a32}', 'lea {a64}, [{a64}{ad}]', 'lea {a64}, [{a64}{ad}]',
+      'lea {a64}, [{a64}+{i64}*4{ad}]', 'lea {a64}, [{a64}+{i64}]', 'lea {a32}, [{a64}{ad}]', 'lea {a64}, [{i64}*8{ad}]',
+      'mov {a64}, {a64}', 'mov {a64}, {a64}', 'mov {a32}, {a32}', 'mov {a16}, {a16}', 'mov {a8}, {a8}', 'movzx {a32}, {a8}',
+      'movzx {a32}, {a16}', 'movsx {a64}, {a16}', 'movsxd {a64}, {a32}', 'mov {a32}, {as}', 'mov {a64}, {as}', 'mov {a16}, {as}',
+      'mov cl, {as}', 'mov ch, {as}', 'mov ah, {as}', 'mov al, {as}', 'movabs {a64}, 0x7ffffffffffffff8', 'xor {a32}, {a32}=',
+      'push {a64}', 'pop {a64}', 'push {as}', 'movups xmmword ptr [{a64}{ad}], xmm0', 'movups xmm0, xmmword ptr [{a64}{ad}]',
+      'movq {a64}, xmm0', 'movq xmm0, {a64}', 'xchg {a64}, {a64}', 'shl {a64}, 3',
+   ],
    'moveelim': [
       'mov {r64}, {r64}', 'mov {r32}, {r32}', 'movaps {x}, {x}', 'vmovaps {y}, {y}', 'movdqa {x}, {x}', 'vmovdqa {y}, {y}',
       'movzx {r32}, {r8}', 'mov {r64}, {r64}', 'movapd {x}, {x}', 'vmovdqu {y}, {y}', 'movups {x}, {x}', 'mov {r16}, {r16}',
@@ -134,6 +158,7 @@ REGS64 = ['rax', 'rbx', 'rcx', 'rdx', 'rsi', 'rdi', 'rbp', 'rsp', 'r8', 'r9', 'r
 REGS32 = ['eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp', 'esp', 'r8d', 'r9d', 'r10d', 'r11d', 'r12d', 'r13d', 'r14d', 'r15d']
 REGS16 = ['ax', 'bx', 'cx', 'dx', 'si', 'di', 'bp', 'sp', 'r8w', 'r9w', 'r10w', 'r11w', 'r12w', 'r13w', 'r14w', 'r15w']
 REGS8 = ['al', 'bl', 'cl', 'dl', 'sil', 'dil', 'bpl', 'spl', 'r8b', 'r9b', 'r10b', 'r11b', 'r12b', 'r13b', 'r14b', 'r15b']
+ADDRESS = ['rax', 'rbx', 'rcx', 'rdx', 'rsp']
 CCS = ['o', 'no', 'b', 'ae', 'e', 'ne', 'be', 'a', 's', 'ns', 'p', 'np', 'l', 'ge', 'le', 'g']
 
 
@@ -160,6 +185,11 @@ def expand(template, r):
       'i32': lambda: hex(r.choice([0x100, 0x1000, 0x12345, 0x7fffffff, r.randrange(0x100, 0x7fffffff)])),
       's': lambda: str(r.choice([1, 3, 7, 13, 31, 63])), 'cc': lambda: r.choice(CCS),
       'd': lambda: hex(0x100 + r.choice([0, 1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 28, 31, 32])),
+      'a64': lambda: r.choice(ADDRESS), 'a32': lambda: REGS32[REGS64.index(r.choice(ADDRESS))],
+      'a16': lambda: REGS16[REGS64.index(r.choice(ADDRESS))], 'a8': lambda: r.choice(['al', 'bl', 'cl', 'dl']),
+      'i64': lambda: r.choice(['rcx', 'rdx', 'rax']), 'ad': lambda: r.choice(['', '', '+8', '+8', '-8', '+16', '+4', '-0x100', '+1']),
+      'as': lambda: r.choice(['8', '8', '8', '16', '-8', '1', '4', '0', '0x60']), 'rd': lambda: r.choice(['0', '0', '8', '0x100', '-7']),
+      'abs': lambda: r.choice(['0', '0x100', '0x1000']),
       'xs': lambda: 'xmm%d' % r.randrange(4), 'ys': lambda: 'ymm%d' % r.randrange(4),
    }
    out, i = [], 0
