@@ -1,0 +1,7 @@
+// wuica-api: reboot after an update that needs it (a kernel, libc), at 09:00 UTC, and keep cloudflared current
+// (server/deploy/README.md in the wuica repository)
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "09:00";
+Unattended-Upgrade::Origins-Pattern {
+	"site=pkg.cloudflare.com";
+};

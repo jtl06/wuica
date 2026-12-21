@@ -9,6 +9,7 @@ Files in this directory:
 - `wuica-api.service`: the systemd unit. It runs as the unprivileged user `wuica`, with `NoNewPrivileges`,
   `ProtectSystem=strict`, `MemoryMax=7G`, no network except localhost, and 2 workers.
 - `cloudflared.yml`: the tunnel configuration (`/etc/cloudflared/config.yml`).
+- `cloudflared-hardening.conf`, `52wuica-unattended`, `50-wuica-sshd.conf`: the host's hardening (step 6).
 
 Layout on the VM:
 
@@ -147,6 +148,39 @@ claude mcp add --transport http wuica https://api.wuica.jacen.li/mcp
 **TLS:** the Universal SSL certificate covers only `jacen.li` and `*.jacen.li`, not a name two levels deep. The zone
 also has a certificate for `wuica.jacen.li` and `*.wuica.jacen.li`, which covers `api.wuica.jacen.li`. Check with
 `cf ssl certificate-packs list -z jacen.li` before using another name.
+
+## 6. Harden the host
+
+The server is restricted by its unit. These steps cover the rest of the VM: the kernel, the tunnel client (the only
+process with the network and a secret) and ssh. Applied on 2026-12-20.
+
+```sh
+# security updates reboot the VM when they need it (a kernel, libc), at 09:00 UTC, and cloudflared is updated with them
+sudo install -m 644 /opt/wuica/server/deploy/52wuica-unattended /etc/apt/apt.conf.d/52wuica-unattended
+apt-config dump | grep -E 'Automatic-Reboot|Origins-Pattern'
+sudo unattended-upgrade --dry-run -d | grep -E 'Allowed origins|will be upgraded'
+
+# the tunnel client as its own user, restricted like the server; its credentials file readable by that user only
+sudo useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin cloudflared
+sudo chown root:cloudflared /etc/cloudflared/*.json && sudo chmod 640 /etc/cloudflared/*.json
+sudo install -D -m 644 /opt/wuica/server/deploy/cloudflared-hardening.conf /etc/systemd/system/cloudflared.service.d/hardening.conf
+sudo systemctl daemon-reload && sudo systemctl restart cloudflared
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:20241/ready      # 200: connected to Cloudflare
+ps -o user= -p "$(systemctl show cloudflared -p MainPID --value)"           # cloudflared
+
+# nothing here uses NFS: no port mapper
+sudo systemctl disable --now rpcbind.socket rpcbind.service && sudo systemctl mask rpcbind.socket rpcbind.service
+
+# no root login over ssh (keys only already); test a new login as ubuntu before closing this one
+sudo install -m 644 /opt/wuica/server/deploy/50-wuica-sshd.conf /etc/ssh/sshd_config.d/50-wuica.conf
+sudo sshd -t && sudo systemctl reload ssh && sudo sshd -T | grep permitrootlogin
+```
+
+To undo: delete the file of that step (and `sudo systemctl daemon-reload && sudo systemctl restart cloudflared` with
+`sudo chown root:root /etc/cloudflared/*.json && sudo chmod 600 /etc/cloudflared/*.json` for the tunnel client;
+`sudo systemctl unmask rpcbind.socket rpcbind.service` for the port mapper). The tunnel client does not need
+`IPAddressDeny`: it must reach Cloudflare. An update of `cloudflared` restarts it (needrestart), a few seconds without the
+API. Port 22 is still open to the internet on the VM; the cloud network's security list is where to limit it.
 
 ## How it was deployed (2026-11-23)
 
