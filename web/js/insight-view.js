@@ -50,12 +50,12 @@ export function createInsight(env) {
     const parts = [];
     for (const s of shown) {
       parts.push(h('span', { class: 'ins-step', text: s.label }), ' ',
-        h('span', { class: 'ins-arrow', title: `${s.operand}, ${s.latency} cycle${s.latency === 1 ? '' : 's'}${s.arrow === '↻' ? ', into the next iteration' : ''}`, text: s.arrow }), ' ');
+        h('span', { class: 'ins-arrow', title: `${s.operand}, ${s.latency} cycle${s.latency === 1 ? '' : 's'}${s.iterations > 1 ? `, ${s.iterations} iterations later` : s.iterations ? ', into the next iteration' : ''}`, text: s.arrow }), ' ');
     }
     if (info.steps.length > shown.length) parts.push(h('span', { class: 'hint', text: `… +${info.steps.length - shown.length} ` }));
     // (one line: its length is the Dependencies limit; the whole chain and its length are in the tooltip)
     const length = `${info.ratio.toFixed(2)} cycles/iteration${info.iterations > 1 ? ` (over ${info.iterations} iterations)` : ''}`;
-    return h('div', { class: 'row ins ins-chain-row', title: `${length}; → same iteration · ↻ next iteration\n\n${info.text}` },
+    return h('div', { class: 'row ins ins-chain-row', title: `${length}; → same iteration · ↻ a later iteration\n\n${info.text}` },
       h('div', { class: 'label', text: 'chain' }),
       h('div', { class: 'field' }, h('span', { class: 'ins-chain' }, parts)));
   }

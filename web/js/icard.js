@@ -201,8 +201,8 @@ export function createICard(env) {
       if (env.details && !r.mock && det === undefined) lines.push(h('div', { class: 'ic-l hint', text: '…' })); // (not when there are none)
     }
     const on = chainInfo(r)?.onChain.get(row);
-    if (on?.length) lines.push(line('chain', 'on the critical loop-carried chain: reads … from …, cycles (↻: from the previous iteration)',
-      ...on.map((x, k) => h('span', { class: 'ic-ch' }, k ? ' · ' : '', h('span', { class: 'code', text: `${x.operand} ← ${x.fromLabel}` }), ` ${x.latency}${x.carried ? ' ↻' : ''}`))));
+    if (on?.length) lines.push(line('chain', 'on the critical loop-carried chain: reads … from …, cycles (↻: from the previous iteration, ↻2: from two iterations before)',
+      ...on.map((x, k) => h('span', { class: 'ic-ch' }, k ? ' · ' : '', h('span', { class: 'code', text: `${x.operand} ← ${x.fromLabel}` }), ` ${x.latency}${x.carried ? ` ↻${x.iterations > 1 ? x.iterations : ''}` : ''}`))));
     const sh = bottleneckShare(r, row, det);
     if (sh) lines.push(line('share', `its share of the bottleneck (${sh.resource}, by ${sh.unit})`, `${Math.round(sh.share * 100)}%`, h('span', { class: 'ic-d', text: ` of ${sh.resource}` })));
     lines.push(line('front', 'front end', ...frontTags(m).map((t, k) => h('span', { class: 'ic-t', title: t.title }, k ? ' ' : '', t.text))));

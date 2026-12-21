@@ -1,6 +1,6 @@
 // The dependency arcs: which instruction feeds which, as the simulation renamed them (uiCA's "Dependencies" view, OSACA's
 // dependency graph, perf annotate's jump arrows): one line per instruction, an arc from each producer to its consumer
-// (solid: the same iteration; dashed: into the next one), the critical chain highlighted. The edges come from the trace
+// (solid: the same iteration; dashed: into a later one), the critical chain highlighted. The edges come from the trace
 // (the `dependsOn` of the uops of one steady-state iteration): register, flag and address dependencies; eliminated moves
 // pass their producer on; dependencies through memory appear where they are on the critical chain (criticalPath). Arrow keys move through the instructions, Enter jumps to the row in the uop table. The trace is
 // requested only when the view is opened; a large one waits for a click.
@@ -8,6 +8,7 @@
 // The first half has no DOM (tests-js/web_deps.mjs runs it under Node).
 
 import { h, sideTag } from './render.js';
+import { edgeIterations } from './insight.js';
 import { jumpToRow } from './rowjump.js';
 import { annotateLatencies, slackOfAsync, fmtSlack } from './deps-slack.js'; // latency per arc, slack per instruction
 import { setCopy } from './copy-view.js';
@@ -51,8 +52,8 @@ export function depGraph(response, trace) {
     const a = k.get(e.from), b = k.get(e.to);
     if (a === undefined || b === undefined) continue;
     let found = false;
-    for (const x of edges) if (x.a === a && x.b === b && (x.dist > 0) === !!e.carried) { x.critical = true; found = true; }
-    if (!found) edges.push({ a, b, dist: e.carried ? 1 : 0, critical: true, mem: String(e.operand).toLowerCase() === 'mem' });
+    for (const x of edges) if (x.a === a && x.b === b && (e.iterations > 1 ? x.dist === e.iterations : (x.dist > 0) === !!e.carried)) { x.critical = true; found = true; }
+    if (!found) edges.push({ a, b, dist: edgeIterations(e), critical: true, mem: String(e.operand).toLowerCase() === 'mem' });
   }
   // lanes: the shortest arcs nearest to the text; an arc takes the first lane free over its whole span
   const busy = [];

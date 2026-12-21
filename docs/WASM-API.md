@@ -138,9 +138,10 @@ On success:
   produces a value that the instruction in row `to` reads. `operand` is the register as written in the reading instruction
   (`"RAX"`, `"EAX"`, `"XMM1"`, ...), `"mem"` (a value passed through memory) or `"flags"`. `latency` is the number of cycles
   from the input of `from` that is on the dependency cycle to the input of `to` that is on it. `carried` is true if `to` is in
-  the next iteration. The edges are in the order of the dependency cycle (`edges[k].to == edges[k+1].from`, and the last edge
+  a later iteration: the next one, or `iterations` iterations later (a number, present only if it is more than 1: a load that
+  reads what a store wrote several iterations before). The edges are in the order of the dependency cycle (`edges[k].to == edges[k+1].from`, and the last edge
   leads back to the first), starting after a carried edge.
-  `ratio` = sum of the latencies / number of carried edges (the iterations the cycle spans) = the `"Dependencies"` limit before
+  `ratio` = sum of the latencies / the iterations the cycle spans (1 or `iterations` for each carried edge) = the `"Dependencies"` limit before
   rounding.
 - `memoryChains` (present only if there is one; not in uiCA): the loop-carried chains through memory, a store whose value a
   later load reads (store forwarding), that account for the simulated `tp`: at least 98 % of it and at most `tp / 0.98`.

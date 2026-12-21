@@ -22,11 +22,14 @@ export function operandName(op) {
   return s === 'mem' || s === 'flags' ? s : s.toLowerCase();
 }
 
+// the iterations between the producer and the reader of an edge of the chain (0: the same iteration)
+export const edgeIterations = (e) => (e.carried ? e.iterations ?? 1 : 0);
+const carriedText = (n) => (n > 1 ? `, ${n} iterations before` : n ? ', previous iteration' : '');
 const cycles = (n) => `${n} cycle${n === 1 ? '' : 's'}`;
 
-// null, or {ratio, edges, steps, onChain: Map row -> [{operand, latency, carried, fromLabel}], lines, text}
+// null, or {ratio, edges, steps, onChain: Map row -> [{operand, latency, carried, iterations, fromLabel}], lines, text}
 //   steps: the instructions in the order of the chain, each with the arrow that leaves it ('→' same iteration,
-//          '↻' into the next one); the last arrow leads back to the first instruction
+//          '↻' into a later one); the last arrow leads back to the first instruction
 //   lines: the edges as text, for a tooltip; text: them joined (once: a row's tooltip has them all, and a chain of
 //   thousands of rows made a title each, with every line, quadratic: chainTitle)
 export function chainInfo(response) {
@@ -43,12 +46,12 @@ export function chainInfo(response) {
   const lines = [];
   for (const e of cp.edges) {
     const list = onChain.get(e.to) ?? [];
-    list.push({ operand: operandName(e.operand), latency: e.latency, carried: !!e.carried, fromLabel: label(e.from) });
+    list.push({ operand: operandName(e.operand), latency: e.latency, carried: !!e.carried, iterations: edgeIterations(e), fromLabel: label(e.from) });
     onChain.set(e.to, list);
-    lines.push(`${operandName(e.operand)} ← ${label(e.from)} (${cycles(e.latency)}${e.carried ? ', previous iteration' : ''})`);
+    lines.push(`${operandName(e.operand)} ← ${label(e.from)} (${cycles(e.latency)}${carriedText(edgeIterations(e))})`);
   }
-  const steps = cp.edges.map((e) => ({ row: e.from, label: label(e.from), arrow: e.carried ? '↻' : '→', operand: operandName(e.operand), latency: e.latency }));
-  const iterations = cp.edges.filter((e) => e.carried).length;
+  const steps = cp.edges.map((e) => ({ row: e.from, label: label(e.from), arrow: e.carried ? '↻' : '→', operand: operandName(e.operand), latency: e.latency, iterations: edgeIterations(e) }));
+  const iterations = cp.edges.reduce((n, e) => n + edgeIterations(e), 0);
   const ratio = Number(cp.ratio);
   return { ratio, iterations, edges: cp.edges, steps, onChain, lines, text: lines.join('\n') };
 }
@@ -56,7 +59,7 @@ export function chainInfo(response) {
 // The tooltip of a row on the chain.
 export function chainTitle(info, row) {
   const mine = info.onChain.get(row) ?? [];
-  const head = mine.map((m) => `reads ${m.operand} from ${m.fromLabel} (${cycles(m.latency)}${m.carried ? ', previous iteration' : ''})`);
+  const head = mine.map((m) => `reads ${m.operand} from ${m.fromLabel} (${cycles(m.latency)}${carriedText(m.iterations)})`);
   return [`critical dependency chain: ${round2(info.ratio).toFixed(2)} cycles/iteration`, ...head, '', 'chain:', info.text ?? info.lines.join('\n')].join('\n');
 }
 

@@ -39,6 +39,8 @@ const CHAIN = {
   check(chainInfo({ ...CHAIN, criticalPath: undefined }) === null && chainInfo({ ...CHAIN, criticalPath: { ratio: 1, edges: [] } }) === null, 'chain: none without a criticalPath');
   check(chainInfo({ ...CHAIN, criticalPath: { ratio: 1, edges: [{ from: 0, to: 1, operand: 'RAX', latency: 1, carried: true }] } }) === null, 'chain: an open path is rejected');
   check(chainInfo({ ...CHAIN, criticalPath: { ratio: 1, edges: [{ from: 0, to: 9, operand: 'RAX', latency: 1, carried: true }, { from: 9, to: 0, operand: 'RAX', latency: 1, carried: false }] } }) === null, 'chain: rows that do not exist are rejected');
+  const far = chainInfo({ ...CHAIN, criticalPath: { ratio: 1, edges: [{ from: 0, to: 1, operand: 'RAX', latency: 1, carried: false }, { from: 1, to: 0, operand: 'mem', latency: 1, carried: true, iterations: 2 }] } });
+  check(far.iterations === 2 && far.steps[1].iterations === 2 && far.lines[1] === 'mem ← add rax, 0x1 (1 cycle, 2 iterations before)', 'chain: an edge over two iterations', JSON.stringify(far));
   check(operandName('RAX') === 'rax' && operandName('mem') === 'mem' && operandName('flags') === 'flags' && operandName('YMM1') === 'ymm1', 'chain: operand names');
 }
 

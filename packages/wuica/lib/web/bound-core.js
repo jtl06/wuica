@@ -189,7 +189,8 @@ export const memoryChainText = (c, label = (x) => x.instr, arrow = '->') =>
 //   largest: when uiCA names none, the largest limit(s): the nearest bound, which alone does not reach tp
 //   next: {limit, tp, maxSpeedup}: the largest limit below the binding one; tp / next.tp is an upper bound of the speedup
 //   unexplained: cycles per iteration that no single limit explains
-//   chain: the critical loop-carried chain: [{index, instr, operand, latency, carried}] (index into `instructions`)
+//   chain: the critical loop-carried chain: [{index, instr, operand, latency, carried, iterations?}] (index into `instructions`;
+//          iterations: how many a carried edge spans, if more than 1)
 //   memoryChains: the chains through memory that account for tp (memoryChains above); absent if none
 //   hot: {resource, ports?, instructions: [{index, instr, share}]}: the largest shares of the binding resource (top 5)
 //   caveats: [{id, text, title, instructions: [index]}]: known blind spots the block meets (caveats.js); absent if none
@@ -215,7 +216,7 @@ export function insights(r, config = null) {
   if (m.gap) out.unexplained = round(m.gap);
   const edges = r.criticalPath?.edges;
   if (Array.isArray(edges) && edges.length) {
-    out.chain = edges.map((e) => ({ index: e.from, instr: r.rows[e.from]?.label, ...sourceOf(r.rows[e.from]), operand: String(e.operand).toLowerCase(), latency: e.latency, carried: !!e.carried }));
+    out.chain = edges.map((e) => ({ index: e.from, instr: r.rows[e.from]?.label, ...sourceOf(r.rows[e.from]), operand: String(e.operand).toLowerCase(), latency: e.latency, carried: !!e.carried, ...(e.iterations > 1 ? { iterations: e.iterations } : {}) }));
   }
   const mc = memoryChains(r);
   if (mc.length) out.memoryChains = mc;

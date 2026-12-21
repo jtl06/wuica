@@ -43,6 +43,8 @@ const uop = (rnd, instrID, deps = []) => ({ rnd, instrID, lamUopID: 0, fUopID: 0
   check(g.round === 2 && g.nodes.map((n) => n.row).join() === '1,2,3', 'nodes: the instruction rows; the middle round', JSON.stringify(g));
   check(g.edges.map((e) => `${e.a}>${e.b}:${e.dist}`).join() === '0>1:0,1>1:1,2>2:2', 'edges: same iteration, carried, two iterations; none within one instruction', JSON.stringify(g.edges));
   check(g.edges.map((e) => e.critical).join() === 'false,true,false', 'the critical chain (row 2 -> row 2, carried) is marked', JSON.stringify(g.edges));
+  const far = depGraph({ rows, criticalPath: { ratio: 1, edges: [{ from: 1, to: 1, operand: 'mem', latency: 3, carried: true, iterations: 3 }] } }, trace);
+  check(far.edges.filter((e) => e.critical).map((e) => `${e.a}>${e.b}:${e.dist}:${e.mem}`).join() === '0>0:3:true', 'an edge of the chain through memory spans the iterations it has', JSON.stringify(far.edges));
   check(g.lanes === 2 && g.edges[1].lane === 0 && g.edges[2].lane === 0 && g.edges[0].lane === 1, 'lanes: the short arcs first, overlapping ones apart', JSON.stringify(g.edges));
   const nb = neighbours(g, 1);
   check(nb.reads.map((x) => `${x.node}:${x.dist}`).join() === '0:0,1:1' && nb.feeds.map((x) => `${x.node}:${x.dist}`).join() === '1:1', 'neighbours: reads and feeds', JSON.stringify(nb));
@@ -70,8 +72,8 @@ if (fs.existsSync(wasm) && fs.existsSync(new URL('data/uarch.json', root))) {
       // the edges of the critical chain that the trace does not have (through memory) are added
       const rowToNode = new Map(g.nodes.map((n, i) => [n.row, i]));
       const cpEdges = r.criticalPath?.edges ?? [];
-      const extra = cpEdges.filter((x) => ![...want].some((k) => { const [ab, d] = k.split(':'); return ab === `${rowToNode.get(x.from)}>${rowToNode.get(x.to)}` && (Number(d) > 0) === x.carried; }));
-      for (const x of extra) want.add(`${rowToNode.get(x.from)}>${rowToNode.get(x.to)}:${x.carried ? 1 : 0}`);
+      const extra = cpEdges.filter((x) => ![...want].some((k) => { const [ab, d] = k.split(':'); return ab === `${rowToNode.get(x.from)}>${rowToNode.get(x.to)}` && (x.iterations > 1 ? Number(d) === x.iterations : (Number(d) > 0) === x.carried); }));
+      for (const x of extra) want.add(`${rowToNode.get(x.from)}>${rowToNode.get(x.to)}:${x.carried ? x.iterations ?? 1 : 0}`);
       check(got.size === want.size && [...want].every((k) => got.has(k)), `${ex.id} on ${arch}: the edges of the middle iteration`, JSON.stringify([[...got], [...want]]));
       check(extra.every((x) => x.operand === 'mem') && g.edges.filter((x) => x.mem).length === extra.length, `${ex.id} on ${arch}: only memory edges of the chain are added`, JSON.stringify(extra));
       const cp = cpEdges.map((x) => `${rowToNode.get(x.from)}>${rowToNode.get(x.to)}:${x.carried ? 'c' : 's'}`);
