@@ -53,7 +53,7 @@ fn check(r: &Response) -> Result<(), String> {
         return Err("the cycle does not start after a carried edge".into());
     }
     let latency: i64 = cp.edges.iter().map(|e| e.latency).sum();
-    let iterations = cp.edges.iter().filter(|e| e.carried).count() as i64;
+    let iterations = cp.edges.iter().filter(|e| e.carried).map(|e| e.iterations.unwrap_or(1)).sum::<i64>();
     let ratio = latency as f64 / iterations as f64;
     if ratio != cp.ratio {
         return Err(format!("{latency} cycles / {iterations} iterations = {ratio}, but ratio = {}", cp.ratio));
@@ -94,6 +94,17 @@ fn hand_checked_cycles() {
     check(&r).unwrap();
     let cp = r.critical_path.as_ref().unwrap();
     assert_eq!((cp.edges.len(), cp.edges[0].from, cp.edges[0].operand.as_str(), cp.edges[0].carried), (1, 1, "R15", true));
+
+    // a value stored two iterations before (mov rax, [rdi]; add rax, 1; mov [rdi+16], rax; add rdi, 8; dec rcx; jnz): 6 cycles in two
+    // iterations on ZEN3, whose addresses are compared by value; SKL sees no store
+    let hex = "488b074883c001488947104883c70848ffc975ec";
+    let r = analyze(&engine, "ZEN3", hex);
+    check(&r).unwrap();
+    let cp = r.critical_path.as_ref().unwrap();
+    assert_eq!(cp.ratio, 3.0);
+    let edges: Vec<_> = cp.edges.iter().map(|e| (e.from, e.to, e.operand.as_str(), e.latency, e.carried, e.iterations)).collect();
+    assert_eq!(edges, [(0, 1, "RAX", 5, false, None), (1, 2, "RAX", 1, false, None), (2, 0, "mem", 0, true, Some(2))]);
+    assert_eq!(analyze(&engine, "SKL", hex).critical_path.unwrap().ratio, 1.0);
 
     // no cycle: nothing
     let r = analyze(&engine, "SKL", "4889d8");

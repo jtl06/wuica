@@ -814,7 +814,7 @@ const REFERENCE_SAMPLE: &str = r####"
 {"file":"clang_s1_0177.o","arch":"BDW","options":{},"predec":[[0,0,"7.3125"],[0,1,"7.3125"]]}
 {"file":"clang_s1_0187.o","arch":"ADL-P","options":{},"dsb":[[16,"1"]]}
 {"file":"clang_s1_0187.o","arch":"BDW","options":{},"dsb":[[16,"1"]]}
-{"file":"ctx_add16imm_ld1.exe.o","arch":"ADL-P","options":{},"dep":{"diff":["0","160:af9776f4"]}}
+{"file":"ctx_add16imm_ld1.exe.o","arch":"ADL-P","options":{},"dep":{"diff":["6.0","195:3fd1e902"]}}
 {"file":"ctx_add16imm_ld1.exe.o","arch":"BDW","options":{},"dep":{"diff":["0","142:448e4237"]}}
 {"file":"eigen_s1_0284.o","arch":"BDW","options":{},"dep":{"diff":["2.0","160:4c985974"]}}
 {"file":"eigen_s1_0284.o","arch":"CFL","options":{},"dep":{"diff":["2.0","160:a778b528"]}}

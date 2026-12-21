@@ -148,6 +148,92 @@ fn hand_checked_chains() {
     assert_eq!(chains(&r).len(), 1);
 }
 
+/// Chains through addresses that instructions of the loop compute (ICX, ZEN3, ADL-P, ADL-E compare addresses by value since model
+/// round 16; SKL compares registers): the store and the load that are named, their latencies, and no chain where the CPU renames
+/// the memory (the store of the iteration before: distance 1 is renamed, distance 2 is not on ZEN3, ADL-P and ADL-E).
+#[test]
+fn chains_through_addresses_that_move() {
+    let engine = engine();
+    let run = |arch: &str, hex: &str| {
+        let r = analyze(&engine, arch, hex);
+        check(&r).unwrap();
+        r
+    };
+    let chain = |cycles: f64, steps: &[(&str, i64, Option<&str>)]| vec![(cycles, steps.iter().map(|(l, n, a)| (l.to_string(), *n, a.map(str::to_string))).collect::<Vec<_>>())];
+
+    // a pointer that moves: mov rax, [rdi]; add rax, 1; mov [rdi+8], rax; add rdi, 8; dec rcx; jnz
+    let pointer = "488b074883c001488947084883c70848ffc975ec";
+    // the pointer from lea: lea rsi, [rdi+8]; mov rax, [rdi]; add rax, 1; mov [rsi], rax; mov rdi, rsi; dec rcx; jnz
+    let lea = "488d7708488b074883c0014889064889f748ffc975ea";
+    // a stack frame that moves: sub rsp, 16; mov rax, [rsp+16]; add rax, 1; mov [rsp], rax; dec rcx; jnz
+    let frame = "4883ec10488b4424104883c0014889042448ffc975ea";
+    // push rax; add rax, 1; mov [rsp], rax; pop rax; dec rcx; jnz
+    let push_pop = "504883c001488904245848ffc975f1";
+    // an index that counts down: mov rax, [rdi+rcx*8]; add rax, 1; mov [rdi+rcx*8-8], rax; dec rcx; jnz
+    let index = "488b04cf4883c001488944cff848ffc975ee";
+    let add = ("add rax, 0x1", 1, None);
+    for (hex, load, address, store) in [
+        (pointer, "mov rax, qword ptr [rdi]", "[rdi]", "mov qword ptr [rdi+0x8], rax"),
+        (lea, "mov rax, qword ptr [rdi]", "[rdi]", "mov qword ptr [rsi], rax"),
+        (frame, "mov rax, qword ptr [rsp+0x10]", "[rsp+0x10]", "mov qword ptr [rsp], rax"),
+        (index, "mov rax, qword ptr [rdi+rcx*8]", "[rdi+rcx*8]", "mov qword ptr [rdi+rcx*8-0x8], rax"),
+    ] {
+        // ICX has no memory renaming: 4 (forwarding) + 1 + 1
+        let r = run("ICX", hex);
+        assert_eq!((r.tp, chains(&r)), (6.0, chain(6.0, &[(load, 4, Some(address)), add, (store, 1, None)])), "{hex}");
+        // renamed (ADL-P does not rename a load with an index)
+        for arch in ["ZEN3", "ADL-P", "ADL-E"] {
+            let r = run(arch, hex);
+            if (arch, hex) == ("ADL-P", index) {
+                // (the add of a small constant is done at renaming)
+                assert_eq!(chains(&r), chain(6.0, &[(load, 5, Some(address)), (store, 1, None)]));
+            } else {
+                assert!(r.tp < 2.0 && r.memory_chains.is_empty(), "{arch} {hex}: {} {:?}", r.tp, r.memory_chains);
+            }
+        }
+    }
+    // (the operand of pop is implicit, so its address is not in the label that `check` looks at)
+    let r = analyze(&engine, "ICX", push_pop);
+    assert_eq!((r.tp, chains(&r)), (6.0, chain(6.0, &[("pop rax", 4, Some("[rsp]")), add, ("mov qword ptr [rsp], rax", 1, None)])));
+    for arch in ["ZEN3", "ADL-P", "ADL-E"] {
+        assert!(run(arch, push_pop).memory_chains.is_empty(), "{arch}");
+    }
+    // the 12 original Intel configurations compare registers: a pointer that moves gives no chain
+    for arch in ["SKL", "HSW", "ICL", "CLX"] {
+        assert!(run(arch, pointer).memory_chains.is_empty(), "{arch}");
+        assert!(run(arch, frame).memory_chains.is_empty(), "{arch}");
+    }
+
+    // the store of two iterations before (mov [rdi+16], rax): one chain over two iterations
+    let two = "488b074883c001488947104883c70848ffc975ec";
+    for (arch, forward, eliminated, cycles) in [("ICX", 4, false, 3.0), ("ZEN3", 6, false, 4.0), ("ADL-P", 5, true, 3.0), ("ADL-E", 5, false, 3.5)] {
+        let mut steps = vec![("mov rax, qword ptr [rdi]", forward, Some("[rdi]"))];
+        steps.extend((!eliminated).then_some(add));
+        steps.push(("mov qword ptr [rdi+0x10], rax", 1, None));
+        assert_eq!(chains(&run(arch, two)), chain(cycles, &steps), "{arch}");
+    }
+    // a store that is narrower than the load: forwarding fails, and that is in the load's latency (mov [rdi+8], eax)
+    let narrow = "488b074883c0018947084883c70848ffc975ed";
+    for (arch, load) in [("ICX", 18), ("ZEN3", 17), ("ADL-E", 20)] {
+        assert_eq!(chains(&run(arch, narrow))[0].1[0], ("mov rax, qword ptr [rdi]".to_string(), load, Some("[rdi]".to_string())), "{arch}");
+    }
+    // a vector (no memory renaming on any CPU): movups xmm0, [rdi]; paddd xmm0, xmm1; movups [rdi+16], xmm0; add rdi, 16; ...
+    let vector = "0f1007660ffec10f1147104883c71048ffc975ec";
+    for (arch, forward) in [("ICX", 4), ("ZEN3", 8), ("ADL-P", 5), ("ADL-E", 5)] {
+        let steps = [("movups xmm0, xmmword ptr [rdi]", forward, Some("[rdi]")), ("paddd xmm0, xmm1", 1, None), ("movups xmmword ptr [rdi+0x10], xmm0", 1, None)];
+        assert_eq!(chains(&run(arch, vector)), chain((forward + 2) as f64, &steps), "{arch}");
+    }
+
+    // no chain: the load reads what no store wrote (mov [rdi], rax after the load of [rdi]; add rdi, 8), and two pointers that were
+    // set up outside the loop are different addresses (mov rax, [rdi]; add rax, 1; mov [rsi], rax; add rdi, 8; add rsi, 8)
+    for hex in ["488b074883c0014889074883c70848ffc975ed", "488b074883c0014889064883c7084883c60848ffc975e9"] {
+        for arch in ["SKL", "ICX", "ZEN3", "ADL-P", "ADL-E"] {
+            let r = run(arch, hex);
+            assert!(r.tp < 2.0 && r.memory_chains.is_empty(), "{arch} {hex}");
+        }
+    }
+}
+
 #[test]
 fn memory_chains_account_for_the_throughput_on_fixtures() {
     let engine = engine();
