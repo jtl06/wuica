@@ -577,6 +577,7 @@ impl Prep {
             actual_port: NO_PORT,
             eliminated: false,
             mem_renaming_blocked: false,
+            renamed_from: NONE,
             forward_fails: false,
             lat_reduced_due_to_fast_ptr_chasing: false,
             folded_in: 0,

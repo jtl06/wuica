@@ -524,6 +524,19 @@ impl<'a> Sim<'a> {
         (sbe, overlap_offset, renaming_allowed)
     }
 
+    /// the renamed operand that the store-data uops of a store read (NONE: none, or more than one)
+    fn stored_operand(&self, sbe: u32) -> u32 {
+        let store = &self.rn.sbes[sbe as usize];
+        let mut stored = (0..store.uops.len())
+            .map(|i| &self.uops[store.uops.get(i) as usize])
+            .filter(|uop| self.prep.props[uop.prop as usize].has(pf::STORE_DATA))
+            .flat_map(|uop| uop.ren_in());
+        match (stored.next(), stored.next()) {
+            (Some(i), None) => self.ren_lists[i as usize],
+            _ => NONE,
+        }
+    }
+
     /// `Renamer.cycle`: writes the fused uops that are issued in this cycle to `renamer_uops` (which must be empty)
     pub(crate) fn renamer_cycle(&mut self, renamer_uops: &mut Vec<u32>) -> Result<(), SimError> {
         let cfg = self.cfg;
@@ -807,6 +820,9 @@ impl<'a> Sim<'a> {
                         uop.mem_renaming_blocked = !sb.renamable || load_width > sb.width.unwrap_or(0) || overlap_offset > 0;
                     }
                     uop.mem_renaming_blocked |= !renaming_allowed;
+                    if prop_flags & pf::MEM_RENAMING != 0 && !uop.mem_renaming_blocked {
+                        self.uops[u as usize].renamed_from = self.stored_operand(sbe);
+                    }
                 }
             }
 

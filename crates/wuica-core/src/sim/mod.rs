@@ -239,6 +239,8 @@ pub(crate) struct SUop {
     /// `foldedInputs`: bit i is set if renamed input operand i holds a value computed by the renamer (`renameImmediateFolding`) and the
     /// instruction gets it later (`foldedShiftDelay`)
     pub folded_in: u32,
+    /// a load that gets its value by memory renaming: the renamed operand that was stored, if the store has one data operand (else NONE)
+    pub renamed_from: u32,
     /// UNSET or a cycle
     pub ready_for_dispatch: i64,
     /// UNSET or a cycle
@@ -607,6 +609,15 @@ impl<'a> Sim<'a> {
 
         if is_load && sbe != NONE && mem_renaming && !self.uops[u].mem_renaming_blocked {
             // memory renaming: the load gets its value directly from the register that was stored
+            let renamed_from = self.uops[u].renamed_from;
+            if renamed_from != NONE {
+                // (the loop below for one operand; a long chain asks for it in every cycle)
+                let stored = self.get_ready_cycle(renamed_from)?;
+                let issued = self.fused[self.uops[u].fused_uop as usize].issued;
+                let ready = stored.max(if issued == UNSET { 0 } else { issued });
+                self.ren_ops[ren_op as usize].ready = ready;
+                return Some(ready);
+            }
             let mut any_none = false;
             let issued = self.fused[self.uops[u].fused_uop as usize].issued;
             let mut ready = if issued == UNSET { 0 } else { issued };

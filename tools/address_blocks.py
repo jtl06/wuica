@@ -161,6 +161,20 @@ BLOCKS = [
    ('spill_below', 'mov [rsp+8], rdi; mov [rsp+1], rax; mov rdx, [rsp+8]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1'),
    ('spill_below_beside', 'mov [rsp+8], rdi; mov [rsp], rax; mov rdx, [rsp+8]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1'),
    ('spill_vec', 'mov [rsp+24], rdi; movups [rsp+10], xmm0; mov rdx, [rsp+24]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1'),
+   ('spill_slots', 'mov [rsp+8], rdi; mov [rsp+16], rsi; mov rdx, [rsp+8]; mov rbx, [rsp+16]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1; mov [rbx+8], rcx; mov rcx, [rsi+8]'),
+   ('spill_chain', 'mov [rsp+8], rdi; mov rdx, [rsp+8]; mov [rsp+16], rdx; mov rbx, [rsp+16]; mov [rbx], rax; mov rax, [rdi]; add rax, 1'),
+   ('spill_later', 'mov rdx, [rsp+8]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1; mov [rsp+8], rdi'),
+   ('spill_lea_load', 'mov [rsp+8], rdi; lea rcx, [rsp+8]; mov rdx, [rcx]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1'),
+   ('spill_lea_store', 'lea rcx, [rsp+8]; mov [rcx], rdi; mov rdx, [rsp+8]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1'),
+   ('spill_other_base', 'mov [rsi], rdi; mov rdx, [rcx]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1'),
+   ('spill_other_slot', 'mov [rsi], rdi; mov rdx, [rcx+8]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1'),
+   ('spill_frame_base', 'mov [rsp+8], rdi; mov rdx, [rbp+8]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1'),
+   ('spill_width2', 'mov [rsp+8], edi; mov [rsp+16], rsi; mov edx, [rsp+8]; mov ecx, [rsp+16]; mov rbx, [rsp+16]; mov [rbx+rdx], rax; mov rax, [rsi+rdx]; add rax, 1'),
+   # the operand-by-operand comparison finds the same store with another distance (it does not follow the change of RSP by push)
+   ('spill_wrong_operands', 'mov rcx, rdi; add rcx, 8; mov [rsp], rdi; push rdx; mov [rsp], rcx; mov rax, [rsp]; pop rdx; mov rbx, [rsp]; movups [rbx], xmm0; '
+                            'movups xmm1, [rax]; paddd xmm0, xmm1'),
+   ('spill_wrong_operands2', 'mov rcx, rdi; add rcx, 8; mov [rsp], rdi; push rdx; mov [rsp], rcx; mov rax, [rsp]; pop rdx; mov rbx, [rsp]; mov [rbx+8], rdx; '
+                             'mov edx, [rax]'),
    ('load_twice', 'mov rdx, [rbx+8]; lea rcx, [rbx+8]; mov rdi, [rcx]; mov [rdx], rax; mov rax, [rdi]; add rax, 1'),
    ('load_twice_store', 'mov rdx, [rbx]; mov [rdx+8], rax; mov rdi, [rbx]; mov rax, [rdi+8]; add rax, 1'),
    ('list', 'mov rdi, [rdi+8]; add qword ptr [rdi+16], 1; mov rax, [rdi+16]'),
