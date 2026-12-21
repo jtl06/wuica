@@ -91,9 +91,9 @@ pub(crate) struct StoreOrder {
 }
 
 impl StoreOrder {
-    /// `None` if no load is asked about: without `canonicalAddresses` and `memRenamingRulesForAll`
+    /// `None` if no load is asked about: without `canonicalAddresses` and `memRenamingRulesForAll`, and without a renamed load
     pub fn new(list: &InstrList, prep: &Prep, config: &UArchConfig) -> Option<StoreOrder> {
-        if !config.canonical_addresses && !config.mem_renaming_rules_for_all {
+        if (!config.canonical_addresses && !config.mem_renaming_rules_for_all) || !list.instrs.iter().any(|i| i.mem_renaming) {
             return None;
         }
         let conditions = RenameConditions::new(config);

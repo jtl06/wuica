@@ -461,6 +461,69 @@ impl<'a> Sim<'a> {
         self.rn.addrs.intern_at(site, key)
     }
 
+    /// The store that a load reads if memory operands are compared operand by operand (`storeBufferEntryDict`, `storeBufferByBase`): the
+    /// store buffer entry (or NONE) and the distance of the load from its first byte.
+    #[inline]
+    fn find_store_by_operands(&mut self, mem_addr_id: u32, mem_addr: &MemAddrInfo) -> (u32, i64) {
+        let key = self.get_store_buffer_key(mem_addr_id, Some(mem_addr));
+        let mut sbe = self.rn.addrs.sbe[key as usize];
+        let mut overlap_offset = 0i64;
+        if !self.cfg.store_forward_overlap {
+            return (sbe, overlap_offset);
+        }
+        if let Some(k) = self.rn.addrs.values[key as usize] {
+            // the most recent store whose bytes contain the load's first byte (storeForwardOverlap)
+            let d = k.3.unwrap_or(0);
+            let sb = &self.rn.stores_by_base;
+            if let Some(&g) = sb.groups.get(&(k.0, k.1, k.2)) {
+                let mut n = sb.heads[g as usize];
+                while n != NONE {
+                    let (ds, e, next) = sb.nodes[n as usize];
+                    let es = &self.rn.sbes[e as usize];
+                    if let Some(w) = es.width.filter(|&w| w != 0) {
+                        if ds < d && d < ds + w.div_euclid(8) && (sbe == NONE || es.seq > self.rn.sbes[sbe as usize].seq) {
+                            sbe = e;
+                            overlap_offset = d - ds;
+                        }
+                    }
+                    n = next;
+                }
+            }
+        }
+        (sbe, overlap_offset)
+    }
+
+    /// The same with `canonicalAddresses` or `memRenamingRulesForAll` (`findCanonicalStore`), and whether the load can get the value by
+    /// memory renaming (`mayBeMemRenamed`).
+    #[inline(never)]
+    fn find_store(&mut self, prop_id: usize, mem_addr_id: u32, mem_addr: &MemAddrInfo) -> (u32, i64, bool) {
+        // the store that the canonical address finds counts, also if it finds none
+        let found = self.rn.canonical.as_mut().map(|canonical| {
+            let sbes = &self.rn.sbes;
+            canonical.find(prop_id, |e| sbes[e as usize].width.unwrap_or(0))
+        });
+        if let Some((NONE, _)) = found {
+            return (NONE, 0, true);
+        }
+        let (mut sbe, mut overlap_offset) = self.find_store_by_operands(mem_addr_id, mem_addr);
+        // The operand-by-operand comparison tells whether the canonical address was needed. If it finds the same store, its distance
+        // counts, as in the reference: it is another one if the abstract values are wrong (they do not follow the implicit changes of
+        // RSP).
+        let mut canonical_only = false;
+        if let Some((store, distance)) = found.filter(|f| f.0 != sbe) {
+            (sbe, overlap_offset, canonical_only) = (store, distance, true);
+        }
+        let mut renaming_allowed = true;
+        if let (Some(order), true) = (&self.rn.store_order, sbe != NONE && self.prep.props[prop_id].has(pf::MEM_RENAMING)) {
+            if canonical_only || order.for_all {
+                let sb = &self.rn.sbes[sbe as usize];
+                renaming_allowed = (!canonical_only || order.canonical_match_renamed)
+                    && order.may_be_renamed(prop_id, &self.uops[sb.uops.get(0) as usize], sbe, self.rn.store_seq - sb.seq);
+            }
+        }
+        (sbe, overlap_offset, renaming_allowed)
+    }
+
     /// `Renamer.cycle`: writes the fused uops that are issued in this cycle to `renamer_uops` (which must be empty)
     pub(crate) fn renamer_cycle(&mut self, renamer_uops: &mut Vec<u32>) -> Result<(), SimError> {
         let cfg = self.cfg;
@@ -707,7 +770,6 @@ impl<'a> Sim<'a> {
             // PCMPESTRI with register operands on SNB/IVB, OUT, INS) reads no store and gets no fast pointer chasing (fork fix; upstream:
             // AttributeError)
             if let (true, Some(mem_addr)) = (is_load, mem_addr) {
-                let key = self.get_store_buffer_key(mem_addr_id, Some(&mem_addr));
                 let base_entry = mem_addr.base.and_then(|k| self.rn.rename_dict[k as usize]);
                 let instr_of = |sim: &Sim, e: Option<RenameDictEntry>| -> Option<usize> {
                     let uop = sim.ren_ops[e?.renamed_op as usize].uop;
@@ -726,48 +788,12 @@ impl<'a> Sim<'a> {
                     && !base_entry.is_some_and(|e| e.renamed_by_elim_32bit_move)
                     && base_instr.is_some_and(|i| self.prep.info[i].has(inf::FAST_PTR_CHASING_SOURCE))
                     && (mem_addr.index.is_none() || index_instr.is_some_and(|i| self.prep.info[i].has(inf::NO_UOPS)));
-                let mut sbe = self.rn.addrs.sbe[key as usize];
-                let mut overlap_offset = 0i64;
-                if cfg.store_forward_overlap {
-                    if let Some(k) = self.rn.addrs.values[key as usize] {
-                        // the most recent store whose bytes contain the load's first byte (storeForwardOverlap)
-                        let d = k.3.unwrap_or(0);
-                        let sb = &self.rn.stores_by_base;
-                        if let Some(&g) = sb.groups.get(&(k.0, k.1, k.2)) {
-                            let mut n = sb.heads[g as usize];
-                            while n != NONE {
-                                let (ds, e, next) = sb.nodes[n as usize];
-                                let es = &self.rn.sbes[e as usize];
-                                if let Some(w) = es.width.filter(|&w| w != 0) {
-                                    if ds < d && d < ds + w.div_euclid(8) && (sbe == NONE || es.seq > self.rn.sbes[sbe as usize].seq) {
-                                        sbe = e;
-                                        overlap_offset = d - ds;
-                                    }
-                                }
-                                n = next;
-                            }
-                        }
-                    }
-                }
-                // findCanonicalStore: the store that the canonical address finds counts, also if it finds none; the operand-by-operand
-                // comparison only tells whether the canonical address was needed
-                let mut canonical_only = false;
-                if let Some(canonical) = &mut self.rn.canonical {
-                    let sbes = &self.rn.sbes;
-                    let found = canonical.find(prop_id, |e| sbes[e as usize].width.unwrap_or(0));
-                    if found.0 != sbe {
-                        (sbe, overlap_offset) = found;
-                        canonical_only = sbe != NONE;
-                    }
-                }
-                let mut renaming_allowed = true;
-                if let (Some(order), true, true) = (&self.rn.store_order, sbe != NONE, prop_flags & pf::MEM_RENAMING != 0) {
-                    if canonical_only || order.for_all {
-                        let sb = &self.rn.sbes[sbe as usize];
-                        renaming_allowed = (!canonical_only || order.canonical_match_renamed)
-                            && order.may_be_renamed(prop_id, &self.uops[sb.uops.get(0) as usize], sbe, self.rn.store_seq - sb.seq);
-                    }
-                }
+                let (sbe, overlap_offset, renaming_allowed) = if self.rn.canonical.is_none() && self.rn.store_order.is_none() {
+                    let (sbe, offset) = self.find_store_by_operands(mem_addr_id, &mem_addr);
+                    (sbe, offset, true)
+                } else {
+                    self.find_store(prop_id, mem_addr_id, &mem_addr)
+                };
                 let uop = &mut self.uops[u as usize];
                 uop.lat_reduced_due_to_fast_ptr_chasing = lat_reduced;
                 uop.store_buffer_entry = sbe;

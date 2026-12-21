@@ -24,7 +24,7 @@ pub(crate) use lines::{Cursors, LineMap};
 pub(crate) use terms::Terms;
 
 use crate::decoded::MemAddr;
-use crate::fasthash::LookupMap;
+use crate::fasthash::{LookupMap, LookupSet};
 use crate::model::{Instr, InstrList};
 use crate::sim::InitPolicy;
 use offset::Offset;
@@ -130,23 +130,68 @@ struct Uses {
     /// its outputs, except for the implicit change of RSP
     outputs: u64,
     sets_rsp: bool,
-    stored: Option<(u8, Slot)>,
+    /// (`loadValueNumbering`) the width, the register and the address of a MOV store
+    stored: Option<(u8, Slot, Sum)>,
     /// (`loadValueNumbering`) the width of the value that it loads
     loaded: Option<u8>,
     /// the value of its output register, worked out when it is first needed (`Some(None)`: not one output register)
     rule: Option<Option<Rule>>,
 }
 
-/// The values that can reach an address: for each instruction the registers whose values are needed after it, and (`loadValueNumbering`)
-/// the widths of the loads whose value is needed (bit 5: 32, bit 6: 64). `rule`: the rule of an instruction.
+/// The loads whose values are needed (`loadValueNumbering`), and so the stored values that are.
+///
+/// A load gets the value of a store of the same width to the same address. Most addresses are only known in the simulation, but two
+/// addresses with the same base register and different displacements are different if no instruction writes to that register (e.g. the
+/// stack slots of a function's body): such an address is `fixed`.
+struct NeededLoads {
+    /// the registers that an instruction writes to
+    written: u64,
+    /// whether registers have different values at the start (`initPolicy`), so that addresses with different base registers differ too
+    bases_differ: bool,
+    /// the widths of the loads (bit 5: 32, bit 6: 64), and of those whose address is not fixed
+    widths: u8,
+    anywhere: u8,
+    /// the others: (width, address)
+    fixed: LookupSet<(u8, Slot, u64)>,
+}
+
+impl NeededLoads {
+    /// the base register and the displacement of a fixed address
+    fn fixed_address(&self, address: &Sum) -> Option<(Slot, u64)> {
+        let fixed = address.origin == Origin::None && address.index == NO_SLOT && !address.truncate && bit(address.base) & self.written == 0;
+        fixed.then(|| (if self.bases_differ { address.base } else { NO_SLOT }, address.offset.mod_2_64()))
+    }
+
+    fn insert(&mut self, address: &Sum, width: u8) {
+        self.widths |= width;
+        match self.fixed_address(address) {
+            Some((base, disp)) => {
+                self.fixed.insert((width, base, disp));
+            }
+            None => self.anywhere |= width,
+        }
+    }
+
+    /// whether one of the loads can get a value that is stored to `address`
+    fn can_read(&self, address: &Sum, width: u8) -> bool {
+        width & self.anywhere != 0
+            || width & self.widths != 0 && self.fixed_address(address).is_none_or(|(base, disp)| self.fixed.contains(&(width, base, disp)))
+    }
+
+    fn len(&self) -> (u8, u8, usize) {
+        (self.widths, self.anywhere, self.fixed.len())
+    }
+}
+
+/// The values that can reach an address: for each instruction the registers whose values are needed after it; the needed loads are
+/// added to `loads`. `rule`: the rule of an instruction.
 ///
 /// The instructions are executed again and again in the same order, so this is a backward pass that is repeated until nothing changes.
-/// A value that is stored is needed if a load of the same width is: a load with another width does not get it.
-fn live_values(uses: &mut [Uses], mut rule: impl FnMut(usize) -> Option<Rule>) -> (Vec<u64>, u8) {
+fn live_values(uses: &mut [Uses], loads: &mut NeededLoads, mut rule: impl FnMut(usize) -> Option<Rule>) -> Vec<u64> {
     let mut after = vec![0u64; uses.len()];
-    let (mut live, mut widths) = (0u64, 0u8);
+    let mut live = 0u64;
     loop {
-        let before = (live, widths);
+        let before = (live, loads.len());
         for (i, u) in uses.iter_mut().enumerate().rev() {
             after[i] = live;
             let needed = live & u.outputs != 0;
@@ -155,18 +200,22 @@ fn live_values(uses: &mut [Uses], mut rule: impl FnMut(usize) -> Option<Rule>) -
                 live &= !bit(RSP);
             }
             if needed {
-                live |= u.rule.get_or_insert_with(|| rule(i)).map_or(0, |r| r.inputs());
-                widths |= u.loaded.unwrap_or(0);
+                if let Some(rule) = u.rule.get_or_insert_with(|| rule(i)) {
+                    live |= rule.inputs();
+                    if let Rule::Load { address, width } = rule {
+                        loads.insert(address, *width);
+                    }
+                }
             }
             live |= u.addresses;
-            if let Some((width, reg)) = u.stored {
-                if width & widths != 0 {
-                    live |= bit(reg);
+            if let Some((width, reg, address)) = &u.stored {
+                if loads.can_read(address, *width) {
+                    live |= bit(*reg);
                 }
             }
         }
-        if (live, widths) == before {
-            return (after, widths);
+        if (live, loads.len()) == before {
+            return after;
         }
     }
 }
@@ -223,25 +272,36 @@ impl CanonicalAddresses {
                 addresses: 0,
                 outputs: 0,
                 sets_rsp: instr.implicit_rsp_change != 0 && matches!(rules::mnemonic(&instr.instr_str), "ENTER" | "LEAVE"),
-                stored: if load_value_numbering { rules::stored_value(list, instr, &mut others) } else { None },
+                stored: None,
                 loaded: if load_value_numbering { rules::loaded_width(instr) } else { None },
                 rule: None,
             })
             .collect();
         for (o, sum) in operands.iter().zip(&sums) {
             uses[o.instr].addresses |= sum.inputs();
+            if o.is_store && load_value_numbering {
+                uses[o.instr].stored = rules::stored_value(list, &instrs[o.instr], &mut others).map(|(width, reg)| (width, reg, *sum));
+            }
         }
-        let (live_after, loaded_widths) = loop {
+        let (live_after, loads) = loop {
             let n_slots = others.n_slots();
             for (instr, u) in instrs.iter().zip(&mut uses) {
                 u.outputs = instr.output_reg_operands.iter().filter_map(|&op| others.find(rules::reg_of(list, op))).fold(0, |set, slot| set | bit(slot));
             }
-            let live = live_values(&mut uses, |i| rules::output_rule(list, &instrs[i], ends[i], load_value_numbering, &mut others));
+            let mut loads = NeededLoads {
+                written: uses.iter().zip(instrs).fold(0, |set, (u, instr)| set | u.outputs | if instr.implicit_rsp_change != 0 { bit(RSP) } else { 0 }),
+                bases_differ: init_policy == InitPolicy::Diff,
+                widths: 0,
+                anywhere: 0,
+                fixed: LookupSet::default(),
+            };
+            let live = live_values(&mut uses, &mut loads, |i| rules::output_rule(list, &instrs[i], ends[i], load_value_numbering, &mut others));
             // (otherwise a rule reads a register that is not general-purpose, e.g. MOV (R64, SEG): the instructions that write it)
             if others.n_slots() == n_slots {
-                break live;
+                break (live, loads);
             }
         };
+        let loaded_widths = loads.widths;
         // a load whose value is not needed, but which replaces a value of another width in memory
         for (i, u) in uses.iter_mut().enumerate() {
             if u.loaded.is_some_and(|width| loaded_widths & !width != 0) && u.rule.is_none() {
@@ -283,7 +343,7 @@ impl CanonicalAddresses {
             c.stores = (instrs.iter().zip(&uses))
                 .map(|(instr, u)| StoreEffect {
                     bytes: if instr.output_mem_operands.is_empty() { 0 } else { rules::store_bytes(instr) },
-                    value: u.stored.filter(|(width, _)| width & loaded_widths != 0),
+                    value: u.stored.as_ref().filter(|(width, _, address)| loads.can_read(address, *width)).map(|&(width, reg, _)| (width, reg)),
                 })
                 .collect();
             c.store_cursors = vec![Cursors::NEW; instrs.len()];
