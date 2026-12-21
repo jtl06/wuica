@@ -4,6 +4,7 @@
 //! -> instruction objects ([`model`], built by [`instr_builder`]) -> simulation ([`sim`]).
 
 pub mod analyze;
+mod canonical;
 pub mod config;
 pub mod data;
 pub mod decoded;
@@ -13,6 +14,7 @@ mod fasthash;
 pub use fasthash::{LookupMap, LookupSet};
 pub mod instr_builder;
 pub mod jsoncmp;
+mod mem_rename;
 pub mod memchain;
 pub mod model;
 pub mod sim;

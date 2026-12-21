@@ -22,12 +22,15 @@
 //! - `printBottlenecks` reports "Divider" if `divUsage / nRounds >= .99 * TP`, which also holds for a throughput of 0.
 //! - Python (3.12) adds floats in `sum()` with compensated summation; [`compute_port_usage_limit`] does the same.
 
+use crate::canonical::{Address, CanonicalAddresses, MemOperand};
 use crate::config::UArchConfig;
 use crate::decoded::{DecodedInstr, MemAddr};
+use crate::mem_rename::RenameConditions;
 use crate::model::{Instr, InstrList, OpId, Operand};
-use crate::fasthash::FastMap;
+use crate::fasthash::{FastMap, LookupMap};
+use crate::sim::InitPolicy;
 use crate::substr::has;
-use crate::x64::{canonical_reg_cow, reg_size};
+use crate::x64::{canonical_reg_cow, mem_width, reg_size};
 use indexmap::IndexMap;
 use std::borrow::Cow;
 
@@ -477,9 +480,9 @@ impl AbstractValueGenerator {
         v
     }
 
-    /// `setAbstractValueForCurInstr(key, instr)`
-    fn set_abstract_value_for_cur_instr(&mut self, key: NameId, instr: &Instr, canon: &CanonicalRegs) {
-        let v = self.compute_abstract_value(instr, canon);
+    /// `setAbstractValueForCurInstr(key, instr)`, with the instruction's [`AbstractWrite`]
+    fn set_abstract_value_for_cur_instr(&mut self, key: NameId, write: AbstractWrite) {
+        let v = self.compute_abstract_value(write);
         match self.cur_instr_rnd_abstract_value_dict.iter_mut().find(|(k, _)| *k == key) {
             Some((_, value)) => *value = v,
             None => self.cur_instr_rnd_abstract_value_dict.push((key, v)),
@@ -494,26 +497,43 @@ impl AbstractValueGenerator {
     }
 
     /// `__computeAbstractValue(instr)`
-    fn compute_abstract_value(&mut self, instr: &Instr, canon: &CanonicalRegs) -> AbstractValue {
-        if let Some(&first) = instr.input_reg_operands.first() {
-            let abs_val = self.get_abstract_value_for_canonical_reg(canon.reg(first));
-            let s = instr.instr_str.as_str();
-            if has(s, "MOV") && !has(s, "CMOV") {
-                abs_val
-            } else if has(s, "ADD") && instr.immediate.is_some() {
-                AbstractValue { base: abs_val.base, offset: abs_val.offset + instr.immediate.unwrap() as i128 }
-            } else if has(s, "SUB") && instr.immediate.is_some() {
-                AbstractValue { base: abs_val.base, offset: abs_val.offset - instr.immediate.unwrap() as i128 }
-            } else if has(s, "INC") {
-                AbstractValue { base: abs_val.base, offset: abs_val.offset + 1 }
-            } else if has(s, "DEC") {
-                AbstractValue { base: abs_val.base, offset: abs_val.offset - 1 }
-            } else {
-                self.generate_fresh_abstract_value()
-            }
-        } else {
-            self.generate_fresh_abstract_value()
+    fn compute_abstract_value(&mut self, write: AbstractWrite) -> AbstractValue {
+        let input = self.get_abstract_value_for_reg(some_name(write.input));
+        match (input, write.added) {
+            (Some(v), Some(x)) => AbstractValue { base: v.base, offset: v.offset + x },
+            _ => self.generate_fresh_abstract_value(),
         }
+    }
+}
+
+/// What `__computeAbstractValue` does for an instruction.
+#[derive(Clone, Copy)]
+struct AbstractWrite {
+    /// the canonical register of the first register input (NO_NAME: none)
+    input: NameId,
+    /// the output is the input plus this number; otherwise it is a new value
+    added: Option<i128>,
+}
+
+impl AbstractWrite {
+    fn of(instr: &Instr, canon: &CanonicalRegs) -> AbstractWrite {
+        let Some(&first) = instr.input_reg_operands.first() else { return AbstractWrite { input: NO_NAME, added: None } };
+        let s = instr.instr_str.as_str();
+        let immediate = instr.immediate.map(|x| x as i128);
+        let added = if has(s, "MOV") && !has(s, "CMOV") {
+            Some(0)
+        } else if has(s, "ADD") && immediate.is_some() {
+            immediate
+        } else if has(s, "SUB") && immediate.is_some() {
+            immediate.map(|x| -x)
+        } else if has(s, "INC") {
+            Some(1)
+        } else if has(s, "DEC") {
+            Some(-1)
+        } else {
+            None
+        };
+        AbstractWrite { input: canon.reg(first), added }
     }
 }
 
@@ -635,7 +655,8 @@ fn lat_reduced_due_to_fast_ptr_chasing(
 // ---------------------------------------------------------------------------------------------------------------------------
 
 /// `LatGraphEdge(source, target, cost, time)`: the value of the input operand `source` of an instruction is needed, `cost`
-/// cycles later, for the input operand `target` of an instruction; `time` is 1 if that instruction is in the next iteration.
+/// cycles later, for the input operand `target` of an instruction `time` iterations later (0: the same iteration; more than 1 only for a
+/// load through a pointer that advances, see [`CanonicalWrites`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LatGraphEdge {
     pub source: OpId,
@@ -740,13 +761,108 @@ enum OpKey {
     None,
 }
 
-/// A value of `prevWriteToKey`: (instr, outOp, fastPtrChasing, iteration)
+/// A value of `prevWriteToKey`: (instr, outOp, fastPtrChasing), and the number of iterations between the write and the read
 #[derive(Debug, Clone, Copy)]
 struct PrevWrite {
     instr: usize,
     out_op: OpId,
     fast_ptr_chasing: bool,
-    iteration: i64,
+    distance: i64,
+}
+
+/// The stores by canonical address (`canonicalAddresses`): `canonicalAddr`, `canonicalWrites` and `latestWrites`. The graph does not
+/// model memory renaming; a load that the simulator renames because of its canonical address keeps the store that the
+/// operand-by-operand comparison finds, so that no chain with a forwarding latency is added that the simulator does not have.
+struct CanonicalWrites {
+    addresses: CanonicalAddresses,
+    /// operand -> its number in `addresses`, for the memory operands that an instruction reads and those that it writes
+    read_operands: Vec<u32>,
+    written_operands: Vec<u32>,
+    /// address -> the last store to it (only looked up)
+    writes: LookupMap<Address, CanonicalWrite>,
+    /// memory output operand -> number of its latest store
+    latest: Vec<u64>,
+    n_stores: u64,
+    conditions: RenameConditions,
+}
+
+/// A value of `canonicalWrites`: (instr, outOp, fastPtrChasing, curRound, number of the store)
+#[derive(Clone, Copy)]
+struct CanonicalWrite {
+    instr: usize,
+    out_op: OpId,
+    fast_ptr_chasing: bool,
+    round: i64,
+    number: u64,
+}
+
+impl CanonicalWrites {
+    /// `None` without `canonicalAddresses`, and if the block has no memory input or no memory output (then no load reads a store)
+    fn new(list: &InstrList, config: &UArchConfig, init_policy: &str) -> Option<CanonicalWrites> {
+        if !config.canonical_addresses {
+            return None;
+        }
+        let mut operands = Vec::new();
+        let mut of = |ops: fn(&Instr) -> &[OpId], is_store: bool| {
+            let mut numbers = vec![u32::MAX; list.operands.len()];
+            for (i, instr) in list.instrs.iter().enumerate() {
+                for &op in ops(instr) {
+                    numbers[op as usize] = operands.len() as u32;
+                    operands.push(MemOperand { instr: i, mem_addr: mem_addr_of(&list.operands, op), is_store });
+                }
+            }
+            numbers
+        };
+        let read_operands = of(|i| &i.input_mem_operands, false);
+        let written_operands = of(|i| &i.output_mem_operands, true);
+        let init_policy = match init_policy {
+            "diff" => InitPolicy::Diff,
+            "stack" => InitPolicy::Stack,
+            _ => InitPolicy::Same,
+        };
+        Some(CanonicalWrites {
+            // (without loadValueNumbering, unlike the simulator)
+            addresses: CanonicalAddresses::new(list, &operands, init_policy, false)?,
+            read_operands,
+            written_operands,
+            writes: LookupMap::default(),
+            latest: vec![0; list.operands.len()],
+            n_stores: 0,
+            conditions: RenameConditions::new(config),
+        })
+    }
+
+    fn record(&mut self, instr: usize, out_op: OpId, fast_ptr_chasing: bool, round: i64) {
+        self.n_stores += 1;
+        self.latest[out_op as usize] = self.n_stores;
+        let address = self.addresses.address(self.written_operands[out_op as usize] as usize);
+        self.writes.insert(address, CanonicalWrite { instr, out_op, fast_ptr_chasing, round, number: self.n_stores });
+    }
+
+    /// the last store to the address of the memory input `op` of the instruction `idx`; `Err` if the simulator renames the load because
+    /// of it (then the operand-by-operand comparison decides)
+    fn last_store(&mut self, instrs: &InstrList, config: &UArchConfig, idx: usize, op: OpId) -> Result<Option<CanonicalWrite>, ()> {
+        let address = self.addresses.address(self.read_operands[op as usize] as usize);
+        let Some(&write) = self.writes.get(&address) else { return Ok(None) };
+        let load = &instrs.instrs[idx];
+        if load.mem_renaming && config.canonical_match_renamed {
+            let load_width = mem_width(&load.instr_str).unwrap_or(0);
+            let store_width = mem_width(&instrs.instrs[write.instr].instr_str).unwrap_or(0);
+            let width_renamed = match config.mem_renaming_widths.as_deref() {
+                None | Some([]) => true,
+                Some(widths) => widths.iter().any(|&w| w as i64 == store_width),
+            };
+            if load_width <= store_width
+                && width_renamed
+                && self.conditions.load_form_allowed(load, mem_addr_of(&instrs.operands, op))
+                && self.conditions.store_form_allowed(mem_addr_of(&instrs.operands, write.out_op))
+                && self.conditions.order_allowed(self.latest[write.out_op as usize] == write.number, self.n_stores - write.number)
+            {
+                return Err(());
+            }
+        }
+        Ok(Some(write))
+    }
 }
 
 struct LatencyGraphBuilder<'a> {
@@ -757,7 +873,14 @@ struct LatencyGraphBuilder<'a> {
     output_of_move_renamed_by_32bit_move: Vec<bool>,
     /// only looked up
     prev_write_to_key: FastMap<OpKey, PrevWrite>,
-    abs_val_gen: AbstractValueGenerator,
+    /// the abstract values, if a memory operand is looked up by them (its key): not if the block has no load or no store, or if the
+    /// canonical address decides for every load
+    abs_val_gen: Option<AbstractValueGenerator>,
+    abstract_writes: Vec<AbstractWrite>,
+    canonical: Option<CanonicalWrites>,
+    /// `nPrevRounds`, `curRound`
+    n_prev_rounds: i64,
+    round: i64,
     rsp_implicitly_changed: bool,
     canon: CanonicalRegs<'a>,
     /// the number of "RSP"
@@ -770,9 +893,10 @@ impl<'a> LatencyGraphBuilder<'a> {
         match &instrs.operands[op as usize] {
             Operand::Reg { .. } | Operand::Flag { .. } => OpKey::Str(self.canon.name[op as usize]),
             Operand::Mem { mem_addr } => {
+                let Some(values) = &mut self.abs_val_gen else { return OpKey::None };
                 let [base, index, _, _] = self.canon.mem[op as usize];
-                let base = self.abs_val_gen.get_abstract_value_for_reg(some_name(base));
-                let index = self.abs_val_gen.get_abstract_value_for_reg(some_name(index));
+                let base = values.get_abstract_value_for_reg(some_name(base));
+                let index = values.get_abstract_value_for_reg(some_name(index));
                 OpKey::Mem(base, index, mem_addr.scale, mem_addr.disp)
             }
             Operand::Pseudo => OpKey::None,
@@ -829,16 +953,70 @@ impl<'a> LatencyGraphBuilder<'a> {
 
         for &out_op in instr.output_reg_operands.iter().chain(&instr.output_flag_operands).chain(&instr.output_mem_operands) {
             let key = self.get_op_key(out_op);
-            let write = PrevWrite { instr: idx, out_op, fast_ptr_chasing, iteration };
-            if let (Operand::Reg { .. }, OpKey::Str(reg)) = (&instrs.operands[out_op as usize], key) {
-                self.prev_write_to_key.insert(key, write);
-                self.abs_val_gen.set_abstract_value_for_cur_instr(reg, instr, &self.canon);
-            } else {
-                self.prev_write_to_key.insert(key, write);
+            // (a store whose key is not looked up)
+            if key != OpKey::None {
+                self.prev_write_to_key.insert(key, PrevWrite { instr: idx, out_op, fast_ptr_chasing, distance: 1 - iteration });
+            }
+            match (&instrs.operands[out_op as usize], key) {
+                (Operand::Mem { .. }, _) => {
+                    if let Some(canonical) = &mut self.canonical {
+                        canonical.record(idx, out_op, fast_ptr_chasing, self.round);
+                    }
+                }
+                (Operand::Reg { .. }, OpKey::Str(reg)) => {
+                    if let Some(values) = &mut self.abs_val_gen {
+                        values.set_abstract_value_for_cur_instr(reg, self.abstract_writes[idx]);
+                    }
+                }
+                _ => (),
             }
         }
 
-        self.abs_val_gen.finish_cur_instr();
+        if let Some(values) = &mut self.abs_val_gen {
+            values.finish_cur_instr();
+        }
+        if let Some(canonical) = &mut self.canonical {
+            canonical.addresses.finish_instr(idx);
+        }
+    }
+
+    /// The rounds before the last two: only the addresses matter (`prevWriteToKey` is not written yet).
+    fn process_early_rounds(&mut self) {
+        while self.round < self.n_prev_rounds - 2 {
+            for (idx, instr) in self.instrs.instrs.iter().enumerate() {
+                if let Some(canonical) = &mut self.canonical {
+                    for &out_op in &instr.output_mem_operands {
+                        // (no write to the base register is known, so no fast pointer chasing)
+                        canonical.record(idx, out_op, false, self.round);
+                    }
+                    canonical.addresses.finish_instr(idx);
+                }
+                if let Some(values) = &mut self.abs_val_gen {
+                    // (the keys of memory operands also give a register its first value, but the numbers of new values do not matter)
+                    for &out_op in &instr.output_reg_operands {
+                        values.set_abstract_value_for_cur_instr(self.canon.name[out_op as usize], self.abstract_writes[idx]);
+                    }
+                    values.finish_cur_instr();
+                }
+            }
+            self.round += 1;
+        }
+    }
+
+    /// `getPrevWrite`: the last write to the input operand `op` of the instruction `idx`
+    fn get_prev_write(&mut self, idx: usize, op: OpId) -> Option<PrevWrite> {
+        if let (Some(canonical), Operand::Mem { .. }) = (&mut self.canonical, &self.instrs.operands[op as usize]) {
+            if let Ok(write) = canonical.last_store(self.instrs, self.config, idx, op) {
+                return write.map(|w| PrevWrite {
+                    instr: w.instr,
+                    out_op: w.out_op,
+                    fast_ptr_chasing: w.fast_ptr_chasing,
+                    distance: self.n_prev_rounds - w.round,
+                });
+            }
+        }
+        let key = self.get_op_key(op);
+        self.prev_write_to_key.get(&key).copied()
     }
 }
 
@@ -858,6 +1036,14 @@ pub fn generate_latency_graph(instrs: &InstrList, config: &UArchConfig, init_pol
     let mut graph = LatencyGraph { nodes_for_instr: Vec::with_capacity(instrs.instrs.len()), edges_for_node: IndexMap::new() };
     build_latency_graph(instrs, config, init_policy, &mut graph);
     graph
+}
+
+/// The edges of the latency graph in the order in which they are made, for the tests.
+#[cfg(test)]
+pub(crate) fn latency_edges(instrs: &InstrList, config: &UArchConfig, init_policy: &str) -> Vec<LatGraphEdge> {
+    let mut graph = DenseGraph { nodes: Vec::new(), instr_start: Vec::new(), edges: Vec::new(), start: Vec::new() };
+    build_latency_graph(instrs, config, init_policy, &mut graph);
+    graph.edges
 }
 
 /// `generateLatencyGraph(instructions, uArchConfig, initPolicy)`, with the graph given to `graph` as it is made
@@ -910,22 +1096,36 @@ fn build_latency_graph(instrs: &InstrList, config: &UArchConfig, init_policy: &s
         }
     }
 
+    // a pointer that advances can read what was stored several iterations before: 8 rounds; without such reads, 2 give the same graph
+    let canonical = CanonicalWrites::new(instrs, config, init_policy);
+    // whether a load can be looked up by its operands (`OpKey::Mem`), and find a store
+    let loads = || instrs.instrs.iter().filter(|i| !i.input_mem_operands.is_empty());
+    let compares_operands = match &canonical {
+        Some(_) => config.canonical_match_renamed && loads().any(|i| i.mem_renaming),
+        None => loads().next().is_some() && instrs.instrs.iter().any(|i| !i.output_mem_operands.is_empty()),
+    };
     let mut b = LatencyGraphBuilder {
         instrs,
         config,
         prev_non_eliminated_write_for_move,
         output_of_move_renamed_by_32bit_move,
         prev_write_to_key: FastMap::default(),
-        abs_val_gen: AbstractValueGenerator::new(init_policy, &names),
+        abs_val_gen: compares_operands.then(|| AbstractValueGenerator::new(init_policy, &names)),
+        abstract_writes: if compares_operands { instrs.instrs.iter().map(|i| AbstractWrite::of(i, &canon)).collect() } else { Vec::new() },
+        n_prev_rounds: if canonical.is_some() { 8 } else { 2 },
+        canonical,
+        round: 0,
         rsp_implicitly_changed: false,
         canon,
         rsp: names.rsp,
     };
 
-    for _ in 0..2 {
+    b.process_early_rounds();
+    while b.round < b.n_prev_rounds {
         for idx in 0..n {
             b.process_instr_outputs(idx, 0);
         }
+        b.round += 1;
     }
 
     for (idx, instr) in instrs.instrs.iter().enumerate() {
@@ -933,8 +1133,7 @@ fn build_latency_graph(instrs: &InstrList, config: &UArchConfig, init_policy: &s
         for op in input_operands(instr) {
             graph.node(op);
 
-            let key = b.get_op_key(op);
-            if let Some(&PrevWrite { instr: prev_idx, out_op: prev_out_op, fast_ptr_chasing, iteration: prev_it }) = b.prev_write_to_key.get(&key) {
+            if let Some(PrevWrite { instr: prev_idx, out_op: prev_out_op, fast_ptr_chasing, distance }) = b.get_prev_write(idx, op) {
                 let prev_instr = &instrs.instrs[prev_idx];
                 let op_is_mem = matches!(ops[op as usize], Operand::Mem { .. });
                 for prev_in_op in input_operands(prev_instr) {
@@ -962,7 +1161,7 @@ fn build_latency_graph(instrs: &InstrList, config: &UArchConfig, init_policy: &s
                         continue;
                     }
 
-                    graph.edge(LatGraphEdge { source: prev_in_op, target: op, cost: lat, time: if prev_it != 0 { 0 } else { 1 } });
+                    graph.edge(LatGraphEdge { source: prev_in_op, target: op, cost: lat, time: distance });
                 }
             }
         }

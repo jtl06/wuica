@@ -152,8 +152,8 @@ pub struct Response {
 /// in terms of the rows of the uop table.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CriticalPath {
-    /// latency per iteration: the sum of the edges' latencies divided by the number of carried edges (the "Dependencies" limit,
-    /// not rounded)
+    /// latency per iteration: the sum of the edges' latencies divided by the sum of the iterations their carried edges span (the
+    /// "Dependencies" limit, not rounded)
     pub ratio: f64,
     /// the edges in the order of the cycle (`edges[k].to == edges[k + 1].from`, and the last one leads to the first one);
     /// it starts after a carried edge
@@ -169,8 +169,11 @@ pub struct CriticalEdge {
     pub operand: String,
     /// cycles from the input of `from` on the cycle to the input of `to`
     pub latency: i64,
-    /// the reading instruction is in the next iteration
+    /// the reading instruction is in a later iteration: the next one, or `iterations` later
     pub carried: bool,
+    /// the iterations a carried edge spans, if more than 1 (a load that reads what a store wrote several iterations before)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub iterations: Option<i64>,
 }
 
 /// The critical cycle in terms of rows (`row_of_instr`: the row of each instruction). `None` if there is no cycle or an operand
@@ -213,7 +216,7 @@ fn critical_path_of(
             Operand::Mem { .. } => "mem".to_string(),
             Operand::Pseudo => "pseudo".to_string(),
         };
-        edges.push(CriticalEdge { from: row(e.source)?, to: row(e.target)?, operand, latency: e.cost, carried: e.time != 0 });
+        edges.push(CriticalEdge { from: row(e.source)?, to: row(e.target)?, operand, latency: e.cost, carried: e.time != 0, iterations: (e.time > 1).then_some(e.time) });
     }
     // start after a carried edge, at the earliest row (reads in program order)
     let n = edges.len();

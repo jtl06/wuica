@@ -653,6 +653,17 @@ impl Prep {
         self.mem_addrs.get(i as usize)
     }
 
+    /// `memAddr` of the uop property `prop`, with the register names as written
+    pub fn written_mem_addr<'l>(&self, list: &'l InstrList, prop: usize) -> Option<&'l MemAddr> {
+        let instr = self.props[prop].instr as usize;
+        let info = &self.info[instr];
+        let i = prop as u32 - info.first_prop;
+        let instr = &list.instrs[instr];
+        // (the properties of an instruction are in the order: uops, merge uops, stack-sync uop)
+        let p = instr.uop_properties_list.iter().chain(&instr.reg_merge_uop_properties_list).nth(i as usize)?;
+        p.mem_addr.as_ref()
+    }
+
     pub fn new(list: &InstrList, config: &UArchConfig, uarch: &UArch) -> Result<Prep, SimError> {
         let all_ports = uarch.all_ports.get(&config.name).ok_or_else(|| invalid("no ports for this configuration"))?;
         let alu_ports = uarch.alu_ports.get(&config.name).ok_or_else(|| invalid("no ALU ports for this configuration"))?;

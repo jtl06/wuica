@@ -1,5 +1,6 @@
 //! `Renamer`, `StoreBufferEntry`, and `AbstractValueGenerator` (from `utils.py`).
 
+use super::store_search::{CanonicalStores, StoreOrder};
 use super::prep::{inf, pf, AvKind, Key, MemAddrInfo, KEY_NONE, NONE};
 use super::idx;
 use super::{crash, FxHashMap, InitPolicy, RenamedOperand, SFused, SLam, Sim, SimError, READY_UNSET, UNSET};
@@ -72,7 +73,8 @@ pub(crate) struct StoreBufferEntry {
     /// width of the store (bits)
     pub width: Option<i64>,
     pub renamable: bool,
-    /// `seq`: the order of the stores (`storeForwardOverlap`; 0 for stores without an address or without the parameter)
+    /// `seq`: the order of the stores (`storeForwardOverlap`, `canonicalAddresses` or `memRenamingRulesForAll`; 0 for stores without
+    /// an address or without one of the parameters)
     pub seq: u64,
 }
 
@@ -284,9 +286,14 @@ pub(crate) struct Renamer {
     /// last uop for which register merge uops were issued
     last_reg_merge_issued: u32,
     pub sbes: Vec<StoreBufferEntry>,
-    /// `storeBufferByBase` and `storeSeq` (`storeForwardOverlap`)
+    /// `storeBufferByBase` (`storeForwardOverlap`)
     stores_by_base: StoresByBase,
+    /// `storeSeq`
     store_seq: u64,
+    /// `canonicalAddr` and `canonicalStores` (`canonicalAddresses`)
+    pub canonical: Option<Box<CanonicalStores>>,
+    /// `latestStores` and the conditions of memory renaming
+    pub store_order: Option<Box<StoreOrder>>,
     /// `failSerial[0]`: the ready cycle of the last load whose forwarding failed (`storeForwardFailInterval`; the uops that share the
     /// cell are those with `forward_fails`, if the interval is not 0)
     pub fail_serial_last: Option<i64>,
@@ -337,6 +344,8 @@ impl Renamer {
             sbes: Vec::new(),
             stores_by_base: StoresByBase::default(),
             store_seq: 0,
+            canonical: None,
+            store_order: None,
             fail_serial_last: None,
         }
     }
@@ -642,10 +651,14 @@ impl<'a> Sim<'a> {
                 };
                 self.rn.cur_store_buffer_entry = sbe_id;
                 self.rn.addrs.sbe[key as usize] = sbe_id;
-                if cfg.store_forward_overlap {
-                    if let Some(k) = self.rn.addrs.values[key as usize] {
-                        self.rn.store_seq += 1;
-                        sbe.seq = self.rn.store_seq;
+                // (an address: `key is not None`)
+                if (cfg.store_forward_overlap || self.rn.store_order.is_some()) && mem_addr.is_some() {
+                    self.rn.store_seq += 1;
+                    sbe.seq = self.rn.store_seq;
+                    if let Some(order) = &mut self.rn.store_order {
+                        order.record(prop_id, sbe_id);
+                    }
+                    if let (true, Some(k)) = (cfg.store_forward_overlap, self.rn.addrs.values[key as usize]) {
                         self.rn.stores_by_base.insert(&k, sbe_id);
                     }
                 }
@@ -661,6 +674,9 @@ impl<'a> Sim<'a> {
                             self.rn.addrs.mem_value[key as usize] = None;
                         }
                     }
+                }
+                if let (Some(canonical), true) = (&mut self.rn.canonical, mem_addr.is_some()) {
+                    canonical.record(prop_id, ii, sbe_id);
                 }
                 if let Some(widths) = cfg.mem_renaming_widths.as_ref().filter(|w| !w.is_empty()) {
                     if !sbe.width.is_some_and(|w| widths.iter().any(|&x| x as i64 == w)) {
@@ -733,6 +749,25 @@ impl<'a> Sim<'a> {
                         }
                     }
                 }
+                // findCanonicalStore: the store that the canonical address finds counts, also if it finds none; the operand-by-operand
+                // comparison only tells whether the canonical address was needed
+                let mut canonical_only = false;
+                if let Some(canonical) = &mut self.rn.canonical {
+                    let sbes = &self.rn.sbes;
+                    let found = canonical.find(prop_id, |e| sbes[e as usize].width.unwrap_or(0));
+                    if found.0 != sbe {
+                        (sbe, overlap_offset) = found;
+                        canonical_only = sbe != NONE;
+                    }
+                }
+                let mut renaming_allowed = true;
+                if let (Some(order), true, true) = (&self.rn.store_order, sbe != NONE, prop_flags & pf::MEM_RENAMING != 0) {
+                    if canonical_only || order.for_all {
+                        let sb = &self.rn.sbes[sbe as usize];
+                        renaming_allowed = (!canonical_only || order.canonical_match_renamed)
+                            && order.may_be_renamed(prop_id, &self.uops[sb.uops.get(0) as usize], sbe, self.rn.store_seq - sb.seq);
+                    }
+                }
                 let uop = &mut self.uops[u as usize];
                 uop.lat_reduced_due_to_fast_ptr_chasing = lat_reduced;
                 uop.store_buffer_entry = sbe;
@@ -745,6 +780,7 @@ impl<'a> Sim<'a> {
                     if cfg.mem_renaming_widths.as_ref().is_some_and(|w| !w.is_empty()) {
                         uop.mem_renaming_blocked = !sb.renamable || load_width > sb.width.unwrap_or(0) || overlap_offset > 0;
                     }
+                    uop.mem_renaming_blocked |= !renaming_allowed;
                 }
             }
 
@@ -857,6 +893,9 @@ impl<'a> Sim<'a> {
             }
             rn.cur_instr_folded_width.clear();
             self.rn.abs_val_gen.finish_cur_instr();
+            if let (Some(canonical), pf::LAST) = (&mut self.rn.canonical, prop_flags & (pf::LAST | pf::REG_MERGE | pf::STACK_SYNC)) {
+                canonical.addresses.finish_instr(ii);
+            }
             self.rn.cur_instr_rnd_rename_dict.clear();
             self.rn.cur_instr_pseudo_op_dict.clear();
         }

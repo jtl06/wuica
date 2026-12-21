@@ -303,6 +303,28 @@ pub struct UArchConfig {
     /// these forms (`gprVecLatencyOverrides`)
     #[serde(rename = "gprVecLatencyOverrides", default)]
     pub gpr_vec_latency_overrides: Vec<(String, i64)>,
+    /// memory operands are compared by their address, a sum of register values, not operand by operand (`canonicalAddresses`; see
+    /// [`crate::canonical`]). Only the four newest CPUs use it: the 12 original Intel configurations stay as in uiCA.
+    #[serde(rename = "canonicalAddresses", default)]
+    pub canonical_addresses: bool,
+    /// whether memory renaming applies to a load whose store only `canonicalAddresses` finds (`canonicalMatchRenamed`)
+    #[serde(rename = "canonicalMatchRenamed", default = "default_true")]
+    pub canonical_match_renamed: bool,
+    /// the address forms for which memory renaming finds the store: 'all', 'noIndexedRMW' (not a load of a read-modify-write
+    /// instruction with an index register) or 'baseDisp' (only a base register and a displacement, in load and store)
+    /// (`memRenamingAddressForms`)
+    #[serde(rename = "memRenamingAddressForms", default = "default_address_forms")]
+    pub mem_renaming_address_forms: String,
+    /// memory renaming only finds the last store of a store instruction (`memRenamingLatestStore`)
+    #[serde(rename = "memRenamingLatestStore", default)]
+    pub mem_renaming_latest_store: bool,
+    /// if set: memory renaming only finds a store with at most this many stores between it and the load (`memRenamingMaxStores`)
+    #[serde(rename = "memRenamingMaxStores", default)]
+    pub mem_renaming_max_stores: Option<u64>,
+    /// the three conditions above hold for every renamed load, not only for those whose store only `canonicalAddresses` finds
+    /// (`memRenamingRulesForAll`)
+    #[serde(rename = "memRenamingRulesForAll", default)]
+    pub mem_renaming_rules_for_all: bool,
     /// read only by the reference's `convertXML.py`, which synthesizes the ports of the instruction table from these rules (ADL-E;
     /// kept so that a configuration is written back as it was read; `gmPortTable`)
     #[serde(rename = "gmPortTable", default, skip_serializing_if = "Option::is_none")]
@@ -314,6 +336,14 @@ pub struct UArchConfig {
 
 fn default_dsb_set_ways() -> i64 {
     6
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_address_forms() -> String {
+    "all".to_string()
 }
 
 impl UArchConfig {

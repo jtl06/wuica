@@ -11,6 +11,7 @@ mod output;
 mod prep;
 mod renamer;
 mod scheduler;
+mod store_search;
 mod trace;
 
 pub use issue::IssueLog;
@@ -388,6 +389,19 @@ pub struct SimResult {
     pub(crate) store_loads: Vec<StoreLoad>,
     /// the store uops of each [`StoreLoad`]: (uop, is a store-data uop)
     pub(crate) store_load_stores: Vec<(u32, bool)>,
+    /// every load uop with an address, in program order (for the tests of [`crate::canonical`])
+    #[cfg(test)]
+    pub(crate) load_log: Vec<LoadRead>,
+}
+
+/// What a load uop reads: the store-address uop of its store buffer entry (`None`: no store).
+#[cfg(test)]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LoadRead {
+    pub load: u32,
+    pub store: Option<u32>,
+    pub renamed: bool,
+    pub forward_fails: bool,
 }
 
 /// A load uop whose store buffer entry is that of an earlier store (`Uop.storeBufferEntry`): its value comes from that store,
@@ -718,6 +732,8 @@ fn simulate_impl(list: &InstrList, config: &UArchConfig, uarch: &UArch, options:
         let (rsp, rbp) = (sim.prep.keys.lookup("RSP"), sim.prep.keys.lookup("RBP"));
         sim.rn.seed_stack_registers(rsp, rbp);
     }
+    sim.rn.canonical = store_search::CanonicalStores::new(list, &sim.prep, config, options.init_policy).map(Box::new);
+    sim.rn.store_order = store_search::StoreOrder::new(list, &sim.prep, config).map(Box::new);
     sim.fe.all_generated_instr_instances.reserve(cap(instrs.len()));
     sim.sched.reserve(cap(n_uops_per_round));
     sim.front_end_init(simple_front_end)?;

@@ -1,0 +1,62 @@
+//! Which loads of a recognized store get their value from the renamer (`mayBeMemRenamed`: `memRenamingAddressForms`,
+//! `memRenamingLatestStore`, `memRenamingMaxStores`). The simulator and the static latency graph ask the same questions.
+
+use crate::config::UArchConfig;
+use crate::decoded::MemAddr;
+use crate::model::Instr;
+
+/// `memRenamingAddressForms`: the addresses of the load and the store for which the renamer finds the store
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AddressForms {
+    /// 'all'
+    All,
+    /// 'noIndexedRMW': not a load of a read-modify-write instruction with an index register
+    NoIndexedRmw,
+    /// 'baseDisp': only a base register and a displacement, in the load and in the store
+    BaseDisp,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RenameConditions {
+    forms: AddressForms,
+    latest_store: bool,
+    max_stores: Option<u64>,
+}
+
+fn is_base_disp(m: &MemAddr) -> bool {
+    m.index.is_none() && m.base.as_deref().is_some_and(|b| b != "RIP")
+}
+
+impl RenameConditions {
+    pub fn new(config: &UArchConfig) -> RenameConditions {
+        RenameConditions {
+            forms: match config.mem_renaming_address_forms.as_str() {
+                "baseDisp" => AddressForms::BaseDisp,
+                "noIndexedRMW" => AddressForms::NoIndexedRmw,
+                _ => AddressForms::All,
+            },
+            latest_store: config.mem_renaming_latest_store,
+            max_stores: config.mem_renaming_max_stores,
+        }
+    }
+
+    /// whether the address form lets a load be renamed
+    pub fn load_form_allowed(&self, load: &Instr, address: &MemAddr) -> bool {
+        match self.forms {
+            AddressForms::All => true,
+            AddressForms::NoIndexedRmw => load.output_mem_operands.is_empty() || address.index.is_none(),
+            AddressForms::BaseDisp => is_base_disp(address),
+        }
+    }
+
+    /// whether the address form lets the loads of a store be renamed
+    pub fn store_form_allowed(&self, address: &MemAddr) -> bool {
+        self.forms != AddressForms::BaseDisp || is_base_disp(address)
+    }
+
+    /// `is_latest_store`: the store instruction was not executed again between the store and the load; `n_stores_between`: the number of
+    /// stores between them
+    pub fn order_allowed(&self, is_latest_store: bool, n_stores_between: u64) -> bool {
+        (is_latest_store || !self.latest_store) && self.max_stores.is_none_or(|max| n_stores_between <= max)
+    }
+}

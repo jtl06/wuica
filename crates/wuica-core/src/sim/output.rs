@@ -268,6 +268,26 @@ pub(crate) fn build_result(mut sim: Sim, tp: f64, first_relevant_round: i64, las
             ready: out.map_or(READY_UNSET, |o| o.ready),
         });
     }
+    // (uops that were not renamed yet have no operands)
+    #[cfg(test)]
+    let load_log = sim
+        .uops
+        .iter()
+        .enumerate()
+        .filter(|(_, u)| {
+            let p = &props[u.prop as usize];
+            p.has(pf::LOAD) && p.has(pf::RENAMED) && p.mem_addr != super::prep::NONE && (u.n_in > 0 || u.n_out > 0)
+        })
+        .map(|(i, u)| {
+            let store = (u.store_buffer_entry != super::prep::NONE).then(|| sim.rn.sbes[u.store_buffer_entry as usize].uops.get(0));
+            super::LoadRead {
+                load: i as u32,
+                store,
+                renamed: store.is_some() && props[u.prop as usize].has(pf::MEM_RENAMING) && !u.mem_renaming_blocked,
+                forward_fails: u.forward_fails,
+            }
+        })
+        .collect();
     // (each internal array is freed as soon as it is converted: a lower peak of memory)
     sim.uops = Vec::new();
     let fused_uops: Vec<FusedUop> = sim
@@ -351,6 +371,8 @@ pub(crate) fn build_result(mut sim: Sim, tp: f64, first_relevant_round: i64, las
         ren_lists: sim.ren_lists,
         parameters,
         store_loads,
+        #[cfg(test)]
+        load_log,
         store_load_stores,
     }
 }
