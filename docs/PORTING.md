@@ -998,9 +998,9 @@ run it under `perfq ssh aethia --mode shared --resumable`. A rerun with the same
   `canonicalMatchRenamed` has its default on every CPU, so only `wuica:model_r16` tests it.
 
 - Model round 17 (`model-r17`): `--reach` also resets `opCacheSets`, `opCacheFillEntries` and `storeCommitRule`. The blocks are too small for ZEN3's
-  op cache, so half of the runs use a copy of the reference and of the data in which ZEN3 has 2 sets, 2 ways and 5 filled entries. Every case
-  is `same`: seed 17001 (2,000 cases, ZEN3; 326 reach `storeCommitRule`) and 17012 (1,000 with the small op cache; 490 reach `opCacheSets`,
-  93 `opCacheFillEntries`).
+  op cache, so some of the runs use a copy of the reference and of the data in which ZEN3 has 2 sets, 2 ways and 5 filled entries. All
+  on ZEN3, every case `same`: seeds 17001 and 17011 (13,000 cases) and, with the small op cache, 17002 and 17012 (4,000). In the first
+  2,000 cases of 17001, 326 reach `storeCommitRule`; in the 1,000 of 17012, 490 reach `opCacheSets` and 93 `opCacheFillEntries`.
 
 ## Shared code
 

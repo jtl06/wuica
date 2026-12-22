@@ -33,8 +33,8 @@ changes. New parameters, off by default:
   throughput of its own, but does not delay its retirement (`Instr::store_commit_cycles`). It replaces `storeLineRestrictedPorts` and
   `narrowStorePenalty`, which no configuration sets now; the code for them stays and `wuica:model_r17` tests it.
 - ZEN3's table (`50f0b9c`): POPCNT, LZCNT and TZCNT do not wait for their destination, and conversions wait 3 cycles for it.
-- The rule for ZMM registers changes a copy of the port data (`bcdd442`), as the port always did in effect: one analysis never
-  changed another one here.
+- The rule for ZMM registers changes a copy of the port data (`bcdd442`) instead of the table entry that instructions share. No fixture
+  and no measured loop changes its result.
 
 How the port differs without changing a result: the queue of stores keeps the runs of the last few cycles instead of a table of all
 writes, and the search over alignments stops when a lower bound shows that no better one is possible.
