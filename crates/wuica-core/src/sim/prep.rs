@@ -671,6 +671,8 @@ pub(crate) struct InstrInfo {
     /// keys of `inputRegOperands`: `Prep::in_reg_list[in_regs.0 .. in_regs.0 + in_regs.1]`
     pub in_regs: (u32, u32),
     pub folded_input_reg: Option<Key>,
+    /// MOV, MOVBE, PUSH or POP (`memRenamingFoldedOnlyMov`)
+    pub is_plain_mov: bool,
     pub mem_width: Option<i64>,
     pub mov_store_width: Option<i64>,
     pub mov_load_width: Option<i64>,
@@ -1692,6 +1694,7 @@ impl Prep {
                 out_regs: (out_regs_start, idx(out_regs.len())),
                 in_regs: (in_regs_start, idx(in_regs.len())),
                 folded_input_reg: instr.folded_input_reg.as_deref().map(|r| keys.intern(r)),
+                is_plain_mov: mnemonic_is(s, "MOV") || mnemonic_is(s, "MOVBE") || mnemonic_is(s, "POP") || mnemonic_is(s, "PUSH"),
                 mem_width: mem_width(s),
                 mov_store_width,
                 mov_load_width,

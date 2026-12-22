@@ -208,6 +208,10 @@ pub struct UArchConfig {
     /// vector register or into a vector operation (a load that is a part of another instruction, or a load of 32 bytes)
     #[serde(rename = "storeForwardEarly", default)]
     pub store_forward_early: bool,
+    /// a stored value that the renamer computed (add rax, 1) reaches only a 64-bit MOV, MOVBE or POP by memory renaming
+    /// (`memRenamingFoldedOnlyMov`)
+    #[serde(rename = "memRenamingFoldedOnlyMov", default)]
+    pub mem_renaming_folded_only_mov: bool,
     /// microcoded instructions that hold the front end longer than their uops need: (prefix of the instruction string, extra cycles after
     /// the uop cache, extra cycles after the decoders) (`microcodeExtraCycles`)
     #[serde(rename = "microcodeExtraCycles", default)]

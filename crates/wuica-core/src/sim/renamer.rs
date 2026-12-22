@@ -88,6 +88,8 @@ pub(crate) struct StoreBufferEntry {
     /// width of the store (bits)
     pub width: Option<i64>,
     pub renamable: bool,
+    /// the stored value was computed by the renamer (`memRenamingFoldedOnlyMov`)
+    pub folded: bool,
     /// the store reads (a part of) a vector register
     pub vector: bool,
     /// `seq`: the order of the stores (`storeForwardOverlap`, `canonicalAddresses` or `memRenamingRulesForAll`; 0 for stores without
@@ -1131,6 +1133,7 @@ impl<'a> Sim<'a> {
                     buffer_entry: NONE,
                     width: instr_mem_width,
                     renamable: true,
+                    folded: false,
                     vector: self.prep.info[ii].has(inf::VEC_OP),
                     seq: 0,
                 };
@@ -1174,6 +1177,11 @@ impl<'a> Sim<'a> {
                 }
                 if cfg.mem_renaming_not_from_vector && sbe.vector {
                     sbe.renamable = false;
+                }
+                if cfg.mem_renaming_folded_only_mov {
+                    // (in_reg0: the register that a MOV or PUSH stores)
+                    let info = &self.prep.info[ii];
+                    sbe.folded = info.is_plain_mov && info.in_reg0.is_some_and(|k| self.rn.folded_width[k as usize].is_some());
                 }
                 if cfg.mem_renaming_folded_check {
                     if let Some(width) = sbe.width.filter(|&w| w != 0) {
@@ -1267,7 +1275,7 @@ impl<'a> Sim<'a> {
                     if cfg.mem_renaming_widths.as_ref().is_some_and(|w| !w.is_empty()) {
                         uop.mem_renaming_blocked = !sb.renamable || load_width > sb.width.unwrap_or(0) || overlap_offset > 0;
                     }
-                    uop.mem_renaming_blocked |= !renaming_allowed;
+                    uop.mem_renaming_blocked |= !renaming_allowed || sb.folded && !(load_width == 64 && self.prep.info[ii].is_plain_mov);
                     if prop_flags & pf::MEM_RENAMING != 0 && !uop.mem_renaming_blocked {
                         self.uops[u as usize].renamed_from = self.stored_operand(sbe);
                     }
