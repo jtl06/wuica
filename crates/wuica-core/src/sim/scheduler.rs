@@ -1,7 +1,7 @@
 //! `Scheduler`: port assignment, dispatch, and the tracking of when uops become ready and finish.
 
 use super::renamer::same_line_folded_offsets;
-use super::prep::{domain_index, inf, pf, PortList, Prep, NONE, NO_WB, RES_DIV};
+use super::prep::{domain_index, inf, pf, vc, vr, PortList, Prep, NONE, NO_WB, RES_DIV};
 use super::idx;
 use super::{crash, opt, FxHashMap, Sim, SimError, NO_PORT};
 use crate::config::UArchConfig;
@@ -1308,9 +1308,55 @@ impl<'a> Sim<'a> {
         self.sched.non_ready_uops.push(u);
     }
 
+    /// whether a uop may use port 0, and whether it is bound to port 0 or 1
+    fn port0_and_01(&self, u: u32) -> (bool, bool) {
+        let is = |p: usize, name: &[u8]| name.contains(&self.prep.ports[p]);
+        let (mask, port) = (self.prep.props[self.uops[u as usize].prop as usize].port_mask, self.uops[u as usize].actual_port);
+        ((0..self.prep.ports.len()).any(|p| mask & (1 << p) != 0 && is(p, b"0")), port != NO_PORT && is(port as usize, b"01"))
+    }
+
+    /// vecBypassCosts: the row ([`vr`]) of a uop
+    fn vec_row(&self, u: u32) -> u8 {
+        let prop = &self.prep.props[self.uops[u as usize].prop as usize];
+        let info = &self.prep.info[prop.instr as usize];
+        let row = info.vec_class.1;
+        if row == vr::NONE || prop.has(pf::LOAD) || prop.has(pf::STORE) || !prop.has(pf::HAS_PORTS) {
+            return vr::NONE;
+        }
+        match self.port0_and_01(u) {
+            // (a uop of the instruction that is not the arithmetic one is a shuffle)
+            (false, on01) => if on01 { vr::SHUFFLE1 } else { vr::PORT5 },
+            (true, on01) => if row == vr::PORT5 && on01 && info.vec_out { vr::PORT01 } else { row },
+        }
+    }
+
+    /// vecBypassCosts: the class ([`vc`]) of a renamed operand
+    fn vec_value_class(&self, ren_op: u32) -> u8 {
+        let u = self.ren_ops[ren_op as usize].uop;
+        if u == NONE {
+            return vc::LOAD;
+        }
+        let prop = &self.prep.props[self.uops[u as usize].prop as usize];
+        let class = self.prep.info[prop.instr as usize].vec_class.0;
+        if class == vc::LOAD || prop.has(pf::LOAD) {
+            vc::LOAD
+        } else if !prop.has(pf::HAS_PORTS) {
+            vc::ZERO
+        } else {
+            match (class, self.port0_and_01(u)) {
+                (vc::FMA, (false, _)) => vc::OTHER,
+                (vc::OTHER, (true, true)) => vc::INT,
+                _ => class,
+            }
+        }
+    }
+
     /// `Scheduler.getReadyForDispatchCycle`
     fn get_ready_for_dispatch_cycle(&mut self, clock: i64, u: u32) -> Result<Option<i64>, SimError> {
         let mut op_ready_cycle = -1;
+        // vecBypassCosts: the row of the uop, the largest cost so far, and the last value from memory
+        let costs = self.cfg.vec_bypass_costs.as_ref().map(|c| (c, self.vec_row(u))).filter(|c| c.1 != vr::NONE).map(|(c, row)| c[row as usize]);
+        let (mut bypass_cost, mut load_cycle) = (0, -1);
         // fastAddDelaysAllInputs: an input was written by a fast FP add/sub
         let mut fast_add_input = false;
         let folded_in = self.uops[u as usize].folded_in;
@@ -1397,11 +1443,28 @@ impl<'a> Sim<'a> {
                             }
                         }
                     }
+                    if let Some(costs) = &costs {
+                        let class = self.vec_value_class(r);
+                        if class == vc::LOAD {
+                            load_cycle = load_cycle.max(c + costs[class as usize]);
+                            continue;
+                        }
+                        if class == vc::FMA || class == vc::AES {
+                            c -= 1;
+                        }
+                        bypass_cost = costs[class as usize].max(bypass_cost);
+                    }
                     if c > op_ready_cycle {
                         op_ready_cycle = c;
                     }
                 }
             }
+        }
+        if let Some(costs) = &costs {
+            if self.uops[u as usize].old_dest != NONE {
+                bypass_cost = costs[self.vec_value_class(self.uops[u as usize].old_dest) as usize].max(bypass_cost);
+            }
+            op_ready_cycle = (op_ready_cycle + bypass_cost).max(load_cycle);
         }
         if fast_add_input {
             op_ready_cycle += self.cfg.fast_add_bypass_delay.unwrap_or(0);

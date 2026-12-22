@@ -394,6 +394,12 @@ pub struct UArchConfig {
     /// same cycle as that of an earlier uop of the port; the oldest ready uop without a conflict goes instead (`wbConflictPorts`)
     #[serde(rename = "wbConflictPorts", default)]
     pub wb_conflict_ports: String,
+    /// cycles that a vector uop waits for values of another unit (`vecBypassCosts`): the largest entry over its register operands and
+    /// the old value of its destination register, in the row of the uop ([`crate::sim::prep::vr`]) and the column of the value
+    /// ([`crate::sim::prep::vc`]), counted from the last operand that does not come from memory; a value from memory only waits for its own
+    /// entry; a result of the multiply-add unit or an AES round arrives one cycle earlier than its latency says
+    #[serde(rename = "vecBypassCosts", default, skip_serializing_if = "Option::is_none")]
+    pub vec_bypass_costs: Option<[[i64; 6]; 7]>,
     /// only results of different classes conflict: FMA (VFM..., VFNM...) and other uops (`wbFmaOnly`)
     #[serde(rename = "wbFmaOnly", default)]
     pub wb_fma_only: bool,

@@ -1040,6 +1040,9 @@ impl<'a> Sim<'a> {
                 if is_pseudo {
                     self.rn.pseudo_ops[op as usize] = ren_op;
                 } else {
+                    if self.prep.info[ii].old_dest_counts && self.prep.keys.info[key as usize].has_mm {
+                        self.uops[u as usize].old_dest = self.rn.rename_dict[key as usize].map_or(NONE, |e| e.renamed_op);
+                    }
                     dict_set(&mut self.rn.cur_instr_rnd_rename_dict, key, RenameDictEntry { renamed_op: ren_op, renamed_by_elim_32bit_move: false });
                     if is_reg {
                         self.set_abstract_value_for_cur_instr(key, ii);

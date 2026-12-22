@@ -240,6 +240,8 @@ pub(crate) struct SUop {
     /// `foldedInputs`: bit i is set if renamed input operand i holds a value computed by the renamer (`renameImmediateFolding`) and the
     /// instruction gets it later (`foldedShiftDelay`)
     pub folded_in: u32,
+    /// `vecBypassCosts`: the renamed operand that the destination register held before (else NONE)
+    pub old_dest: u32,
     /// a load that gets its value by memory renaming: the renamed operand that was stored, if the store has one data operand (else NONE)
     pub renamed_from: u32,
     /// UNSET or a cycle

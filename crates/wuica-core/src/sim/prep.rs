@@ -409,6 +409,78 @@ pub(crate) fn vector_domain(instr_str: &str) -> u32 {
     }
 }
 
+/// where a vector value comes from: the columns of `vecBypassCosts`
+pub(crate) mod vc {
+    /// memory, or never written by the code
+    pub const LOAD: u8 = 0;
+    /// a shuffle, a move from a general-purpose register, or a uop of another kind that ran on port 5
+    pub const OTHER: u8 = 1;
+    /// integer arithmetic, shift or logic; also FP logic and blends that ran on port 0 or 1
+    pub const INT: u8 = 2;
+    /// the multiply-add unit: FP arithmetic, minimum, maximum, compare, conversion, division, square root, integer multiply, leading zeros
+    pub const FMA: u8 = 3;
+    /// AES round or GF2P8
+    pub const AES: u8 = 4;
+    /// zeroing idiom
+    pub const ZERO: u8 = 5;
+}
+
+/// the uop that reads the value: the rows of `vecBypassCosts`
+pub(crate) mod vr {
+    /// integer, logic, shuffle and other uops on port 5, or that cannot use port 0
+    pub const PORT5: u8 = 0;
+    /// those that can use port 0, on port 0 or 1, except moves to general-purpose registers and tests
+    pub const PORT01: u8 = 1;
+    /// those that cannot use port 0, on port 1 (shuffles)
+    pub const SHUFFLE1: u8 = 2;
+    /// FP addition, subtraction, multiplication, fused multiply-add
+    pub const FP_ADD_MUL: u8 = 3;
+    /// other FP uops of the multiply-add unit, and those with integer operands and a latency of 4 (VPLZCNT, PHMINPOSUW)
+    pub const FP_OTHER: u8 = 4;
+    /// integer multiplies
+    pub const INT_MUL: u8 = 5;
+    pub const AES: u8 = 6;
+    /// not a vector instruction
+    pub const NONE: u8 = 255;
+}
+
+/// [`vc`] class of the result and [`vr`] row (PORT5 for all that depend on the port) of an instruction string
+pub(crate) fn vec_class(instr_str: &str) -> (u8, u8) {
+    if !is_vec_op(instr_str) {
+        return (vc::LOAD, vr::NONE);
+    }
+    let m = bare_mnemonic(instr_str);
+    let any = |l: &[&str]| l.iter().any(|p| m.starts_with(p));
+    let fp_type = ["PS", "PD", "SS", "SD"].iter().any(|t| m.ends_with(t));
+    if is_aes(instr_str) || any(&["GF2P8"]) {
+        (vc::AES, vr::AES)
+    } else if (fp_type && any(&["ADD", "SUB", "MUL", "HADD", "HSUB"])) || any(&["FMADD", "FMSUB", "FNMADD", "FNMSUB"]) {
+        (vc::FMA, vr::FP_ADD_MUL)
+    } else if (fp_type && any(&["DIV", "SQRT", "MIN", "MAX", "CMP", "ROUND", "RNDSCALE", "UCOMI", "COMI", "RCP", "RSQRT", "DP", "GET", "SCALEF", "FIXUPIMM", "RANGE", "REDUCE"]))
+        || any(&["CVT", "PLZCNT", "PHMINPOS"])
+    {
+        (vc::FMA, vr::FP_OTHER)
+    } else if any(&["PMUL", "PMADD", "PDP"]) && !m.starts_with("PMULTISHIFT") {
+        (vc::FMA, vr::INT_MUL)
+    } else if any(&[
+        "PADD", "PSUB", "PAND", "POR", "PXOR", "PMIN", "PMAX", "PABS", "PAVG", "PSIGN", "PSAD", "PTERNLOG", "PROL", "PROR", "MOVDQ", "PCLMUL", "PHADD", "PHSUB", "PSHLD",
+        "PSHRD",
+    ]) || (m == "MOVQ" && !instr_str.contains("R64"))
+        || (any(&["PSLL", "PSRL", "PSRA"]) && !m.ends_with("DQ"))
+        || (any(&["PCMPEQ", "PCMPGT"]) && !m.ends_with("GTQ"))
+    {
+        (vc::INT, vr::PORT5)
+    } else {
+        (vc::OTHER, vr::PORT5)
+    }
+}
+
+/// the first word of an instruction string, without a leading V and without what follows an underscore
+fn bare_mnemonic(instr_str: &str) -> &str {
+    let m = instr_str.split(' ').next().unwrap_or("");
+    m.strip_prefix('V').unwrap_or(m).split('_').next().unwrap_or("")
+}
+
 pub(crate) struct InstrInfo {
     /// [`inf`] bits
     pub flags: u32,
@@ -463,6 +535,12 @@ pub(crate) struct InstrInfo {
     /// `domainBypassDelayMap`: the delay of an input of this instruction (as the producer) read by an instruction of each other
     /// domain ([`domain_index`]): the first matching entry
     pub map_delay: [i64; 3],
+    /// [`vec_class`] (without `vecBypassCosts`: not a vector instruction)
+    pub vec_class: (u8, u8),
+    /// has a vector destination
+    pub vec_out: bool,
+    /// the old value of the vector destination counts for `vecBypassCosts` (not for the variable blends of two uops)
+    pub old_dest_counts: bool,
 }
 
 impl InstrInfo {
@@ -682,6 +760,7 @@ impl Prep {
             forward_fails: false,
             lat_reduced_due_to_fast_ptr_chasing: false,
             folded_in: 0,
+            old_dest: NONE,
             ready_for_dispatch: UNSET,
             dispatched: UNSET,
             executed: f64::NAN,
@@ -1189,7 +1268,11 @@ impl Prep {
             out_reg_list.extend(out_regs.iter().map(|r| (r.0, r.1)));
             let in_regs_start = idx(in_reg_list.len());
             in_reg_list.extend(in_regs.iter().map(|r| r.0));
+            let vec_class = if config.vec_bypass_costs.is_some() { vec_class(s) } else { (vc::LOAD, vr::NONE) };
             info.push(InstrInfo {
+                vec_class,
+                vec_out: s.split_once(" (").is_some_and(|(m, ops)| !m.contains("TEST") && ops.starts_with(['X', 'Y', 'Z'])),
+                old_dest_counts: vec_class.1 != vr::NONE && !bare_mnemonic(s).starts_with("BLENDV") && !bare_mnemonic(s).starts_with("PBLENDV"),
                 flags,
                 len: (instr.opcode.len() / 2) as i64,
                 uops_mite: instr.uops_mite,
