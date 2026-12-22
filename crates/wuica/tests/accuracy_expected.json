@@ -20,10 +20,10 @@
     },
     "bhive5 ZEN3": {
       "loops": 1941,
-      "within5": 1664,
-      "within10": 1721,
-      "within20": 1821,
-      "mape": 3.646142758804083
+      "within5": 1676,
+      "within10": 1734,
+      "within20": 1835,
+      "mape": 3.349250898670767
     },
     "bhive6 ADL-P": {
       "loops": 1837,
@@ -41,10 +41,10 @@
     },
     "bhive6 ZEN3": {
       "loops": 1895,
-      "within5": 1628,
-      "within10": 1699,
-      "within20": 1771,
-      "mape": 3.698846650033076
+      "within5": 1640,
+      "within10": 1711,
+      "within20": 1783,
+      "mape": 3.2987604684867646
     },
     "holdout7 ADL-P": {
       "loops": 1933,
@@ -62,10 +62,10 @@
     },
     "holdout7 ZEN3": {
       "loops": 1960,
-      "within5": 1493,
-      "within10": 1677,
+      "within5": 1495,
+      "within10": 1678,
       "within20": 1861,
-      "mape": 3.904727877408635
+      "mape": 3.885447696929618
     },
     "holdout8 ADL-P": {
       "loops": 1923,
@@ -83,10 +83,10 @@
     },
     "holdout8 ZEN3": {
       "loops": 1956,
-      "within5": 1509,
-      "within10": 1690,
-      "within20": 1857,
-      "mape": 3.6747115014891385
+      "within5": 1510,
+      "within10": 1691,
+      "within20": 1858,
+      "mape": 3.666257459173518
     }
   }
 }

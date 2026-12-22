@@ -22,11 +22,11 @@
     },
     "realloops3-dev ZEN3": {
       "loops": 793,
-      "within5": 424,
-      "within10": 573,
-      "within20": 715,
-      "mape": 7.847134237687526,
-      "within10PerLibrary": 72.12136064248739
+      "within5": 440,
+      "within10": 584,
+      "within20": 725,
+      "mape": 7.297617418762459,
+      "within10PerLibrary": 73.86093562149898
     }
   }
 }
