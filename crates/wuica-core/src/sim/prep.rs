@@ -232,6 +232,8 @@ pub(crate) struct PropInfo {
     pub no_fp_entry: bool,
     /// see `vecRegMap`
     pub vreg: VecRegUse,
+    /// what the uop takes from the account of `fmaUnitBudget`
+    pub activity: [i64; 2],
 }
 
 /// what a uop does to the map of the vector registers (`vecRegMap`); `NO_VREG`: no register
@@ -336,6 +338,31 @@ fn budget_cost(config: &UArchConfig, instr_str: &str, flags: u32, div_cycles: i6
     } else {
         BudgetCost::default()
     }
+}
+
+/// what a uop takes from the account of `fmaUnitBudget`
+fn activity_cost(cfg: &UArchConfig, instr_str: &str, p: &UopProperties) -> [i64; 2] {
+    let mut cost = [0, 0];
+    let access = p.is_load_uop || p.is_store_data_uop;
+    if let &[_, _, w] = &cfg.fma_unit_budget[..] {
+        if access || (!p.is_store_address_uop && uses_fma_unit(instr_str, p)) {
+            cost[0] = w;
+        }
+    }
+    cost
+}
+
+/// `fmaUnitBudget`: a uop of the multiply-add unit (FP arithmetic, minimum, maximum, compare, conversion, integer multiply, VPLZCNT,
+/// PHMINPOSUW), an AES round, GF2P8 or PCLMULQDQ. Not UCOMIS and COMIS, not the shuffles of these instructions, and no divide
+fn uses_fma_unit(instr_str: &str, p: &UopProperties) -> bool {
+    let m = bare_mnemonic(instr_str);
+    if p.is_load_uop || p.is_store_data_uop || p.div_cycles != 0 || m.starts_with("UCOMI") || m.starts_with("COMI") {
+        return false;
+    }
+    if m.starts_with("PCLMUL") {
+        return true;
+    }
+    matches!(vec_class(instr_str).0, vc::FMA | vc::AES) && p.possible_ports.as_deref().unwrap_or(&[]).iter().any(|q| q.to_string() == "0")
 }
 
 /// `BUDGET_OP_RE`: operations of [`budget_cost`]'s class whose latency in the tables is above 1: tests and moves of masks to
@@ -730,6 +757,8 @@ pub(crate) struct Prep {
     /// the order of the ports of `vecMemBudget` (the memory ports first) is needed: a uop waits for one of its accounts or for the one of
     /// `vecStoreBudget`
     pub uses_budget: bool,
+    /// `fmaUnitBudget`: a uop of the code takes something
+    pub uses_activity: bool,
     /// `memOpsPerGroup`: the mask of the load ports (0 without that rule)
     pub mem_ops_mask: u32,
     /// `splitLoadAllocatesReg`, `internalUopAllocatesReg`
@@ -1397,6 +1426,7 @@ impl Prep {
                     || (!config.queue_binding.is_empty() && port_idx[b'd' as usize] != u8::MAX && mask >> port_idx[b'd' as usize] & 1 != 0),
                 no_fp_entry: false,
                 vreg: vec_reg_use(config, list, instr, p),
+                activity: activity_cost(config, &instr.instr_str, p),
             })
         };
 
@@ -1486,6 +1516,7 @@ impl Prep {
                 dispatch_effects: !config.queue_binding.is_empty(),
                 no_fp_entry: false,
                 vreg: VecRegUse { dest: NO_VREG, src: NO_VREG, zero: false, internal: 0, takes: false },
+                activity: [0, 0],
             });
 
             let (lam_start, fused_start) = (idx(group_lams.len()), idx(group_fused.len()));
@@ -1720,6 +1751,7 @@ impl Prep {
             // decides whose registers are read)
             uses_budget: config.vec_mem_budget != 0
                 && (config.gpr_read_ports != 0 || props.iter().any(|p| p.budget.waits_for.is_some() || p.budget128.1)),
+            uses_activity: props.iter().any(|p| p.activity != [0, 0]),
             group_lams,
             group_fused,
             port_lists,

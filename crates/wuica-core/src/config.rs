@@ -635,6 +635,11 @@ pub struct UArchConfig {
     /// queue that are issued in a cycle; otherwise it starts the next issue group (`unlaminatedStartEntries`)
     #[serde(rename = "unlaminatedStartEntries", default)]
     pub unlaminated_start_entries: i64,
+    /// loads, stores and the uops of the multiply-add unit share a budget: what each cycle adds to the account, the most that it holds,
+    /// and what each of these uops takes. A uop of the multiply-add unit is only dispatched if the account holds its weight; loads and
+    /// store-data uops take theirs without waiting. Empty: off (`fmaUnitBudget`)
+    #[serde(rename = "fmaUnitBudget", default)]
+    pub fma_unit_budget: Vec<i64>,
     /// if > 0: 256-bit operations share a budget with loads and stores. Each cycle adds this to each of two accounts, which hold at
     /// most `vecMemBudgetCap`; a uop that waits for an account is only dispatched while it is above 0, and takes its weight (the
     /// account may become negative; see `Prep`'s `budget_cost`; `vecMemBudget`)

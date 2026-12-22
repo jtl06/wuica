@@ -148,6 +148,8 @@ pub(crate) struct Scheduler {
     wb_waits: FxHashMap<u32, i64>,
     /// `budgets` (`vecMemBudget`): the two accounts
     budgets: [i64; 2],
+    /// the account of `fmaUnitBudget`
+    activity: [i64; 2],
 }
 
 /// `uopsReadyInCycle`: cycle -> uops, for the cycles after the current one. A ring of buckets indexed by `cycle & mask`; it
@@ -363,6 +365,7 @@ impl Scheduler {
             budget128: 0,
             wb_waits: FxHashMap::default(),
             budgets: [0, 0],
+            activity: [0, 0],
         }
     }
 }
@@ -563,8 +566,14 @@ impl<'a> Sim<'a> {
         if b128 {
             self.sched.budget128 = (self.sched.budget128 + cfg.vec_store_budget[0]).min(cfg.vec_store_budget[1]);
         }
+        let use_activity = self.prep.uses_activity;
+        if use_activity {
+            if let [gain, cap, _] = cfg.fma_unit_budget[..] {
+                self.sched.activity[0] = (self.sched.activity[0] + gain).min(cap);
+            }
+        }
         // (none in most configurations)
-        let accounts = b128 || self.prep.uses_budget;
+        let accounts = b128 || use_activity || self.prep.uses_budget;
         let mut gpr_reads_left = cfg.gpr_read_ports;
         // (gprReadPorts: not checked if the ports cannot use up the reads)
         let count_reads = cfg.gpr_read_ports != 0 && applicable.count_ones() as i64 * self.prep.max_gpr_in > cfg.gpr_read_ports;
@@ -630,12 +639,15 @@ impl<'a> Sim<'a> {
                 _ => &mut s.ready_queue[port],
             };
             let wb = s.wb_slot[port];
-            let budget128 = s.budget128;
+            let (budget128, activity) = (s.budget128, s.activity);
             // whether a uop does not have to wait for an account
             let may = |u: u32| {
                 let prop = &self.prep.props[self.uops[u as usize].prop as usize];
+                // (fmaUnitBudget: a load or store takes from the account, but does not wait for it)
+                let fma_wait = || prop.activity[0] != 0 && activity[0] < prop.activity[0] && !prop.has(pf::LOAD | pf::STORE_DATA);
                 (!use_budget || prop.budget.waits_for.map_or(true, |a| budgets[a as usize] > 0))
                     && !(b128 && prop.budget128.1 && budget128 <= 0)
+                    && !(use_activity && fma_wait())
             };
             let Some(&Reverse(first)) = queue.peek() else { continue };
             let uop = &self.uops[first as usize];
@@ -716,6 +728,10 @@ impl<'a> Sim<'a> {
                 s.ready_mask &= !(1 << port);
             }
 
+            if use_activity {
+                let cost = self.prep.props[self.uops[u as usize].prop as usize].activity;
+                s.activity[0] -= cost[0];
+            }
             if b128 {
                 s.budget128 = (s.budget128 - self.prep.props[self.uops[u as usize].prop as usize].budget128.0).max(-cfg.vec_store_budget[7]);
             }
