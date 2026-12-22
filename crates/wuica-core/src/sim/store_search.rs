@@ -4,10 +4,12 @@
 
 use super::prep::{pf, Prep, NONE};
 use super::{InitPolicy, SUop};
-use crate::canonical::{CanonicalAddresses, Cursors, LineMap, MemOperand};
+use crate::canonical::{Address, CanonicalAddresses, Cursors, LineMap, MemOperand};
 use crate::config::UArchConfig;
 use crate::mem_rename::RenameConditions;
-use crate::model::InstrList;
+use crate::model::{InstrList, Operand};
+use crate::reg_use::RegisterUses;
+use crate::x64::canonical_reg;
 
 /// The most recent store to each canonical address.
 pub(crate) struct CanonicalStores {
@@ -21,6 +23,212 @@ pub(crate) struct CanonicalStores {
     operands: Vec<u32>,
     /// memory operand -> the lines of `stores` that it looked up last
     cursors: Vec<Cursors>,
+    /// `storeForwardAppend` (None also if no load and store of the loop can append)
+    append: Option<Append>,
+}
+
+/// `storeForwardAppend`: a loop that appends bits or bytes to a stream reads the last, partly filled bytes, merges the new ones and writes
+/// more bytes than it has read (`movzx r12d, [r9+r10]; or r15, r12; mov [r9+r10], r15`). The bytes after those that it read are not
+/// kept, so the next address is within the bytes that it wrote, and the next load reads what this store wrote.
+struct Append {
+    /// memory operand -> its stream (NONE: its address is not a position in a stream)
+    stream: Vec<u32>,
+    /// memory operand (store) -> the loads that it may complete (`Append::new`)
+    loads: Vec<Vec<u32>>,
+    /// memory operand (load) -> its latest address, until a store writes to it
+    latest: Vec<Option<Address>>,
+    /// memory operand (load) -> whether a store has completed it
+    appends: Vec<bool>,
+    /// stream -> its last store: address, entry, and whether it completed a load
+    last: Vec<Option<(Address, u32, bool)>>,
+}
+
+impl Append {
+    fn new(list: &InstrList, operands: &[MemOperand], bytes: &[u32]) -> Option<Append> {
+        let wider = |l: usize, s: usize| {
+            let after = !operands[l].is_store && operands[s].is_store && operands[s].instr > operands[l].instr;
+            after && bytes[l] != 0 && bytes[s] > bytes[l]
+        };
+        if !(0..operands.len()).any(|l| (l + 1..operands.len()).any(|s| wider(l, s))) {
+            return None;
+        }
+        let flow = Flow::new(list);
+        let mut streams: Vec<Vec<bool>> = Vec::new();
+        let stream: Vec<u32> = operands
+            .iter()
+            .map(|o| {
+                let Some(roots) = flow.stream(o.instr) else { return NONE };
+                let n = streams.iter().position(|s| *s == roots).unwrap_or_else(|| {
+                    streams.push(roots);
+                    streams.len() - 1
+                });
+                n as u32
+            })
+            .collect();
+        let mut loads = vec![Vec::new(); operands.len()];
+        // the streams whose position depends on what the loop loads from them: records that hold their lengths. The loop can skip all that
+        // it wrote
+        let loads_of = |n: usize| -> Vec<usize> {
+            let loads = operands.iter().zip(&stream).filter(|(o, &s)| !o.is_store && s == n as u32);
+            loads.map(|(o, _)| o.instr).collect()
+        };
+        let records: Vec<bool> = (0..streams.len()).map(|n| flow.reach_address(&loads_of(n))).collect();
+        for (l, load) in operands.iter().enumerate().filter(|&(l, _)| stream[l] != NONE) {
+            let wider = |s: usize| wider(l, s) && stream[s] == stream[l];
+            if records[stream[l] as usize] || !(0..operands.len()).any(wider) {
+                continue;
+            }
+            let merged = flow.merged_by(load.instr);
+            for (s, store) in operands.iter().enumerate().filter(|&(s, store)| wider(s) && merged[store.instr]) {
+                if flow.can_overlap(store.instr, store.mem_addr.scale, bytes[s]) {
+                    loads[s].push(l as u32);
+                }
+            }
+        }
+        loads.iter().any(|l| !l.is_empty()).then(|| Append {
+            latest: vec![None; operands.len()],
+            appends: vec![false; operands.len()],
+            last: vec![None; streams.len()],
+            stream,
+            loads,
+        })
+    }
+
+    fn record(&mut self, operand: usize, address: Address, sbe: u32) {
+        let mut completes = false;
+        for (load, latest) in self.latest.iter_mut().enumerate().filter(|(_, latest)| **latest == Some(address)) {
+            *latest = None;
+            if self.loads[operand].contains(&(load as u32)) {
+                self.appends[load] = true;
+                completes = true;
+            }
+        }
+        if self.stream[operand] != NONE {
+            let last = &mut self.last[self.stream[operand] as usize];
+            // (another store at the same position: the loop writes a larger object, and it is not known which part the next load reads)
+            let same_position = |l: (Address, u32, bool)| l.0.terms == address.terms && !(l.2 && completes);
+            *last = Some((address, sbe, completes && !last.is_some_and(same_position)));
+        }
+    }
+
+    /// the store that a load reads for which no store with a known distance was found
+    fn find(&self, operand: usize, address: Address) -> Option<u32> {
+        if !self.appends[operand] {
+            return None;
+        }
+        // (equal terms: the distance is known, and the store does not reach the load)
+        self.last[self.stream[operand] as usize].filter(|&(stored, _, completed)| completed && stored.terms != address.terms).map(|l| l.1)
+    }
+}
+
+/// How values go through the registers of the loop.
+struct Flow {
+    uses: RegisterUses,
+    /// instruction -> the registers at the start of the iteration that its address depends on, without a load in between
+    addresses: Vec<Vec<bool>>,
+    /// the same for the base register alone
+    bases: Vec<Vec<bool>>,
+    /// register -> the loop carries it (its value depends on itself some iterations before, without a load in between) and changes it by
+    /// a loaded value (`position += length[symbol]`). A loaded index alone (a histogram) is not carried, a counter does not change by
+    /// a loaded value
+    position: Vec<bool>,
+}
+
+impl Flow {
+    fn new(list: &InstrList) -> Flow {
+        let uses = RegisterUses::new(list);
+        let base_of: Vec<Option<usize>> = (list.instrs.iter())
+            .map(|i| {
+                let base = i.input_mem_operands.iter().chain(&i.output_mem_operands).find_map(|&op| match &list.operands[op as usize] {
+                    Operand::Mem { mem_addr } => mem_addr.base.as_deref(),
+                    _ => None,
+                })?;
+                uses.numbers.get(&canonical_reg(base)).copied()
+            })
+            .collect();
+        let n = uses.numbers.len();
+        let (mut addresses, mut bases) = (vec![Vec::new(); uses.instrs.len()], vec![Vec::new(); uses.instrs.len()]);
+        // register -> the registers at the start of the iteration that it depends on, and whether a loaded value is in it
+        let (mut state, mut loaded);
+        let mut start_loaded = vec![false; n];
+        loop {
+            (state, loaded) = (uses.singletons(), start_loaded.clone());
+            for (i, instr) in uses.instrs.iter().enumerate() {
+                addresses[i] = uses.union(&state, &instr.address);
+                bases[i] = uses.union(&state, base_of[i].as_slice());
+                let new = uses.union(&state, &instr.value);
+                let new_loaded = !list.instrs[i].input_mem_operands.is_empty() || instr.value.iter().any(|&r| loaded[r]);
+                for &r in &instr.outputs {
+                    state[r].clone_from(&new);
+                    loaded[r] = new_loaded;
+                }
+            }
+            let grown: Vec<bool> = start_loaded.iter().zip(&loaded).map(|(&a, &b)| a || b).collect();
+            if grown == start_loaded {
+                break;
+            }
+            start_loaded = grown;
+        }
+        // the transitive closure: the registers some iterations before that a register depends on
+        let mut reach = state;
+        for k in 0..n {
+            for r in 0..n {
+                if reach[r][k] {
+                    for q in 0..n {
+                        reach[r][q] |= reach[k][q];
+                    }
+                }
+            }
+        }
+        let position = (0..n).map(|r| reach[r][r] && start_loaded[r]).collect();
+        Flow { uses, addresses, bases, position }
+    }
+
+    /// the stream of a memory operand: the registers that its address depends on, if one of them is a position
+    fn stream(&self, instr: usize) -> Option<Vec<bool>> {
+        let roots = &self.addresses[instr];
+        roots.iter().zip(&self.position).any(|(&r, &p)| r && p).then(|| roots.clone())
+    }
+
+    /// Marks the registers that hold a value computed from the values of the instructions `from`, after instruction `i`; returns whether
+    /// that instruction computes or stores such a value.
+    fn step(&self, tainted: &mut [bool], from: &[usize], i: usize) -> bool {
+        let instr = &self.uses.instrs[i];
+        let taint = from.contains(&i) || instr.value.iter().any(|&r| tainted[r]);
+        for &r in &instr.outputs {
+            tainted[r] = taint;
+        }
+        taint
+    }
+
+    /// the instructions of the iteration after a load whose value (a stored one, say) contains the loaded one
+    fn merged_by(&self, load: usize) -> Vec<bool> {
+        let mut tainted = vec![false; self.uses.numbers.len()];
+        (0..self.uses.instrs.len()).map(|i| i >= load && self.step(&mut tainted, &[load], i)).collect()
+    }
+
+    /// whether the address of one of the loads depends on the value of one of them, over all iterations
+    fn reach_address(&self, loads: &[usize]) -> bool {
+        let mut tainted = vec![false; self.uses.numbers.len()];
+        loop {
+            let before = tainted.clone();
+            for i in 0..self.uses.instrs.len() {
+                if loads.contains(&i) && self.uses.instrs[i].address.iter().any(|&r| tainted[r]) {
+                    return true;
+                }
+                self.step(&mut tainted, loads, i);
+            }
+            // (each round adds a register, or the next one is the same)
+            if tainted == before {
+                return false;
+            }
+        }
+    }
+
+    /// Whether a store of `bytes` bytes can overlap the next one: not if the address moves in steps of at least as many.
+    fn can_overlap(&self, instr: usize, scale: Option<i64>, bytes: u32) -> bool {
+        scale.unwrap_or(1) < bytes as i64 || self.bases[instr].iter().zip(&self.position).any(|(&r, &p)| r && p)
+    }
 }
 
 impl CanonicalStores {
@@ -46,7 +254,13 @@ impl CanonicalStores {
         }
         let addresses = CanonicalAddresses::new(list, &mem_operands, init_policy, config.load_value_numbering)?;
         let cursors = vec![Cursors::NEW; mem_operands.len()];
-        Some(CanonicalStores { addresses, stores: LineMap::default(), max_bytes: max_bytes as u64, operands, cursors })
+        let append = if config.store_forward_append {
+            let bytes: Vec<u32> = mem_operands.iter().map(|o| prep.info[o.instr].mem_width.unwrap_or(0) as u32 / 8).collect();
+            Append::new(list, &mem_operands, &bytes)
+        } else {
+            None
+        };
+        Some(CanonicalStores { addresses, stores: LineMap::default(), max_bytes: max_bytes as u64, operands, cursors, append })
     }
 
     /// a store-address uop (with an address) that writes to the store buffer entry `sbe`
@@ -54,6 +268,9 @@ impl CanonicalStores {
         let operand = self.operands[prop] as usize;
         let address = self.addresses.address(operand);
         self.stores.insert(address, sbe, &mut self.cursors[operand]);
+        if let Some(append) = &mut self.append {
+            append.record(operand, address, sbe);
+        }
         self.addresses.record_store(address, instr);
     }
 
@@ -63,6 +280,7 @@ impl CanonicalStores {
     pub fn find(&mut self, prop: usize, width: impl Fn(u32) -> i64) -> (u32, i64) {
         let operand = self.operands[prop] as usize;
         let mut address = self.addresses.address(operand);
+        let load_address = address;
         let mut found = (NONE, 0);
         let last = self.max_bytes - 1;
         address.offset = address.offset.wrapping_sub(last);
@@ -72,6 +290,13 @@ impl CanonicalStores {
                 found = (sbe, distance);
             }
         });
+        if let Some(append) = &mut self.append {
+            append.latest[operand] = Some(load_address);
+            if let (NONE, Some(sbe)) = (found.0, append.find(operand, load_address)) {
+                // (a distance that is not 0: never memory renaming)
+                found = (sbe, 1);
+            }
+        }
         found
     }
 }

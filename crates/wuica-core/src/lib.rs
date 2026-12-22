@@ -17,6 +17,7 @@ pub mod jsoncmp;
 mod mem_rename;
 pub mod memchain;
 pub mod model;
+mod reg_use;
 pub mod sim;
 mod store_commit;
 mod substr;

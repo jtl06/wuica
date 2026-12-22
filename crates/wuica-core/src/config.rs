@@ -244,6 +244,11 @@ pub struct UArchConfig {
     /// of the store (`storeForwardOverlap`; false in data exported before the field existed)
     #[serde(rename = "storeForwardOverlap", default)]
     pub store_forward_overlap: bool,
+    /// a loop that appends to a stream (load, merge into the loaded bytes, store more bytes to the same address, advance by a loaded
+    /// amount): the load gets the value of the last such store to its stream, although the distance is unknown (`storeForwardAppend`;
+    /// false in data exported before the field existed)
+    #[serde(rename = "storeForwardAppend", default)]
+    pub store_forward_append: bool,
     /// (xmm, ymm): additional forwarding delay when the load's instruction writes a vector register of at most 128 bits, or a 256-
     /// or 512-bit one (`vectorStoreForwardDelay`; a tuple in the reference, None: no delay)
     #[serde(rename = "vectorStoreForwardDelay", default)]
