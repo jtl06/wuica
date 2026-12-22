@@ -170,6 +170,10 @@ pub struct Instr {
     /// `storeCommitRule`); absent if there is no limit
     #[serde(rename = "storeCommitCycles", default, skip_serializing_if = "is_zero")]
     pub store_commit_cycles: f64,
+    /// `isTakenBranchUopInstr`: the instruction with the uop of the loop branch (the one that is macro-fused with it, or the branch
+    /// itself), only with `secondTakenBranchPort`; absent otherwise
+    #[serde(rename = "isTakenBranchUopInstr", default, skip_serializing_if = "is_false")]
+    pub is_taken_branch_uop_instr: bool,
     #[serde(rename = "isNextToLastInstr")]
     pub is_next_to_last_instr: bool,
     #[serde(rename = "isLastInstr")]
@@ -182,6 +186,10 @@ pub struct Instr {
 
 fn is_zero(x: &f64) -> bool {
     *x == 0.0
+}
+
+fn is_false(x: &bool) -> bool {
+    !*x
 }
 
 impl Instr {

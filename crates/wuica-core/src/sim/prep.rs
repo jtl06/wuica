@@ -149,6 +149,8 @@ pub(crate) mod pf {
     pub const CANONICAL_EFFECT: u32 = 1 << 23;
     /// `isFirstUopOfInstr and instr.storeCommitCycles`
     pub const FIRST_STORE_COMMIT: u32 = 1 << 24;
+    /// `instr.isTakenBranchUopInstr` (see `secondTakenBranchPort`)
+    pub const TAKEN_BRANCH: u32 = 1 << 25;
     pub const STORE: u32 = STORE_ADDR | STORE_DATA;
 }
 
@@ -610,6 +612,9 @@ fn instr_prop_flags(instr: &Instr, flags: u32) -> u32 {
     }
     if flags & (pf::LAST | pf::REG_MERGE | pf::STACK_SYNC) != 0 {
         f |= pf::ENDS_INSTR;
+    }
+    if instr.is_taken_branch_uop_instr {
+        f |= pf::TAKEN_BRANCH;
     }
     if has(&instr.instr_str, "M256") {
         f |= pf::M256;

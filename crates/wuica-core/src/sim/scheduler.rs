@@ -31,6 +31,8 @@ struct PortNames {
     p9: u8,
     /// `dividerPort`
     divider: u8,
+    /// `secondTakenBranchPort`
+    second_taken_branch: u8,
     /// '0', '1', '5'
     p0: u8,
     p1: u8,
@@ -207,6 +209,10 @@ impl Scheduler {
             p8: idx(b'8'),
             p9: idx(b'9'),
             divider: if cfg.divider_port.len() == 1 { idx(cfg.divider_port.as_bytes()[0]) } else { NO_PORT },
+            second_taken_branch: match cfg.second_taken_branch_port.as_deref().map(str::as_bytes) {
+                Some(&[c]) => idx(c),
+                _ => NO_PORT,
+            },
             p0: idx(b'0'),
             p1: idx(b'1'),
             p5: idx(b'5'),
@@ -819,6 +825,8 @@ impl<'a> Sim<'a> {
         // frozenset(possiblePorts) -> count
         let mut port_combinations_in_cur_cycle = std::mem::take(&mut self.sched.port_combinations_buf);
         port_combinations_in_cur_cycle.clear();
+        // the loop branches issued in this cycle (secondTakenBranchPort)
+        let mut n_taken_branches = 0;
 
         for (issue_slot, &fused) in new_uops.iter().enumerate() {
             for u in self.fused[fused as usize].unfused_uops() {
@@ -827,7 +835,20 @@ impl<'a> Sim<'a> {
                     continue;
                 }
                 let port = if prop.n_ports == 1 {
-                    prop.port0 as usize
+                    let mut port = prop.port0 as usize;
+                    if prop.has(pf::TAKEN_BRANCH) {
+                        if n_taken_branches % 2 == 1 {
+                            let second = self.sched.names.second_taken_branch as usize;
+                            let Some(&usage) = self.sched.port_usage.get(second) else {
+                                return Err(crash("KeyError: secondTakenBranchPort (portUsage)"));
+                            };
+                            if usage < self.sched.port_usage[port] {
+                                port = second;
+                            }
+                        }
+                        n_taken_branches += 1;
+                    }
+                    port
                 } else {
                     let (mask, port_list, ports_start, n) = (prop.port_mask, prop.port_list, prop.ports_start as usize, prop.n_ports as usize);
                     self.assign_port(issue_slot, mask, port_list, ports_start, n, &mut port_combinations_in_cur_cycle)?

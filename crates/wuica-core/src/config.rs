@@ -381,6 +381,10 @@ pub struct UArchConfig {
     /// what a 256-bit load and a 256-bit store take from the second account, for which they wait (`memBudgetWeights`)
     #[serde(rename = "memBudgetWeights", default)]
     pub mem_budget_weights: (i64, i64),
+    /// if set (with `takenBranchPort`): of the loop branches issued in one cycle, the 2nd, 4th, ... use this port if fewer uops wait for
+    /// it than for their own (`secondTakenBranchPort`)
+    #[serde(rename = "secondTakenBranchPort", default)]
+    pub second_taken_branch_port: Option<String>,
     /// read only by the reference's `convertXML.py`, which synthesizes the ports of the instruction table from these rules (ADL-E;
     /// kept so that a configuration is written back as it was read; `gmPortTable`)
     #[serde(rename = "gmPortTable", default, skip_serializing_if = "Option::is_none")]
