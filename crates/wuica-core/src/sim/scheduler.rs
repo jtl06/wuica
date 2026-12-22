@@ -1638,10 +1638,15 @@ impl<'a> Sim<'a> {
                             load_cycle = load_cycle.max(c + costs[class as usize]);
                             continue;
                         }
-                        if class == vc::FMA || class == vc::AES {
-                            c -= 1;
+                        // (a general-purpose register has no bypass: neither the earlier value nor the cost)
+                        let first_key = self.prep.props[self.uops[u as usize].prop as usize].in_keys.0;
+                        let k = &self.prep.in_key_list[(first_key + j - ren_start) as usize];
+                        if k.is_pseudo || !self.prep.keys.info[k.key as usize].is_gpr {
+                            if class == vc::FMA || class == vc::AES {
+                                c -= 1;
+                            }
+                            bypass_cost = costs[class as usize].max(bypass_cost);
                         }
-                        bypass_cost = costs[class as usize].max(bypass_cost);
                     }
                     if c > op_ready_cycle {
                         op_ready_cycle = c;
