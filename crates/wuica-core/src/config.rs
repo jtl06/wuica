@@ -367,6 +367,20 @@ pub struct UArchConfig {
     /// queue that are issued in a cycle; otherwise it starts the next issue group (`unlaminatedStartEntries`)
     #[serde(rename = "unlaminatedStartEntries", default)]
     pub unlaminated_start_entries: i64,
+    /// if > 0: 256-bit operations share a budget with loads and stores. Each cycle adds this to each of two accounts, which hold at
+    /// most `vecMemBudgetCap`; a uop that waits for an account is only dispatched while it is above 0, and takes its weight (the
+    /// account may become negative; see `Prep`'s `budget_cost`; `vecMemBudget`)
+    #[serde(rename = "vecMemBudget", default)]
+    pub vec_mem_budget: i64,
+    #[serde(rename = "vecMemBudgetCap", default)]
+    pub vec_mem_budget_cap: i64,
+    /// what a uop takes from the first account without waiting for it: a 256-bit load, a narrower load, a 256-bit store, a narrower
+    /// store (their store-data uops; `vecMemWeights`)
+    #[serde(rename = "vecMemWeights", default)]
+    pub vec_mem_weights: (i64, i64, i64, i64),
+    /// what a 256-bit load and a 256-bit store take from the second account, for which they wait (`memBudgetWeights`)
+    #[serde(rename = "memBudgetWeights", default)]
+    pub mem_budget_weights: (i64, i64),
     /// read only by the reference's `convertXML.py`, which synthesizes the ports of the instruction table from these rules (ADL-E;
     /// kept so that a configuration is written back as it was read; `gmPortTable`)
     #[serde(rename = "gmPortTable", default, skip_serializing_if = "Option::is_none")]

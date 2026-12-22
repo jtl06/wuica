@@ -105,6 +105,8 @@ pub(crate) struct Scheduler {
     wb_sorted_buf: Vec<u32>,
     /// `wbWaits` (`wbMaxOvertakes`): ready uop -> the number of cycles in which its result cycle was taken
     wb_waits: FxHashMap<u32, i64>,
+    /// `budgets` (`vecMemBudget`): the two accounts
+    budgets: [i64; 2],
 }
 
 /// `uopsReadyInCycle`: cycle -> uops, for the cycles after the current one. A ring of buckets indexed by `cycle & mask`; it
@@ -268,6 +270,7 @@ impl Scheduler {
             wb_taken: cfg.wb_conflict_ports.chars().map(|_| BTreeMap::new()).collect(),
             wb_sorted_buf: Vec::new(),
             wb_waits: FxHashMap::default(),
+            budgets: [0, 0],
         }
     }
 }
@@ -412,7 +415,31 @@ impl<'a> Sim<'a> {
         let port4 = p4 as usize;
         let mut uops_dispatched = std::mem::take(&mut self.sched.uops_dispatched_spare);
         uops_dispatched.clear();
-        for port in 0..self.n_ports {
+        // vecMemBudget: loads and stores before the operations (which wait for what is left), each by the age of the oldest ready uop
+        let use_budget = self.prep.uses_budget;
+        let mut budgets = self.sched.budgets;
+        let mut port_order = [0u8; 32];
+        if use_budget {
+            for b in &mut budgets {
+                *b = (*b + cfg.vec_mem_budget).min(cfg.vec_mem_budget_cap);
+            }
+            let key = |p: u8| (self.prep.p015 >> p & 1, self.sched.ready_queue[p as usize].peek().map_or(0, |&Reverse(u)| u));
+            for i in 0..self.n_ports {
+                // (insertion sort of the few ports; stable)
+                let mut j = i;
+                while j > 0 && key(port_order[j - 1]) > key(i as u8) {
+                    port_order[j] = port_order[j - 1];
+                    j -= 1;
+                }
+                port_order[j] = i as u8;
+            }
+        }
+        let may_dispatch = |sim_uops: &[super::SUop], budgets: &[i64; 2], u: u32| {
+            let waits_for = self.prep.props[sim_uops[u as usize].prop as usize].budget.waits_for;
+            waits_for.map_or(true, |a| budgets[a as usize] > 0)
+        };
+        for i in 0..self.n_ports {
+            let port = if use_budget { port_order[i] as usize } else { i };
             if applicable & (1 << port) == 0 {
                 continue;
             }
@@ -433,9 +460,20 @@ impl<'a> Sim<'a> {
             }
             let queue = if use_div_queue { &mut s.ready_div_uops } else { &mut s.ready_queue[port] };
             let wb = s.wb_slot[port];
-            let u = if wb == NONE {
+            let u = if wb == NONE && !use_budget {
                 let Some(Reverse(u)) = queue.pop() else { continue };
                 u
+            } else if wb == NONE {
+                let Some(&Reverse(first)) = queue.peek() else { continue };
+                if may_dispatch(&self.uops, &budgets, first) {
+                    queue.pop();
+                    first
+                } else {
+                    // the oldest ready uop that does not wait for its account
+                    let Some(u) = queue.iter().map(|&Reverse(u)| u).filter(|&u| may_dispatch(&self.uops, &budgets, u)).min() else { continue };
+                    queue.retain(|&Reverse(x)| x != u);
+                    u
+                }
             } else {
                 if queue.is_empty() {
                     continue;
@@ -448,6 +486,9 @@ impl<'a> Sim<'a> {
                 let taken = &mut s.wb_taken[wb as usize];
                 let mut chosen = None;
                 for &u in &sorted {
+                    if use_budget && !may_dispatch(&self.uops, &budgets, u) {
+                        continue;
+                    }
                     let prop = &self.prep.props[self.uops[u as usize].prop as usize];
                     let lat = if cfg.wb_gpr_only { prop.wb_gpr_lat } else { prop.wb_lat };
                     let wb_cycle = (lat != NO_WB).then(|| clock + lat);
@@ -491,6 +532,12 @@ impl<'a> Sim<'a> {
                 }
                 u
             };
+
+            if use_budget {
+                let cost = self.prep.props[self.uops[u as usize].prop as usize].budget.cost;
+                budgets[0] -= cost[0];
+                budgets[1] -= cost[1];
+            }
 
             self.uops[u as usize].dispatched = clock;
             s.n_uops -= 1;
@@ -537,6 +584,8 @@ impl<'a> Sim<'a> {
                 s.mark_blocked(1 + port);
             }
         }
+
+        self.sched.budgets = budgets;
 
         for i in 0..self.sched.uops_dispatched_in_prev_cycle.len() {
             let u = self.sched.uops_dispatched_in_prev_cycle[i];

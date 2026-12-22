@@ -186,6 +186,52 @@ pub(crate) struct PropInfo {
     pub wb_lat: i64,
     /// the largest latency of the general-purpose register outputs in `prop.latencies`, or NO_WB if there is none (`wbGprOnly`)
     pub wb_gpr_lat: i64,
+    /// see `vecMemBudget`
+    pub budget: BudgetCost,
+}
+
+/// `Scheduler.getBudgetCosts` (`vecMemBudget`): what a uop takes from the two accounts, and the account it waits for (None: it does
+/// not wait)
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub(crate) struct BudgetCost {
+    pub cost: [i64; 2],
+    pub waits_for: Option<u8>,
+}
+
+/// [`BudgetCost`] of a uop with the [`pf`] bits `flags` and the largest latency `lat` (NO_WB: none); `only_p015`: it has ports, all of
+/// them among 0, 1 and 5
+fn budget_cost(config: &UArchConfig, instr_str: &str, flags: u32, div_cycles: i64, lat: i64, only_p015: bool) -> BudgetCost {
+    if config.vec_mem_budget == 0 {
+        return BudgetCost::default();
+    }
+    let (w, m) = (&config.vec_mem_weights, &config.mem_budget_weights);
+    let wide = flags & pf::M256 != 0;
+    let cost = |first: i64, second: i64, waits_for: Option<u8>| BudgetCost { cost: [first, second], waits_for };
+    if flags & pf::LOAD != 0 {
+        if wide { cost(w.0, m.0, Some(1)) } else { cost(w.1, 0, None) }
+    } else if flags & pf::STORE_DATA != 0 {
+        if wide { cost(w.2, m.1, Some(1)) } else { cost(w.3, 0, None) }
+    } else if flags & pf::STORE_ADDR == 0
+        && div_cycles == 0
+        && has(instr_str, "YMM")
+        && only_p015
+        && ((if lat == NO_WB { 1 } else { lat }) <= 1 || is_budget_op(instr_str))
+    {
+        // isBudgetVecOp
+        cost(100, 0, Some(0))
+    } else {
+        BudgetCost::default()
+    }
+}
+
+/// `BUDGET_OP_RE`: operations of [`budget_cost`]'s class whose latency in the tables is above 1: tests and moves of masks to
+/// general-purpose registers, and single-source operations whose memory form has only an upper bound in the data
+pub(crate) fn is_budget_op(instr_str: &str) -> bool {
+    const OPS: [&str; 17] = [
+        "VPABSB", "VPABSW", "VPABSD", "VPSHUFD", "VPSHUFHW", "VPSHUFLW", "VPERMILPS", "VPERMILPD", "VMOVSHDUP", "VMOVSLDUP", "VMOVDDUP", "VPTEST",
+        "VTESTPS", "VTESTPD", "VPMOVMSKB", "VMOVMSKPS", "VMOVMSKPD",
+    ];
+    OPS.iter().any(|m| mnemonic_is(instr_str, m))
 }
 
 /// [`PropInfo::wb_lat`] for a uop without a result cycle (`wbCycle = None`)
@@ -417,6 +463,10 @@ fn port_list_of<S: AsRef<str>>(names: &[S]) -> PortList {
 }
 
 pub(crate) struct Prep {
+    /// the ports 0, 1 and 5, as a mask of port indices
+    pub p015: u32,
+    /// a uop waits for an account of `vecMemBudget`
+    pub uses_budget: bool,
     /// see `InstrInfo::grouping`
     pub group_lams: Vec<u32>,
     pub group_fused: Vec<u32>,
@@ -710,6 +760,9 @@ impl Prep {
             }
         };
 
+        // the ports 0, 1 and 5, as a mask of port indices
+        let p015 = b"015".iter().map(|&c| port_idx[c as usize]).filter(|&i| i != u8::MAX).fold(0u32, |m, i| m | 1 << i);
+
         let mut keys = Keys::new();
         let rsp = keys.intern("RSP");
         let mut props: Vec<PropInfo> = Vec::new();
@@ -823,8 +876,10 @@ impl Prep {
                     flags |= f;
                 }
             }
+            let flags = instr_prop_flags(instr, flags) | reg_files;
+            let only_p015 = mask != 0 && mask & !p015 == 0;
             Ok(PropInfo {
-                flags: instr_prop_flags(instr, flags) | reg_files,
+                flags,
                 instr: ii,
                 port_mask: mask,
                 ports_start,
@@ -842,6 +897,7 @@ impl Prep {
                 mem_addr,
                 wb_lat,
                 wb_gpr_lat,
+                budget: budget_cost(config, &instr.instr_str, flags, p.div_cycles, wb_lat, only_p015),
             })
         };
 
@@ -901,8 +957,9 @@ impl Prep {
             if n_alu_ports > 0 {
                 ss_flags |= pf::HAS_PORTS;
             }
+            let ss_flags = instr_prop_flags(instr, ss_flags);
             props.push(PropInfo {
-                flags: instr_prop_flags(instr, ss_flags),
+                flags: ss_flags,
                 instr: ii as u32,
                 port_mask: alu_mask,
                 ports_start: alu_ports_start,
@@ -922,6 +979,7 @@ impl Prep {
                 // {RSP: 1}
                 wb_lat: 1,
                 wb_gpr_lat: 1,
+                budget: budget_cost(config, &instr.instr_str, ss_flags, 0, 1, alu_mask != 0 && alu_mask & !p015 == 0),
             });
 
             let (lam_start, fused_start) = (idx(group_lams.len()), idx(group_fused.len()));
@@ -1090,6 +1148,9 @@ impl Prep {
             });
         }
         let mut prep = Prep {
+            p015,
+            // (if no uop waits for an account, the budget changes nothing)
+            uses_budget: props.iter().any(|p| p.budget.waits_for.is_some()),
             group_lams,
             group_fused,
             port_lists,
