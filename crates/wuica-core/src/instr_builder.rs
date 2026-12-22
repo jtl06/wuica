@@ -13,7 +13,7 @@
 use crate::config::{UArch, UArchConfig};
 use crate::data::{ArchData, AttrData, InstrEntry, LatData, LatKind, PerfData, PortData};
 use crate::decoded::{DecodedInstr, MemAddr};
-use crate::model::{Instr, InstrList, OpId, Operand, TpKey, UopProperties};
+use crate::model::{ExtraUops, Instr, InstrList, OpId, Operand, TpKey, UopProperties};
 use crate::fasthash::FastMap;
 use crate::substr::has;
 use crate::x64::{canonical_reg, canonical_reg_cow, gp_reg_index, is_gp_reg, is_high8_reg, mem_width, reg_size};
@@ -466,6 +466,14 @@ fn has_narrow_mem_operand(instr_str: &str) -> bool {
     false
 }
 
+/// `MERGE_MASKED_RE.match(instrStr)`, `(?!VP?BLENDM)\S+ \([XYZ]MM, K, `: the instruction merges into a vector destination under a mask
+/// (the mask blends take the masked elements from a source instead)
+fn merges_under_mask(instr_str: &str) -> bool {
+    let Some((mnemonic, operands)) = instr_str.split_once(' ') else { return false };
+    let blend = mnemonic.starts_with("VBLENDM") || mnemonic.starts_with("VPBLENDM");
+    !mnemonic.is_empty() && !blend && ["(XMM, K, ", "(YMM, K, ", "(ZMM, K, "].iter().any(|p| operands.starts_with(p))
+}
+
 fn unknown_instr(d: &DecodedInstr) -> Instr {
     Instr {
         is_unknown: true,
@@ -507,6 +515,7 @@ fn unknown_instr(d: &DecodedInstr) -> Instr {
         folded_input_reg: None,
         mem_renaming: false,
         tp_key: TpKey::InstrStr(String::new()),
+        extra_uops: None,
         op_cache_fields: 0,
         split_load_pattern: None,
         store_commit_cycles: 0.0,
@@ -772,6 +781,10 @@ fn get_instructions(
         }
     }
 
+    if config.is_amd {
+        remove_extra_uops(&instructions, &mut port_data);
+    }
+
     if config.split_load_cycles != 0 {
         let (before, end) = register_versions(&instructions, operands);
         let before = reg_before.get_or_insert(before);
@@ -830,6 +843,46 @@ fn get_instructions(
         instr.port_data = dict;
     }
     instructions
+}
+
+/// The uops that only occupy ports (`extraUops`) and that this loop does not lose: removes them from the port data.
+fn remove_extra_uops(instructions: &[Instr], port_data: &mut [Dict]) {
+    // the second slot of the 3-cycle instructions of ALU1: lost only if the integer ALUs and the branch units together get
+    // more than four times the uops of ALU1
+    let n_alu1 = instructions.iter().filter(|i| i.extra_uops == Some(ExtraUops::Imul)).count() as i64;
+    if n_alu1 != 0 {
+        let slots: i64 = instructions
+            .iter()
+            .zip(&*port_data)
+            .filter(|(i, _)| !i.may_be_eliminated && !i.macro_fused_with_prev_instr)
+            .flat_map(|(_, dict)| dict)
+            .filter(|(pc, _)| within(pc, "abcdq"))
+            .map(|(_, n)| n)
+            .sum::<i64>()
+            - n_alu1;
+        let on_alu1: i64 = port_data.iter().flatten().filter(|(pc, _)| pc == "b").map(|(_, n)| n).sum();
+        if slots <= 4 * on_alu1 {
+            for (_, dict) in instructions.iter().zip(&mut *port_data).filter(|(i, _)| i.extra_uops == Some(ExtraUops::Imul)) {
+                for (_, n) in dict.iter_mut().filter(|(pc, _)| pc == "abcd") {
+                    *n -= 1;
+                }
+                dict.retain(|&(_, n)| n > 0);
+            }
+        }
+    }
+
+    // the ALU slots that a move from a vector to a general-purpose register loses coincide with those of a widening multiply: the first
+    // moves, one for each multiply, keep no integer uop
+    let n_muls = instructions.iter().filter(|i| i.extra_uops == Some(ExtraUops::Mul)).count();
+    let moves = instructions.iter().zip(port_data).filter(|(i, _)| i.extra_uops == Some(ExtraUops::Move));
+    for (_, dict) in moves.take(n_muls) {
+        dict.retain(|(pc, _)| !within(pc, "abcd"));
+    }
+}
+
+/// `set(pc) <= set(ports)`
+fn within(pc: &str, ports: &str) -> bool {
+    pc.chars().all(|p| ports.contains(p))
 }
 
 /// The body of the loop over the table entries in `getInstructions`, for the entry that matches: returns the instruction and
@@ -1114,8 +1167,11 @@ fn known_instr(
     for &(inp_n, inp_r) in &instr_input_reg_operands {
         // e.g., zero idioms; for the experimental configurations, only for instructions whose operands are the same register
         // (with different registers, a latency of 0 means that the output is available as soon as the input is)
+        // (or, with unreadDestNoDep, an operand that is only written)
         if !may_be_eliminated
-            && (same_reg || !config.experimental)
+            && (same_reg
+                || !config.experimental
+                || (config.unread_dest_no_dep && !rw(d, inp_n).contains('R') && !merges_under_mask(&entry.string)))
             && outs.iter().all(|&(o, _)| lat_data.get(inp_n, o, None).unwrap_or(1) == 0)
         {
             continue;
@@ -1348,6 +1404,7 @@ fn known_instr(
         folded_input_reg: None,
         mem_renaming: false,
         tp_key: TpKey::InstrStr(entry.string.clone()),
+        extra_uops: perf.extra_uops.as_deref().and_then(ExtraUops::from_data),
         op_cache_fields: 0,
         split_load_pattern: None,
         store_commit_cycles: 0.0,
@@ -1770,7 +1827,8 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
                         props.latencies = vec![(pseudo_op, lat_level - min_lat_level)];
                         before.push(props);
                     } else {
-                        after.push(uop_properties(ports(pc), non_mem_input_operands.clone(), Vec::new()));
+                        let inputs = if instr.extra_uops == Some(ExtraUops::Mul) { Vec::new() } else { non_mem_input_operands.clone() };
+                        after.push(uop_properties(ports(pc), inputs, Vec::new()));
                     }
                 }
 
@@ -1826,5 +1884,16 @@ mod tests {
         assert!(!has_narrow_mem_operand("MOV (M64, R64)"));
         assert!(!has_narrow_mem_operand("MOVZX (R32, M8)"));
         assert!(!has_narrow_mem_operand("MOVDQA (M128, XMM)"));
+    }
+
+    #[test]
+    fn mask_merging_forms() {
+        for s in ["VADDPS_EVEX (XMM, K, XMM, XMM)", "VCVTPD2PS (YMM, K, M512)", "VMOVDQU8 (ZMM, K, ZMM)", "VPBLENDW (XMM, K, XMM)"] {
+            assert!(merges_under_mask(s), "{s}");
+        }
+        for s in ["VBLENDMPS (ZMM, K, ZMM, ZMM)", "VPBLENDMD (YMM, K, YMM, YMM)", "VADDPS (XMM, XMM, XMM)", "VPCMPD (K, K, ZMM, ZMM)", "VMOVDQU8 (M512, K, ZMM)",
+                  "VPMOVM2B (ZMM, K)", "POPCNT (R64, R64)", "NOP", " (XMM, K, XMM)", "LOCK ADD (M8, R8l)"] {
+            assert!(!merges_under_mask(s), "{s}");
+        }
     }
 }

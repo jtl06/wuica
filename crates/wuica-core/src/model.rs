@@ -76,6 +76,30 @@ pub struct UopProperties {
     pub is_reg_merge_uop: bool,
 }
 
+/// The kinds of AMD instructions whose port data contains uops that only occupy ports (`extraUops` of the instruction data).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExtraUops {
+    /// a widening multiply: its uops without a result do not wait for its inputs
+    Mul,
+    /// a move from a vector to a general-purpose register: its integer uops coincide with those of a widening multiply
+    Move,
+    /// the other 3-cycle instructions of ALU1 (IMUL with two or three operands, CRC32, PDEP, PEXT): a second slot on any ALU, which is
+    /// only lost if ALU1 is not the bottleneck
+    Imul,
+}
+
+impl ExtraUops {
+    pub fn from_data(s: &str) -> Option<ExtraUops> {
+        match s {
+            "mul" => Some(ExtraUops::Mul),
+            "move" => Some(ExtraUops::Move),
+            "imul" => Some(ExtraUops::Imul),
+            _ => None,
+        }
+    }
+}
+
 /// An instruction of the analyzed code (uiCA's `Instr`; `is_unknown` for `UnknownInstr`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Instr {
@@ -160,6 +184,9 @@ pub struct Instr {
     pub mem_renaming: bool,
     #[serde(rename = "TPKey")]
     pub tp_key: TpKey,
+    /// `extraUops`: AMD instructions with uops that only occupy ports; absent for the others
+    #[serde(rename = "extraUops", default, skip_serializing_if = "Option::is_none")]
+    pub extra_uops: Option<ExtraUops>,
     #[serde(rename = "opCacheFields")]
     pub op_cache_fields: i64,
     /// `splitLoadPattern`: for a load that crosses a 64-byte line in some iterations, whether it does in each iteration of a period

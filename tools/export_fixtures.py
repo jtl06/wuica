@@ -123,6 +123,9 @@ def instrToDict(instr, index, ops, instrIndex):
    # the first store of a loop whose stores have a limit (round 17; only when set, as above)
    if getattr(instr, 'storeCommitCycles', 0):
       d['storeCommitCycles'] = instr.storeCommitCycles
+   # AMD instructions with uops that only occupy ports (round 17; only when set, as above)
+   if getattr(instr, 'extraUops', None):
+      d['extraUops'] = instr.extraUops
    d['isNextToLastInstr'] = bool(instr.isNextToLastInstr)
    d['isLastInstr'] = bool(instr.isLastInstr)
    d['UopPropertiesList'] = [uopProps(p, ops) for p in instr.UopPropertiesList]

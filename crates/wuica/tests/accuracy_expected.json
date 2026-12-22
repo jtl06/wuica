@@ -13,17 +13,17 @@
     },
     "bhive5 ICX": {
       "loops": 1928,
-      "within5": 1583,
-      "within10": 1727,
-      "within20": 1871,
-      "mape": 3.005987579134561
+      "within5": 1682,
+      "within10": 1789,
+      "within20": 1868,
+      "mape": 2.520942501790496
     },
     "bhive5 ZEN3": {
       "loops": 1941,
-      "within5": 1676,
-      "within10": 1734,
+      "within5": 1675,
+      "within10": 1733,
       "within20": 1835,
-      "mape": 3.349250898670767
+      "mape": 3.3581555706696355
     },
     "bhive6 ADL-P": {
       "loops": 1837,
@@ -34,17 +34,17 @@
     },
     "bhive6 ICX": {
       "loops": 1869,
-      "within5": 1525,
-      "within10": 1651,
-      "within20": 1800,
-      "mape": 3.3141019536330067
+      "within5": 1631,
+      "within10": 1723,
+      "within20": 1797,
+      "mape": 2.777033539397048
     },
     "bhive6 ZEN3": {
       "loops": 1895,
-      "within5": 1640,
-      "within10": 1711,
-      "within20": 1783,
-      "mape": 3.2987604684867646
+      "within5": 1641,
+      "within10": 1715,
+      "within20": 1786,
+      "mape": 3.2503267192062353
     },
     "holdout7 ADL-P": {
       "loops": 1933,
@@ -55,17 +55,17 @@
     },
     "holdout7 ICX": {
       "loops": 1879,
-      "within5": 1335,
-      "within10": 1612,
-      "within20": 1838,
-      "mape": 3.873168585027242
+      "within5": 1444,
+      "within10": 1656,
+      "within20": 1835,
+      "mape": 3.391043059207316
     },
     "holdout7 ZEN3": {
       "loops": 1960,
-      "within5": 1495,
-      "within10": 1678,
-      "within20": 1861,
-      "mape": 3.885447696929618
+      "within5": 1481,
+      "within10": 1694,
+      "within20": 1868,
+      "mape": 3.8669740370434758
     },
     "holdout8 ADL-P": {
       "loops": 1923,
@@ -76,17 +76,17 @@
     },
     "holdout8 ICX": {
       "loops": 1867,
-      "within5": 1323,
-      "within10": 1606,
-      "within20": 1836,
-      "mape": 3.6443534813701435
+      "within5": 1442,
+      "within10": 1655,
+      "within20": 1834,
+      "mape": 3.167157933353855
     },
     "holdout8 ZEN3": {
       "loops": 1956,
-      "within5": 1510,
-      "within10": 1691,
-      "within20": 1858,
-      "mape": 3.666257459173518
+      "within5": 1528,
+      "within10": 1700,
+      "within20": 1866,
+      "mape": 3.580253871441023
     }
   }
 }
