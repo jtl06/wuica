@@ -747,6 +747,17 @@ all instruction tables (`crates/wuica-core/tests/vector_domain.txt.gz`, made wit
 reference machine; 235 of them changed their domain in round 13, 76 of ZEN3's own 3,754). The blocks `x_r13_*.s` of the extra set run
 the rule through the simulator.
 
+**Model round 17, second part** (`crates/wuica/tests/model_r17_rest.rs`; `model_r17_rest.jsonl.gz` and `model_r17_rest_boundary.jsonl.gz`,
+both made by `tools/gen_model_r17_rest_cases.py UICA_DIR OUT_DIR`, each case in a new process). The first file has 68 cases that must give
+another result with the parameters `against`; there `extraUops` stands for ZEN3's table without the extra uops of one kind. The boundary
+file has 3,278 cases, in one section per change: loops at both sides of each edge (the number of uops on ALU1 and on the
+other ALUs, one move more or less than multiplies, loops of 1 to 76 uops), other options, and on other CPUs. The two parameters
+that no configuration sets are only tested here. With each of the 34 deliberate changes of the port in `tools/r17_rest_breaks/` the tests fail.
+
+The reference of these files must have the parameters `gprReadPorts` and `unreadDestNoDep` (off). They are in no commit of the fork; the
+patches are in the notes of the port. `tools/export_data.py --with CHANGE` applies the two proposed changes of ICX's table; with
+both, the table is equal by value to the one that the patched `convertXML.py` makes.
+
 **Model round 14, one parameter at a time** (`crates/wuica/tests/model_r14.rs`; `model_r14.jsonl.gz` and `model_r14_boundary.jsonl.gz`,
 both made by `tools/gen_model_r14_cases.py UICA_DIR EXTRA_OBJ_DIR OUT_DIR` on the reference machine, each case in a new process;
 `EXTRA_OBJ_DIR`: the object files of `x_r14_*.s` and `x_r12_queue.s`). The first file has 33 cases: `aesBypassDelay` switched on in
