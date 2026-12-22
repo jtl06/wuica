@@ -107,9 +107,10 @@ impl Append {
         }
         if self.stream[operand] != NONE {
             let last = &mut self.last[self.stream[operand] as usize];
-            // (another store at the same position: the loop writes a larger object, and it is not known which part the next load reads)
-            let same_position = |l: (Address, u32, bool)| l.0.terms == address.terms && !(l.2 && completes);
-            *last = Some((address, sbe, completes && !last.is_some_and(same_position)));
+            // (another store beside it, i.e. at the same position with another offset: the loop writes a larger object, and it is not known
+            // which part the next load reads. A store to the same address does not show that)
+            let beside = |l: (Address, u32, bool)| !l.2 && l.0.terms == address.terms && l.0.offset != address.offset;
+            *last = Some((address, sbe, completes && !last.is_some_and(beside)));
         }
     }
 
