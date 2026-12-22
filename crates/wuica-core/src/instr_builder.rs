@@ -466,6 +466,14 @@ fn has_narrow_mem_operand(instr_str: &str) -> bool {
     false
 }
 
+/// `MERGE_MASKED_RE.match(instrStr)`, `(?!VP?BLENDM)\S+ \([XYZ]MM, K, `: the instruction merges into a vector destination under a mask
+/// (the mask blends take the masked elements from a source instead)
+fn merges_under_mask(instr_str: &str) -> bool {
+    let Some((mnemonic, operands)) = instr_str.split_once(' ') else { return false };
+    let blend = mnemonic.starts_with("VBLENDM") || mnemonic.starts_with("VPBLENDM");
+    !mnemonic.is_empty() && !blend && ["(XMM, K, ", "(YMM, K, ", "(ZMM, K, "].iter().any(|p| operands.starts_with(p))
+}
+
 fn unknown_instr(d: &DecodedInstr) -> Instr {
     Instr {
         is_unknown: true,
@@ -1159,8 +1167,11 @@ fn known_instr(
     for &(inp_n, inp_r) in &instr_input_reg_operands {
         // e.g., zero idioms; for the experimental configurations, only for instructions whose operands are the same register
         // (with different registers, a latency of 0 means that the output is available as soon as the input is)
+        // (or, with unreadDestNoDep, an operand that is only written)
         if !may_be_eliminated
-            && (same_reg || !config.experimental)
+            && (same_reg
+                || !config.experimental
+                || (config.unread_dest_no_dep && !rw(d, inp_n).contains('R') && !merges_under_mask(&entry.string)))
             && outs.iter().all(|&(o, _)| lat_data.get(inp_n, o, None).unwrap_or(1) == 0)
         {
             continue;
@@ -1873,5 +1884,16 @@ mod tests {
         assert!(!has_narrow_mem_operand("MOV (M64, R64)"));
         assert!(!has_narrow_mem_operand("MOVZX (R32, M8)"));
         assert!(!has_narrow_mem_operand("MOVDQA (M128, XMM)"));
+    }
+
+    #[test]
+    fn mask_merging_forms() {
+        for s in ["VADDPS_EVEX (XMM, K, XMM, XMM)", "VCVTPD2PS (YMM, K, M512)", "VMOVDQU8 (ZMM, K, ZMM)", "VPBLENDW (XMM, K, XMM)"] {
+            assert!(merges_under_mask(s), "{s}");
+        }
+        for s in ["VBLENDMPS (ZMM, K, ZMM, ZMM)", "VPBLENDMD (YMM, K, YMM, YMM)", "VADDPS (XMM, XMM, XMM)", "VPCMPD (K, K, ZMM, ZMM)", "VMOVDQU8 (M512, K, ZMM)",
+                  "VPMOVM2B (ZMM, K)", "POPCNT (R64, R64)", "NOP", " (XMM, K, XMM)", "LOCK ADD (M8, R8l)"] {
+            assert!(!merges_under_mask(s), "{s}");
+        }
     }
 }

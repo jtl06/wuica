@@ -194,6 +194,10 @@ pub struct UArchConfig {
     /// (`gprReadPorts`; no configuration sets it)
     #[serde(rename = "gprReadPorts", default)]
     pub gpr_read_ports: i64,
+    /// a register operand that the instruction only writes is not an input if all its latencies in the data are 0, except in the forms
+    /// that merge under a mask (`unreadDestNoDep`; no configuration sets it)
+    #[serde(rename = "unreadDestNoDep", default)]
+    pub unread_dest_no_dep: bool,
     /// AMD: if > 0, at most this many uops for the ports `fpSchedulerPorts` wait in the FP scheduler; younger ones wait in order in the
     /// non-scheduling queue and are not dispatched before they enter it (`fpSchedulerSize`; 0 in data exported before the field existed)
     #[serde(rename = "fpSchedulerSize", default)]
