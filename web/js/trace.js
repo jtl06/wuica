@@ -708,12 +708,20 @@ export function traceControls(state, onChange, { ab = false, extra = [] } = {}) 
   return { el: el('span', { class: 'trace-toggles' }, strip, waits, ...extra, key), pop, key, strip, waits };
 }
 
+// The width of the gutter (the instructions) in a view `w` px wide: a third of it up to 280 px; past 1,200 px (a wide
+// window) half of what is added, up to what the longest label needs
+export function gutterWidth(w, need) {
+  const g = Math.min(280, Math.max(130, w * 0.34));
+  return Math.round(Math.max(g, Math.min(need, g + (w - 1200) / 2)));
+}
+const LABEL_X = 34; // where the labels start in the gutter
+
 // The shared time axis of the two viewers of an A–B trace (createABTracePanel): one scale, one gutter width, one
 // horizontal scroll position; lo..hi: the cycles shown, relative to each viewer's origin.
 class TimeSync {
   constructor(lo, hi) { this.lo = lo; this.hi = hi; this.scale = null; this.fit = true; this.viewW = 0; this.viewers = []; this.hover = null; this.busy = false; }
   span() { return this.hi - this.lo + 1; }
-  gutter() { return Math.round(Math.min(280, Math.max(130, this.viewW * 0.34))); }
+  gutter() { return gutterWidth(this.viewW, Math.max(...this.viewers.map((v) => v.labelNeed()))); }
   fitScale() {
     const floor = this.viewW < 560 ? 2 : MIN_SCALE;
     return Math.min(MAX_SCALE, Math.max(floor, (this.viewW - this.gutter() - PAD) / this.span()));
@@ -738,6 +746,8 @@ class TimeSync {
 export class Viewer {
   /** @type {number} the first and last cycle shown (draw) */ c0;
   /** @type {number} */ c1;
+  /** @type {number | undefined} the longest label's length (labelNeed) */ longest;
+  /** @type {string | undefined} the labels' font */ font;
   /** @type {{destroy(): void, range(): any, draw(ctx: CanvasRenderingContext2D): void, down(e: PointerEvent): boolean, key(e: KeyboardEvent): boolean} | undefined} a cycle range's hooks (trace-range-view.js) */ ext;
   // options: onState(); onHoverGroup(group | null), onPickGroup(group): a uop row under the pointer / clicked (or
   // Enter), as its instruction's group (rowGroups); for an A–B trace: sync (a TimeSync), fixed {from, to, origin}
@@ -842,7 +852,12 @@ export class Viewer {
     }, { passive: false });
     this.canvas.addEventListener('keydown', (e) => this.onKey(e));
     this.canvas.addEventListener('blur', () => { if (this.pinned) { this.pinned = false; this.setActive(-1); this.paint(); } });
-    this.resizer = new ResizeObserver(() => (this.sync ? this.sync.relayout() : this.layout()));
+    // (drawn at once, not on the next frame: a canvas is empty after its size is set, which would show while the pane's
+    // divider is dragged)
+    this.resizer = new ResizeObserver(() => {
+      if (this.sync) this.sync.relayout(); else this.layout();
+      for (const v of this.sync?.viewers ?? [this]) v.flush();
+    });
     this.resizer.observe(this.scroller);
     const repaintColors = () => { this.colors = null; this.patterns = null; this.paint(); };
     this.themeObserver = new MutationObserver(repaintColors);
@@ -943,7 +958,14 @@ export class Viewer {
   }
 
   // ---- geometry ----
-  gutter() { return this.sync ? this.sync.gutter() : Math.round(Math.min(280, Math.max(130, this.viewW * 0.34))); }
+  gutter() { return this.sync ? this.sync.gutter() : gutterWidth(this.viewW, this.labelNeed()); }
+  // the gutter that shows every label in full (the font is monospaced: by the longest label)
+  labelNeed() {
+    this.longest ??= this.model.labels.reduce((n, l) => Math.max(n, l.length), 0);
+    const ctx = this.canvas.getContext('2d');
+    ctx.font = this.font ??= `12px ${getComputedStyle(this.root).fontFamily}`;
+    return LABEL_X + 8 + Math.ceil(ctx.measureText('0'.repeat(10)).width / 10 * this.longest);
+  }
   // the cycles that have data: c0..c1 can reach beyond the trace in an A–B view
   dataC(c) { return Math.max(0, Math.min(this.model.nCycles - 1, c)); }
   // the rows of the strip: one per group of ports (compact) or one per port (full)
@@ -964,7 +986,8 @@ export class Viewer {
     const w = this.scroller.clientWidth;
     if (!w) return;
     this.viewW = w;
-    this.G = this.gutter();
+    const G = this.gutter();
+    if (G !== this.G) { this.G = G; this.labelCache.clear(); } // (the cut labels are kept by width)
     const span = this.c1 - this.c0 + 1;
     if (this.sync) {
       if (this.sync.scale === null) return; // laid out by sync.relayout()
@@ -1048,6 +1071,14 @@ export class Viewer {
   paint() {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw(); });
+  }
+
+  // a drawing that waits for the next frame, now
+  flush() {
+    if (!this.frame) return;
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.draw();
   }
 
   // ---- drawing ----
@@ -1377,7 +1408,7 @@ export class Viewer {
     else if (u.kind === 'regMerge') { text = 'merge uop'; color = C.subtle; }
     else if (u.kind === 'stackSync') { text = 'stack sync uop'; color = C.subtle; }
     else { text = m.labels[u.instrID]; color = C.code; }
-    const x0 = 34;
+    const x0 = LABEL_X;
     ctx.fillStyle = color;
     ctx.fillText(this.fitText(ctx, text, G - x0 - 6), x0 + (u.n > 1 ? 8 : 0), mid);
   }

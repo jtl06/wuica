@@ -31,7 +31,7 @@ body.ab-on .toolbar .choice, .ab-head .choice { gap: 0.25rem 0.8rem; }
 }
 /* wide: the input pane a little wider than in single mode (two rows of controls) */
 @media (min-width: 1200px) {
-  body.ab-on .panes { grid-template-columns: minmax(0, clamp(38.5rem, 35vw, 42rem)) minmax(0, 1fr); } /* (one row of controls per side) */
+  body.ab-on .panes { --input-min: 29rem; --input-default: clamp(38.5rem, 35vw, 42rem); --input-set: var(--input-ab); } /* (one row of controls per side) */
 }
 
 .ab-tag {
@@ -162,6 +162,8 @@ table.grid.ab-limits { width: auto; min-width: min(100%, 36rem); }
    line under the tables, an open one takes the width below that line */
 @media (min-width: 1200px) {
   .ab-stack.ab-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1rem; }
+  /* past 1680 px of content: as wide as the tables need (workspace.js: --ab-col), next to each other */
+  @media (min-width: 1777px) { .ab-stack.ab-side { grid-template-columns: repeat(2, minmax(0, max(34rem, var(--ab-col, 34rem)))); } }
   #ab-main > .field { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 2.5ch; }
   #ab-main > .field > * { flex: 1 0 100%; min-width: 0; }
   #ab-main > .field > .row:has(> .field > details.ab-fold:not([open])) { flex: 0 0 auto; display: flex; column-gap: 0.8ch; }

@@ -100,7 +100,7 @@ machine code ──► wuica-xed ──► DecodedInstr ──► wuica-core::in
 - `crates/wuica-core`: no C, no I/O. Data model, instruction builder, simulator, bottleneck analysis, result serialization.
 - `crates/wuica-cli`: native command-line tool, for comparing with the reference and for general use.
 - `crates/wuica-wasm`: the WebAssembly interface (plain exports; JavaScript reads and writes the module's memory).
-- `web/`: a static page.
+- `web/`: a static page (its parts and layout: [SPEC.md](SPEC.md), section 4).
 - `tools/`: Python scripts that run against a uiCA checkout: data export and fixture export.
 
 ### Data layout in the simulator

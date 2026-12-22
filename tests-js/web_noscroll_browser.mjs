@@ -115,8 +115,8 @@ try {
     await page.close();
   }
 
-  // A–B's diff tab, wide: A and B side by side when each half has room for its columns; the folds one line under them;
-  // a long block (stacked): the two tables' rows scroll together
+  // A–B's diff tab, wide: A and B side by side when each half has room for its columns, else stacked; the folds one line
+  // under them; a long block: the two tables' rows scroll together
   if (mine()) {
     const page = await Page.open(browser, { width: 2000, height: 1140 });
     await page.goto(`${srv.origin}/?nosw=1`);
@@ -140,7 +140,10 @@ try {
       out.long.back = [a.scrollTop, b.scrollTop];
       return out;`, { timeout: 600000 });
     check(r.side && r.tops.length === 2 && r.tops[0] === r.tops[1] && r.folds === 1 && ok(r.m), 'A–B at 2000 px, a small loop: A and B side by side, the folds on one line under them; nothing scrolls', JSON.stringify(r));
-    check(!r.long.side && ok(r.long.m), 'A–B at 2000 px, the showcase (more columns): stacked, nothing scrolls', JSON.stringify(r.long));
+    check(r.long.side && ok(r.long.m), 'A–B at 2000 px, the showcase (more columns): side by side too, nothing scrolls', JSON.stringify(r.long));
+    await page.size(1680, 1140);
+    const narrower = await page.eval(`${SETTLE} await settle(); return { side: document.querySelector('#ab-main .ab-stack').classList.contains('ab-side'), m: measure() };`, { timeout: 200000 });
+    check(!narrower.side && ok(narrower.m), 'A–B at 1680 px, the showcase: stacked, nothing scrolls', JSON.stringify(narrower));
     check(r.long.sync[0] === 600 && Math.abs(r.long.sync[1] - 600) <= 1 && Math.abs(r.long.back[0] - 200) <= 1 && r.long.back[1] === 200, 'A–B: the two tables\' rows scroll together (the same code: the same rows)', JSON.stringify(r.long));
     check(page.problems.length === 0, 'no console errors (A–B wide)', page.problems.join('\n'));
     await page.close();

@@ -6,7 +6,8 @@
 // loads even past its size limit (the button marked data-gate), since picking the tab already asks for it. The keys
 // 1–9 pick the tabs in their order (keys.js). In A–B mode the views are of one side; a switch at the end of the tab row
 // picks it (the event "wuica:ab-side"; app.js). On wide screens the panes are the window's height, the shown tab's
-// scroller fills the result pane, and the input pane folds away (a button, or "\").
+// scroller fills the result pane, the input pane folds away (a button, or "\"), and the divider between the panes sets
+// the input pane's width.
 (function () {
   var root = document.documentElement;
 
@@ -68,8 +69,8 @@
   var still = window.matchMedia ? window.matchMedia('(min-width: 1200px) and (min-height: 700px)') : null;
   var SCROLLERS = '.trace-scroll, .dp-wrap, .ly-wrap, .mca-out, .table-wrap, details[open] > pre, .ab-pair pre';
   var MIN_H = 120, MIN_STILL = 48; // (the floor of a scroller's height; where the page does not scroll, a lower one)
-  var fitted = [], fitFrame = 0;
-  function fitSoon() { if (!fitFrame) fitFrame = requestAnimationFrame(function () { fitFrame = 0; fit(); }); }
+  var fitted = [], fitFrame = 0; // (while the divider is dragged each new width fits by itself: bindDivider)
+  function fitSoon() { if (!fitFrame && !dragging) fitFrame = requestAnimationFrame(function () { fitFrame = 0; fit(); }); }
   function shownParts() {
     if (opened[0]) return [opened[0]];
     var body = document.getElementById('result-body');
@@ -90,19 +91,24 @@
   function sideBySide() {
     var stack = document.querySelector('#ab-main .ab-stack');
     if (!stack) return;
-    var need = 0;
+    var need = 0, whole = 0;
     /** @type {NodeListOf<HTMLTableElement>} */ (stack.querySelectorAll(':scope > .ab-col table.uops')).forEach(function (t) {
       var first = t.querySelector('thead th.first');
       if (!first) return;
       // (the columns at their own width, not stretched to the table's)
-      var w0 = t.style.width;
+      var w0 = t.style.width, cut = t.style.getPropertyValue('--ins-max');
       t.style.width = 'max-content';
-      need = Math.max(need, t.getBoundingClientRect().width - first.getBoundingClientRect().width);
+      t.style.removeProperty('--ins-max');
+      var all = t.getBoundingClientRect().width;
+      need = Math.max(need, all - first.getBoundingClientRect().width);
+      whole = Math.max(whole, all);
       t.style.width = w0;
+      if (cut) t.style.setProperty('--ins-max', cut);
     });
     var gap = parseFloat(getComputedStyle(stack).columnGap) || 0;
     var on = need > 0 && (stack.clientWidth - gap) / 2 >= need + MIN_INSTR;
     stack.classList.toggle('ab-side', on);
+    /** @type {HTMLElement} */ (stack).style.setProperty('--ab-col', Math.ceil(whole) + 2 + 'px'); // (every instruction whole: ab.css)
   }
   function fit() {
     var top = /** @type {HTMLElement | null} */ (document.querySelector('.top'));
@@ -319,9 +325,102 @@
     root.classList.toggle('input-folded', folded);
     try { localStorage.setItem(INPUT_KEY, folded ? '1' : '0'); } catch (e) { /* not remembered */ }
     paintFold();
+    paintDivider();
     // the trace and the graphs measure their width on resize
     try { window.dispatchEvent(new Event('resize')); } catch (e) { /* old browsers */ }
     fitSoon();
+  }
+  // Wide screens: the divider between the panes sets the input pane's width: dragged, or with the arrow keys, Home and End;
+  // a double click goes back to the default. Kept in localStorage in px, one for single mode and one for A–B (their
+  // defaults differ). style.css holds it between the panes' least widths at the window's width, so the width that was
+  // asked for comes back when the window grows again.
+  var SPLIT = { single: { key: 'wuica-input-width', prop: '--input-single' }, ab: { key: 'wuica-input-width-ab', prop: '--input-ab' } };
+  var STEP = 16; // px per arrow key
+  var divider = null, dragging = false;
+  // (here, in <head>: the first paint has the width)
+  [SPLIT.single, SPLIT.ab].forEach(function (m) {
+    var w = 0;
+    try { w = Number(localStorage.getItem(m.key)); } catch (e) { /* storage unavailable */ }
+    if (w > 0 && isFinite(w)) root.style.setProperty(m.prop, w + 'px');
+  });
+  function split() {
+    var panes = /** @type {HTMLElement} */ (divider.parentElement), st = getComputedStyle(panes);
+    var px = function (name) { return parseFloat(st.getPropertyValue(name)) * parseFloat(getComputedStyle(root).fontSize); }; // (rem)
+    var min = Math.round(px('--input-min'));
+    return { min: min, max: Math.max(min, Math.floor(panes.clientWidth - px('--result-min'))), now: Math.round(document.getElementById('input').getBoundingClientRect().width) };
+  }
+  function paintDivider() {
+    if (!divider || folded || !wide || !wide.matches) return;
+    var s = split();
+    divider.setAttribute('aria-valuemin', String(s.min));
+    divider.setAttribute('aria-valuemax', String(s.max));
+    divider.setAttribute('aria-valuenow', String(s.now));
+    divider.setAttribute('aria-valuetext', s.now + ' px');
+  }
+  // w: px, or null for the default
+  function setSplit(w) {
+    var m = abOn() ? SPLIT.ab : SPLIT.single;
+    if (w === null) root.style.removeProperty(m.prop);
+    else { var s = split(); w = Math.min(s.max, Math.max(s.min, Math.round(w))); root.style.setProperty(m.prop, w + 'px'); }
+    try { if (w === null) localStorage.removeItem(m.key); else localStorage.setItem(m.key, String(w)); } catch (e) { /* not remembered */ }
+    paintDivider();
+    fit();
+  }
+  function bindDivider() {
+    var input = document.getElementById('input');
+    if (!input || divider) return;
+    divider = document.createElement('div');
+    divider.id = 'divider';
+    divider.className = 'divider';
+    divider.tabIndex = 0;
+    divider.setAttribute('role', 'separator');
+    divider.setAttribute('aria-orientation', 'vertical');
+    divider.setAttribute('aria-controls', 'input');
+    divider.setAttribute('aria-label', 'width of the input');
+    divider.title = 'drag, or ← →: the width of the input; double click: the default';
+    input.after(divider);
+    // The drag: at most one new width per frame, on the grid itself (a custom property would restyle everything in the
+    // panes); it is kept when the drag ends. The scrollers are fitted in the same frame; the trace and the tables follow
+    // their own size.
+    var panes = input.parentElement, from = 0, at = 0, frame = 0, w = 0, s = { min: 0, max: 0, now: 0 };
+    var apply = function () {
+      frame = 0;
+      w = Math.min(s.max, Math.max(s.min, s.now + at - from));
+      panes.style.gridTemplateColumns = w + 'px minmax(0, 1fr)';
+      divider.setAttribute('aria-valuenow', String(Math.round(w)));
+      fit();
+    };
+    divider.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) return;
+      divider.setPointerCapture(e.pointerId);
+      from = at = e.clientX; s = split(); w = 0; dragging = true;
+      divider.classList.add('dragging');
+    });
+    divider.addEventListener('pointermove', function (e) {
+      if (!dragging || e.clientX === at) return;
+      at = e.clientX;
+      if (!frame) frame = requestAnimationFrame(apply);
+    });
+    divider.addEventListener('lostpointercapture', function () {
+      if (!dragging) return;
+      if (frame) { cancelAnimationFrame(frame); apply(); }
+      dragging = false;
+      divider.classList.remove('dragging');
+      panes.style.removeProperty('grid-template-columns');
+      if (w) setSplit(w);
+    });
+    divider.addEventListener('dblclick', function () { setSplit(null); });
+    divider.addEventListener('keydown', function (e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      var s = split();
+      var w = e.key === 'ArrowLeft' ? s.now - STEP : e.key === 'ArrowRight' ? s.now + STEP : e.key === 'Home' ? s.min : e.key === 'End' ? s.max : null;
+      if (w === null) return;
+      e.preventDefault();
+      setSplit(w);
+    });
+    window.addEventListener('resize', paintDivider);
+    new MutationObserver(paintDivider).observe(document.body, { attributes: true, attributeFilter: ['class'] }); // (single <-> A–B)
+    paintDivider();
   }
   function paintFold() {
     var b = document.getElementById('input-fold');
@@ -378,6 +477,7 @@
   function bind() {
     place();
     bindFold();
+    bindDivider();
     bindAbout();
     // a view points at a row of the table (rowjump.js): the table tab
     // (a jump to a row: the table shown and fitted now, so the row it scrolls to stays in view: rowjump.js)
