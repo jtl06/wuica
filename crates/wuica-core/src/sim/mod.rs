@@ -763,6 +763,9 @@ fn simulate_impl(list: &InstrList, config: &UArchConfig, uarch: &UArch, options:
     // uopsForRound[rnd][lastApplicableInstr][-1]
     let mut last_uop_for_round: Vec<u32> = Vec::new();
     loop {
+        if sim.ren_lists.capacity() >= renamer::LARGE_REN_LISTS {
+            sim.grow_large_ren_lists();
+        }
         sim.front_end_cycle(clock)?;
         while let Some(fused) = sim.retire_queue.pop_front() {
             let f = &sim.fused[fused as usize];

@@ -399,7 +399,7 @@ impl CycleCounter {
 }
 
 /// see `Sim::grow_large_ren_lists` (64 MB)
-const LARGE_REN_LISTS: usize = 1 << 24;
+pub(crate) const LARGE_REN_LISTS: usize = 1 << 24;
 
 /// `d[key] = value` for the small insertion-ordered dicts
 fn dict_set<K: PartialEq, V>(d: &mut Vec<(K, V)>, key: K, value: V) {
@@ -410,12 +410,12 @@ fn dict_set<K: PartialEq, V>(d: &mut Vec<(K, V)>, key: K, value: V) {
 }
 
 impl<'a> Sim<'a> {
-    /// A large list of operands grows by a quarter, not to twice its size: the thousands of uops of an XSAVE read more than a thousand
+    /// A large list of operands grows by a quarter, not to twice its size: the thousands of uops of RDRAND on SKL read more than a thousand
     /// operands each, and the old and the new list have to fit into the memory of a WebAssembly module. (The list always has room for
     /// the uops of a cycle after this; if it had not, `push` would grow it.)
     #[cold]
     #[inline(never)]
-    fn grow_large_ren_lists(&mut self) {
+    pub(crate) fn grow_large_ren_lists(&mut self) {
         let capacity = self.ren_lists.capacity();
         if capacity - self.ren_lists.len() < 1 << 16 {
             self.ren_lists.reserve_exact(capacity / 4);
@@ -589,9 +589,6 @@ impl<'a> Sim<'a> {
         let cfg = self.cfg;
         self.rn.renamer_active_cycle += 1;
         let active_cycle = self.rn.renamer_active_cycle;
-        if self.ren_lists.capacity() >= LARGE_REN_LISTS {
-            self.grow_large_ren_lists();
-        }
 
         debug_assert!(renamer_uops.is_empty());
         while let Some(&lam) = self.idq.front() {
