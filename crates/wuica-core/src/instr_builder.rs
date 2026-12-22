@@ -71,8 +71,43 @@ pub fn try_build_instructions(
         InstrList { operands, instrs } = list;
     }
     adjust_latencies_and_add_merge_uops(&mut instrs, &mut operands, config);
+    if !config.div_carried_remainder.is_empty() {
+        lengthen_divisions_with_carried_remainder(&mut instrs, &operands, config);
+    }
     compute_uop_properties(&mut instrs, &mut operands, config);
     Ok(InstrList { operands, instrs })
+}
+
+/// `divCarriedRemainder`
+fn lengthen_divisions_with_carried_remainder(instrs: &mut [Instr], operands: &[Operand], config: &UArchConfig) {
+    let reg = |op: &OpId| match operands.get(*op as usize) {
+        Some(Operand::Reg { reg, .. }) => Some(canonical_reg_cow(reg).to_string()),
+        _ => None,
+    };
+    // the entry of the parameter whose forms an instruction has
+    let entry = |i: &Instr| config.div_carried_remainder.iter().position(|e| e.0.iter().any(|p| i.instr_str.starts_with(p.as_str())));
+    let is_copy = |i: &Instr| i.instr_str.starts_with("MOV") && (i.instr_str.ends_with("(R64, R64)") || i.instr_str.ends_with("(R32, R32)"));
+    let n = instrs.len();
+    let changes: Vec<_> = (0..n)
+        .filter_map(|i| {
+            let e = entry(&instrs[i])?;
+            // the instruction that computed RDX: the last writer before this instruction (the code is a loop), through register copies
+            let (mut at, mut r) = (i, "RDX".to_string());
+            for _ in 0..=n {
+                at = (1..=n).map(|d| (at + n - d) % n).find(|&j| instrs[j].output_reg_operands.iter().any(|op| reg(op).as_ref() == Some(&r)))?;
+                if !is_copy(&instrs[at]) {
+                    break;
+                }
+                r = instrs[at].input_reg_operands.first().and_then(reg)?;
+            }
+            (entry(&instrs[at]) == Some(e) && r == "RDX").then_some((i, e))
+        })
+        .collect();
+    for (i, e) in changes {
+        let (_, latency, cycles) = config.div_carried_remainder[e];
+        instrs[i].latencies.iter_mut().for_each(|l| l.2 += latency);
+        instrs[i].div_cycles = cycles;
+    }
 }
 
 /// The uops of one iteration as `computeUopProperties` will make them, from the port data and the retire slots (what

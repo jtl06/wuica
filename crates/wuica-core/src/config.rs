@@ -178,6 +178,11 @@ pub struct UArchConfig {
     /// instruction is dispatched, dispatch slots that it takes from the next cycle) (`microcodeDispatch`)
     #[serde(rename = "microcodeDispatch", default)]
     pub microcode_dispatch: Vec<(Vec<String>, i64, i64)>,
+    /// (beginnings of the instruction string, latency, divider cycles): a DIV of these forms whose RDX is the remainder of a DIV of the
+    /// same entry, also through register copies (division of a multiword number), has a full-size quotient: its latencies grow by the
+    /// second value and it keeps the divider busy for the third (`divCarriedRemainder`)
+    #[serde(rename = "divCarriedRemainder", default)]
+    pub div_carried_remainder: Vec<(Vec<String>, i64, i64)>,
     /// > 0: at most this many branches are dispatched in one cycle; an instruction and the branch fused with it are one
     /// (`dispatchBranches`)
     #[serde(rename = "dispatchBranches", default)]
