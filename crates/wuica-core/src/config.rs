@@ -288,6 +288,11 @@ pub struct UArchConfig {
     /// (`retireDelay`; ICX)
     #[serde(rename = "retireDelay", default)]
     pub retire_delay: i64,
+    /// the change from the uop cache to the microcode sequencer takes one more cycle if the uop cache was read in an odd number of cycles
+    /// since the last microcoded instruction, one of these cycles joined the uops before and after a taken branch, and the last one delivered
+    /// more than one uop (`microcodeAfterOddCycles`; ICX)
+    #[serde(rename = "microcodeAfterOddCycles", default)]
+    pub microcode_after_odd_cycles: bool,
     /// AMD: if > 0, at most this many uops for the ports `fpSchedulerPorts` wait in the FP scheduler; younger ones wait in order in the
     /// non-scheduling queue and are not dispatched before they enter it (`fpSchedulerSize`; 0 in data exported before the field existed)
     #[serde(rename = "fpSchedulerSize", default)]

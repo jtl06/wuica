@@ -173,6 +173,15 @@ impl AddressSet {
     }
 }
 
+/// see `microcodeAfterOddCycles`
+#[derive(Default)]
+struct DsbRun {
+    cycles: i64,
+    joined_taken_branch: bool,
+    /// the uops delivered in the last cycle
+    last_uops: usize,
+}
+
 /// The register files of the reorder buffer (`vecRegFileSize`, `gprRegFileSize`): the registers allocated and those freed at a
 /// later cycle. The reference keeps the frees in one heap of (cycle, vector, general-purpose) and subtracts every entry whose
 /// cycle has come; since only the sums of the released entries matter, two queues of (cycle, count) are the same: the cycles of
@@ -338,6 +347,8 @@ pub(crate) struct FrontEnd {
     ms_post_stall: i64,
     /// there was a microcoded instruction (see `dsbTakenBranchEndsCycle`)
     dsb_after_ms: bool,
+    /// `microcodeAfterOddCycles`: the reads of the uop cache since the last microcoded instruction (None before the first one)
+    dsb_run: Option<DsbRun>,
     // DSB
     dsb_block_queue: DsbBlockQueue,
     dsb_delay_in_prev_cycle: bool,
@@ -393,6 +404,7 @@ impl FrontEnd {
             ms_stalled: 0,
             ms_post_stall: 0,
             dsb_after_ms: false,
+            dsb_run: None,
             dsb_block_queue: DsbBlockQueue::default(),
             dsb_delay_in_prev_cycle: false,
             dsb_last_entry: (NONE, false),
@@ -889,6 +901,10 @@ impl<'a> Sim<'a> {
                 let mut new_instr_i_uops = std::mem::take(&mut self.fe.instr_i_uops);
                 new_instr_i_uops.clear();
                 self.dsb_cycle(&mut new_instr_i_uops)?;
+                if let (Some(run), true) = (&mut self.fe.dsb_run, self.fe.ms_uop_queue.is_empty()) {
+                    run.cycles += 1;
+                    run.last_uops = new_instr_i_uops.iter().filter(|x| x.1 != NONE).count();
+                }
                 new_uops.extend(new_instr_i_uops.iter().filter(|x| x.1 != NONE).map(|x| x.1));
                 // the check uses the last entry read from the DSB in this cycle, not the last uop (fork fix: an entry of a microcoded
                 // instruction or of one without uops has no uop of its own, and a branch macro-fused with the previous instruction has
@@ -1123,6 +1139,9 @@ impl<'a> Sim<'a> {
                 if !second_dsb_block_loaded && next_ok {
                     second_dsb_block_loaded = true;
                     dsb_block_is_empty = false;
+                    if let Some(run) = &mut self.fe.dsb_run {
+                        run.joined_taken_branch |= after_taken_branch;
+                    }
                     let Some(&(prev_inst, _)) = ret_list.last() else {
                         // unreachable: every entry has a uop (added to ret_list) or MS uops (which end the cycle); no
                         // instruction in the tables has uopsMITE == uopsMS == 0
@@ -1235,6 +1254,7 @@ impl<'a> Sim<'a> {
     fn ms_add_uops(&mut self, uops: (u32, u32), prev_uop_source: UopSource) {
         self.fe.ms_uop_queue.extend(uops.0..uops.0 + uops.1);
         self.fe.dsb_after_ms = true;
+        let run = if self.cfg.microcode_after_odd_cycles { self.fe.dsb_run.replace(DsbRun::default()) } else { None };
         let first = &self.uops[self.lams[uops.0 as usize].first_uop as usize];
         let extra = self.prep.info[self.prep.props[first.prop as usize].instr as usize].microcode_extra_cycles;
         for lam in uops.0..uops.0 + uops.1 {
@@ -1244,7 +1264,8 @@ impl<'a> Sim<'a> {
             self.fe.ms_stalled = 1 + extra.1;
             self.fe.ms_post_stall = 1;
         } else if prev_uop_source == UopSource::Dsb {
-            self.fe.ms_stalled = self.cfg.dsb_ms_stall + extra.0;
+            let odd = run.is_some_and(|r| r.cycles % 2 == 1 && r.joined_taken_branch && r.last_uops > 1);
+            self.fe.ms_stalled = self.cfg.dsb_ms_stall + extra.0 + odd as i64;
             self.fe.ms_post_stall = 0;
         }
     }
