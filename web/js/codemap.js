@@ -156,7 +156,7 @@ export function createCodeMap(env = {}) {
     const tools = h('div', { class: 'ly-tools' }, sideTag(view), // (A–B: whose block)
       h('span', { class: 'ly-off' }, shift(-1), h('span', { class: 'ly-offv', title: 'alignment offset: the position of the first byte in its cache line', text: `offset ${m.offset}` }), shift(1)),
       h('span', { class: 'ly-legend' },
-        h('span', { class: 'ly-k b16', title: 'instructions that cross a 16-byte boundary (predecoder blocks)', text: `16B ${c.cross16}` }),
+        h('span', { class: 'ly-k b16', title: 'instructions that cross a 16-byte boundary (predecoder blocks; 32 bytes on ADL-P)', text: `16B ${c.cross16}` }),
         h('span', { class: 'ly-k b32', title: 'instructions that cross a 32-byte boundary (DSB windows)', text: `32B ${c.cross32}` }),
         h('span', { class: 'ly-k b64', title: 'instructions split across two cache lines', text: `64B ${c.cross64}` })));
     body.replaceChildren(tools, h('div', { class: 'ly-wrap' }, svg), info);

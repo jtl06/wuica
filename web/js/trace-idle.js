@@ -11,9 +11,10 @@ import { uopLabel } from './trace.js';
 const SEEN = 8; // instances of a uop with a logged port, before a port none of them had is taken as not one of its ports
 
 // What besides operands keeps a ready uop from its port in the simulator, by CPU (cfg: configs[arch] of uarch.json). Per
-// port at most one of these, so an idle port with a ready uop names its reason (heldBy).
+// port at most one of the first four, so an idle port with a ready uop names its reason (heldBy); budget and shift (ADL-P)
+// come on top of them.
 export function portHolds(cfg) {
-  return cfg ? { split: Number(cfg.splitLoadCycles) || 0, slow256: !!cfg.slow256BitMemAcc, wb: String(cfg.wbConflictPorts ?? ''), divider: String(cfg.dividerPort ?? '') } : null;
+  return cfg ? { split: Number(cfg.splitLoadCycles) || 0, slow256: !!cfg.slow256BitMemAcc, wb: String(cfg.wbConflictPorts ?? ''), divider: String(cfg.dividerPort ?? ''), wbGpr: !!cfg.wbGprOnly, budget: !!cfg.vecMemBudget, shift: Number(cfg.foldedShiftPortCycles) || 0 } : null;
 }
 
 const indexes = new WeakMap();
@@ -69,8 +70,22 @@ export function lastInput(model, i) {
   return best >= 0 && at >= u.ready - 1 ? best : null;
 }
 
-// why the port did not take a uop that was ready (portHolds); null: not derivable
-function heldBy(model, x, p, c) {
+const BUDGET = '256-bit operations share a limit with loads and stores';
+// why the port did not take the uops that were ready (portHolds); null: not derivable
+function heldBy(model, x, p, c, ready) {
+  const h = model.holds;
+  // (a port that a shift occupies takes nothing: the only reason, except for a divide)
+  if (h?.shift) for (let k = 1; k < h.shift; k++) {
+    const i = c >= k ? model.dispatchedAt[p][c - k] : -1;
+    if (i >= 0 && /^(sh|sa|ro)/i.test(uopLabel(model, i)) && !ready.some((j) => /div|sqrt/i.test(uopLabel(model, j)))) return `the shift before takes ${h.shift} cycles`;
+  }
+  // the budget holds 256-bit operations (no divides); the other reasons may hold them too, except a write-back conflict of
+  // general-purpose registers and the divider
+  const id = model.ports[p].id, wide = h?.budget ? ready.filter((i) => /\bymm/i.test(uopLabel(model, i)) && !/div|sqrt/i.test(uopLabel(model, i))) : [];
+  const own = wide.length === ready.length && (h.wbGpr && h.wb.includes(id) || h.divider === id) ? null : portHeldBy(model, x, p, c);
+  return wide.length ? (own ? `${own}, or ${BUDGET}` : BUDGET) : own;
+}
+function portHeldBy(model, x, p, c) {
   const { ports, dispatchedAt } = model, h = model.holds, id = ports[p].id;
   const at = (q, k) => (q !== undefined && k >= 0 ? dispatchedAt[q][k] : -1);
   const pair = (a, b) => (id === a ? x.portOf.get(b) : id === b ? x.portOf.get(a) : undefined);
@@ -144,7 +159,7 @@ export function idleText(model, ports, c) {
   const parts = [];
   for (const [p, w] of x) {
     if (!w.ready.length) continue;
-    const why = heldBy(model, indexOf(model), p, c);
+    const why = heldBy(model, indexOf(model), p, c, w.ready);
     parts.push(`${many ? `${names([p])}: ` : ''}${w.ready.length} ready, not dispatched${why ? `: ${why}` : ''}`);
   }
   const operands = all('operands'), held = all('held'), delay = all('delay');
