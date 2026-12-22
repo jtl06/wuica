@@ -7,8 +7,8 @@ wuica predicts how fast an x86-64 loop runs on a given CPU: cycles per iteration
 It runs in the browser, on the command line, or from a coding agent.
 
 Give it a hot loop as assembly, as the output of `gcc -S`, `objdump -d` or `perf annotate`, or as machine code, and pick the
-CPUs. wuica simulates the pipeline cycle by cycle, front end included, fast enough to update as you type. The web page and
-the command-line tool run on your machine: the web page sends nothing to a server.
+CPUs. wuica simulates the pipeline cycle by cycle, from the front end to retirement, fast enough to update as you type. The
+web page and the command-line tool run on your machine: the web page sends nothing to a server.
 
 [![The page: a dot product with four accumulators on five CPUs](docs/img/page.png)](https://wuica.jacen.li)
 
@@ -38,7 +38,8 @@ three more CPU models. See [Relation to uiCA](#relation-to-uica).
 ## Features
 
 - **Cycles per iteration on up to 16 CPUs side by side**, with the bottleneck of each (front end, ports, or a loop-carried
-  dependency chain) and the value of the other limits.
+  dependency chain) and the value of the other limits. A chain that goes through memory, from a store to a load of the next
+  iteration, is named too.
 - **A row per instruction:** uops, the ports they run on, fusion, and the critical dependency chain.
 - **A cycle-by-cycle trace** of every uop through the pipeline, and a dependency view.
 - **A–B comparison:** two versions of a loop side by side, with what changed per instruction and per port.
@@ -97,19 +98,23 @@ within 10 % of the measurement, averaged per library (scored at uiCA's default s
 | `ICX` | Xeon Gold 6314U | 579 | 77 % | 54 % (`icelake-server`) |
 | `ZEN3` | Ryzen 7 7735U, a Zen 3+ laptop chip | 558 | 72 % | 45 % (`znver3`) |
 
-The `ZEN3` share is from the second scoring of the held-out set, after model round 12 (the first, after round 11, gave 64 %).
-Model round 13, which corrected a few instruction forms of `ZEN3`, was not scored on it again. Neither was model round 14, which
-changed only `ICX`: its share is that of round 11's model, and on the development part of the benchmark round 14 took `ICX` from
-77 to 84 %. Model round 15 added `ADL-E` (the E-cores of the same Core i7-12650H; 76 % of the development loops within 10 %, at
-wuica's default simulation window of 1,000 cycles as at the 3,000 cycles the fork's round was scored with; not scored on the
-held-out set) and write-back conflicts for `ADL-P` (development 87 to 88 % at 3,000 cycles, 89 % at 1,000; the held-out share
-above is round 11's model). Model round 16 lets a load find the store it reads from when the address is written differently, on all four
-models: chains through memory with a moving pointer or stack frame are predicted now. It moves the development shares by at most
-0.1 points and was not scored on the held-out set.
+The held-out loops are scored rarely, so that the models are not fitted to them: `ADL-P` and `ICX` after model round 11, `ZEN3`
+after round 12. The current models are those of round 16. On the development loops, at wuica's default window of 1,000 cycles,
+they predict this share within 10 %:
+
+| `ADL-P` | `ICX` | `ZEN3` | `ADL-E` |
+|---:|---:|---:|---:|
+| 89 % | 84 % | 77 % | 76 % |
+
+`ADL-E` (the E-cores of the same Core i7-12650H) has no held-out result. Round 16 lets a load find the store it reads from when the
+two write the address differently, so chains through memory with a moving pointer or stack frame are predicted on these four
+models: `a[i+1] = a[i] + 1` takes 6.0 cycles on `ICX`, measured 6.6 (1.4 before).
 
 Treat a prediction as an estimate to reason with, not as a measurement. It says where the limit is and whether a change
 should help; check the changes that matter with `perf`. The model assumes data in the L1 cache and perfectly predicted
-branches. The Zen 3 model has only been checked on a Zen 3+ laptop chip. The method, the development-set numbers and the
+branches. Pointers are taken to be different unless the code in the loop shows that they are related. The Zen 3 model has only
+been checked on a Zen 3+ laptop chip, and its front end is only the op cache: it has no instruction fetch and no decoders, so
+code that does not fit the op cache can be predicted too fast. The method, the development-set numbers and the
 known errors are in [docs/ACCURACY.md](docs/ACCURACY.md).
 
 ## Measure your own CPU
@@ -125,7 +130,7 @@ Runs on Zen 4, Zen 5, desktop Zen 3 and recent Intel cores would help most.
 Microarchitectures*, ICS 2022. Its official web version is [uiCA.uops.info](https://uiCA.uops.info). wuica is a separate project
 and not affiliated with it.
 
-- **The port is exact.** wuica reproduces the complete report of the Python uiCA, in the fork's version, on all 20,843 cases
+- **The port is exact.** wuica reproduces the complete report of the Python uiCA, in the fork's version, on all 23,560 cases
   of the port's test corpus, natively and as WebAssembly. It is about 40 times faster (1 ms per analysis against 40–55 ms, at
   the same options). How that is checked: [docs/VERIFICATION.md](docs/VERIFICATION.md).
 - **One default differs: the simulation window.** wuica simulates at least 1,000 cycles by default, uiCA 500, because the
