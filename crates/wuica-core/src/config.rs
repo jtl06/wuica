@@ -385,6 +385,11 @@ pub struct UArchConfig {
     /// it than for their own (`secondTakenBranchPort`)
     #[serde(rename = "secondTakenBranchPort", default)]
     pub second_taken_branch_port: Option<String>,
+    /// if true: two stores at the heads of ports 4 and 9 write to the same line if their addresses, with the offsets that the renamer
+    /// knows, are less than 64 bytes apart (e.g. through an index that a folded add advances); if false, only the displacements
+    /// are compared, for equal registers (`storePairFoldedOffsets`)
+    #[serde(rename = "storePairFoldedOffsets", default)]
+    pub store_pair_folded_offsets: bool,
     /// read only by the reference's `convertXML.py`, which synthesizes the ports of the instruction table from these rules (ADL-E;
     /// kept so that a configuration is written back as it was read; `gmPortTable`)
     #[serde(rename = "gmPortTable", default, skip_serializing_if = "Option::is_none")]

@@ -1,5 +1,6 @@
 //! `Scheduler`: port assignment, dispatch, and the tracking of when uops become ready and finish.
 
+use super::renamer::same_line_folded_offsets;
 use super::prep::{domain_index, inf, pf, PortList, Prep, NONE, NO_WB, RES_DIV};
 use super::idx;
 use super::{crash, opt, FxHashMap, Sim, SimError, NO_PORT};
@@ -384,7 +385,9 @@ impl<'a> Sim<'a> {
                 if let (Some(addr4), Some(addr9)) =
                     (addrs[self.rn.sbes[sbe4 as usize].abstract_address as usize], addrs[self.rn.sbes[sbe9 as usize].abstract_address as usize])
                 {
-                    let different = if addr4.0 != addr9.0 || addr4.1 != addr9.1 || addr4.2 != addr9.2 {
+                    let different = if cfg.store_pair_folded_offsets {
+                        !same_line_folded_offsets(&addr4, &addr9)
+                    } else if addr4.0 != addr9.0 || addr4.1 != addr9.1 || addr4.2 != addr9.2 {
                         true
                     } else {
                         // an address without a displacement (e.g. the stack slot of PUSH m) has displacement 0 (fork fix; upstream:

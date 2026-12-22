@@ -17,6 +17,19 @@ pub(crate) struct AbstractValue {
 /// (base, index, scale, disp)
 pub(crate) type AbstractAddress = (Option<AbstractValue>, Option<AbstractValue>, Option<i64>, Option<i64>);
 
+/// `sameLineFoldedOffsets` (`storePairFoldedOffsets`): the registers of both addresses have the same base values and the addresses
+/// are less than 64 bytes apart
+pub(crate) fn same_line_folded_offsets(a: &AbstractAddress, b: &AbstractAddress) -> bool {
+    let base = |v: Option<AbstractValue>| v.map(|v| v.base);
+    if base(a.0) != base(b.0) || base(a.1) != base(b.1) || a.2 != b.2 {
+        return false;
+    }
+    let offset = |v: Option<AbstractValue>| v.map_or(0, |v| v.offset as i128);
+    // (a scale of None or 0 counts as 1)
+    let eff = |a: &AbstractAddress| a.3.unwrap_or(0) as i128 + offset(a.0) + offset(a.1) * a.2.filter(|&s| s != 0).unwrap_or(1) as i128;
+    (eff(a) - eff(b)).abs() < 64
+}
+
 /// The abstract addresses (the keys of `storeBufferEntryDict` and `memValueDict`), interned: each distinct key (including
 /// `None`) gets a number, and the two dicts become arrays indexed by it. They are only looked up, never iterated.
 #[derive(Default)]
