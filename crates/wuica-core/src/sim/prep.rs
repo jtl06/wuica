@@ -221,7 +221,8 @@ pub(crate) struct PropInfo {
     pub budget128: (i64, bool),
     /// whether an input can have a bypass delay (`getReadyForDispatchCycle`: the parameters with "Bypass" in their names)
     pub bypass: bool,
-    /// gets a value computed by the renamer `foldedShiftDelay` cycles later: the uops of shifts and rotates that neither load nor store
+    /// gets a value computed by the renamer `foldedShiftDelay` cycles later: the uops of shifts, rotates and `foldedDelayInstrs` that
+    /// neither load nor store
     pub fold_delay: bool,
     /// see `vecMemBudget`
     pub budget: BudgetCost,
@@ -1381,7 +1382,9 @@ impl Prep {
                 wb_gpr_lat,
                 budget128: if has_store { budget128(config, instr, p) } else { (0, false) },
                 bypass: false,
-                fold_delay: config.folded_shift_delay != 0 && flags & (pf::LOAD | pf::STORE) == 0 && flags & pf::FOLD_SHIFT != 0,
+                fold_delay: config.folded_shift_delay != 0
+                    && flags & (pf::LOAD | pf::STORE) == 0
+                    && (flags & pf::FOLD_SHIFT != 0 || starts_with_one_of(&instr.instr_str, &config.folded_delay_instrs)),
                 budget: budget_cost(config, &instr.instr_str, flags, p.div_cycles, wb_lat, only_p015),
                 dispatch_effects: (p.is_load_uop && config.load_queue_size != 0)
                     || (p.is_load_uop && config.split_load_cycles != 0 && instr.split_load_pattern.is_some())

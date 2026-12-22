@@ -228,6 +228,10 @@ pub struct UArchConfig {
     /// renamer (`foldedShiftDelay`; 0 in data exported before the field existed)
     #[serde(rename = "foldedShiftDelay", default)]
     pub folded_shift_delay: i64,
+    /// beginnings of the instruction strings (without a leading V) of further instructions that get a value computed by the renamer
+    /// `foldedShiftDelay` cycles later (`foldedDelayInstrs`)
+    #[serde(rename = "foldedDelayInstrs", default)]
+    pub folded_delay_instrs: Vec<String>,
     /// the L1 data cache has 16 banks of 4 bytes (address bits 2 to 5) with two reads per cycle each (`loadBanks`; replaces the static
     /// rule of `loadLineSlots`, see bank_limited_loads). 1: the start addresses of all streams have the same alignment (mod 64); 2: loads
     /// with different address registers never share a bank
