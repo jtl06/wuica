@@ -691,6 +691,7 @@ impl<'a> Sim<'a> {
                 let line = |s: u32| self.rn.addrs.values[self.rn.sbes[s as usize].abstract_address as usize];
                 let same_line = match (line(last), line(sbe)) {
                     // (as for the store ports)
+                    (Some(a), Some(b)) if self.cfg.store_pair_folded_offsets => same_line_folded_offsets(&a, &b),
                     (Some(a), Some(b)) => {
                         (a.0, a.1, a.2) == (b.0, b.1, b.2) && (a.3.unwrap_or(0) - b.3.unwrap_or(0)).abs() < 64
                     }
