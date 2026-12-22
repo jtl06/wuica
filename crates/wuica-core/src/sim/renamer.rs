@@ -5,6 +5,7 @@ use super::prep::{inf, pf, AvKind, Key, MemAddrInfo, KEY_NONE, NONE};
 use super::idx;
 use super::{crash, FxHashMap, InitPolicy, RenamedOperand, SFused, SLam, Sim, SimError, READY_UNSET, UNSET};
 use crate::config::Slots;
+use crate::model::InstrList;
 
 /// `AbstractValue`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -493,6 +494,34 @@ impl<'a> Sim<'a> {
         (sbe, overlap_offset)
     }
 
+    /// Creates what the renamer keeps about the stores for `canonicalAddresses` and `memRenamingRulesForAll`, and marks the uops that
+    /// need it, so that the others only test a flag.
+    pub(crate) fn init_store_search(&mut self, list: &InstrList, init_policy: InitPolicy) {
+        self.rn.canonical = CanonicalStores::new(list, &self.prep, self.cfg, init_policy).map(Box::new);
+        self.rn.store_order = StoreOrder::new(list, &self.prep, self.cfg).map(Box::new);
+        let (tracked, canonical) = (self.rn.canonical.is_some() || self.rn.store_order.is_some(), &self.rn.canonical);
+        for info in &mut self.prep.props {
+            if tracked && info.has(pf::LOAD | pf::STORE_ADDR) && info.mem_addr != NONE {
+                info.flags |= pf::TRACKED;
+            }
+            let ends_instr = info.flags & (pf::LAST | pf::REG_MERGE | pf::STACK_SYNC) == pf::LAST;
+            if ends_instr && canonical.as_ref().is_some_and(|c| c.addresses.has_effect(info.instr as usize)) {
+                info.flags |= pf::CANONICAL_EFFECT;
+            }
+        }
+    }
+
+    /// a store-address uop with an address that writes to the store buffer entry `sbe`
+    #[inline(never)]
+    fn track_store(&mut self, prop_id: usize, sbe: u32) {
+        if let Some(order) = &mut self.rn.store_order {
+            order.record(prop_id, sbe);
+        }
+        if let Some(canonical) = &mut self.rn.canonical {
+            canonical.record(prop_id, self.prep.props[prop_id].instr as usize, sbe);
+        }
+    }
+
     /// The same with `canonicalAddresses` or `memRenamingRulesForAll` (`findCanonicalStore`), and whether the load can get the value by
     /// memory renaming (`mayBeMemRenamed`).
     #[inline(never)]
@@ -727,15 +756,17 @@ impl<'a> Sim<'a> {
                 };
                 self.rn.cur_store_buffer_entry = sbe_id;
                 self.rn.addrs.sbe[key as usize] = sbe_id;
-                // (an address: `key is not None`)
-                if (cfg.store_forward_overlap || self.rn.store_order.is_some()) && mem_addr.is_some() {
-                    self.rn.store_seq += 1;
-                    sbe.seq = self.rn.store_seq;
-                    if let Some(order) = &mut self.rn.store_order {
-                        order.record(prop_id, sbe_id);
-                    }
-                    if let (true, Some(k)) = (cfg.store_forward_overlap, self.rn.addrs.values[key as usize]) {
-                        self.rn.stores_by_base.insert(&k, sbe_id);
+                if prop_flags & pf::TRACKED != 0 {
+                    self.track_store(prop_id, sbe_id);
+                }
+                if cfg.store_forward_overlap || prop_flags & pf::TRACKED != 0 {
+                    // (an address: `key is not None`)
+                    if let Some(k) = self.rn.addrs.values[key as usize] {
+                        self.rn.store_seq += 1;
+                        sbe.seq = self.rn.store_seq;
+                        if cfg.store_forward_overlap {
+                            self.rn.stores_by_base.insert(&k, sbe_id);
+                        }
                     }
                 }
                 // recordStore
@@ -750,9 +781,6 @@ impl<'a> Sim<'a> {
                             self.rn.addrs.mem_value[key as usize] = None;
                         }
                     }
-                }
-                if let (Some(canonical), true) = (&mut self.rn.canonical, mem_addr.is_some()) {
-                    canonical.record(prop_id, ii, sbe_id);
                 }
                 if let Some(widths) = cfg.mem_renaming_widths.as_ref().filter(|w| !w.is_empty()) {
                     if !sbe.width.is_some_and(|w| widths.iter().any(|&x| x as i64 == w)) {
@@ -801,7 +829,7 @@ impl<'a> Sim<'a> {
                     && !base_entry.is_some_and(|e| e.renamed_by_elim_32bit_move)
                     && base_instr.is_some_and(|i| self.prep.info[i].has(inf::FAST_PTR_CHASING_SOURCE))
                     && (mem_addr.index.is_none() || index_instr.is_some_and(|i| self.prep.info[i].has(inf::NO_UOPS)));
-                let (sbe, overlap_offset, renaming_allowed) = if self.rn.canonical.is_none() && self.rn.store_order.is_none() {
+                let (sbe, overlap_offset, renaming_allowed) = if prop_flags & pf::TRACKED == 0 {
                     let (sbe, offset) = self.find_store_by_operands(mem_addr_id, &mem_addr);
                     (sbe, offset, true)
                 } else {
@@ -935,8 +963,10 @@ impl<'a> Sim<'a> {
             }
             rn.cur_instr_folded_width.clear();
             self.rn.abs_val_gen.finish_cur_instr();
-            if let (Some(canonical), pf::LAST) = (&mut self.rn.canonical, prop_flags & (pf::LAST | pf::REG_MERGE | pf::STACK_SYNC)) {
-                canonical.addresses.finish_instr(ii);
+            if prop_flags & pf::CANONICAL_EFFECT != 0 {
+                if let Some(canonical) = &mut self.rn.canonical {
+                    canonical.addresses.finish_instr(ii);
+                }
             }
             self.rn.cur_instr_rnd_rename_dict.clear();
             self.rn.cur_instr_pseudo_op_dict.clear();

@@ -143,6 +143,10 @@ pub(crate) mod pf {
     pub const WRITES_GPR: u32 = 1 << 20;
     /// `instr.instrStr.upper().startswith(('VFM', 'VFNM'))`: an FMA uop for `wbFmaOnly`
     pub const FMA: u32 = 1 << 21;
+    /// a load or store with an address, if the renamer keeps [`super::super::store_search`] for it
+    pub const TRACKED: u32 = 1 << 22;
+    /// the end of an instruction that changes a register value in `CanonicalAddresses`
+    pub const CANONICAL_EFFECT: u32 = 1 << 23;
     pub const STORE: u32 = STORE_ADDR | STORE_DATA;
 }
 

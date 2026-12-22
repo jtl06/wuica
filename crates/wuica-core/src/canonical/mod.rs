@@ -439,7 +439,13 @@ impl CanonicalAddresses {
         }
     }
 
-    /// `finishInstr`: called for each instruction (in program order), after `address` and `record_store`
+    /// whether [`Self::finish_instr`] does anything for the instruction
+    pub fn has_effect(&self, instr: usize) -> bool {
+        !matches!(self.effects[instr], Effect::None)
+    }
+
+    /// `finishInstr`: called for each instruction (in program order), after `address` and `record_store`; it can be left out for an
+    /// instruction without an effect
     #[inline]
     pub fn finish_instr(&mut self, instr: usize) {
         match self.effects[instr] {

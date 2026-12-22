@@ -608,46 +608,7 @@ impl<'a> Sim<'a> {
         let sbe = self.uops[u].store_buffer_entry;
 
         if is_load && sbe != NONE && mem_renaming && !self.uops[u].mem_renaming_blocked {
-            // memory renaming: the load gets its value directly from the register that was stored
-            let renamed_from = self.uops[u].renamed_from;
-            if renamed_from != NONE {
-                // (the loop below for one operand; a long chain asks for it in every cycle)
-                let stored = self.get_ready_cycle(renamed_from)?;
-                let issued = self.fused[self.uops[u].fused_uop as usize].issued;
-                let ready = stored.max(if issued == UNSET { 0 } else { issued });
-                self.ren_ops[ren_op as usize].ready = ready;
-                return Some(ready);
-            }
-            let mut any_none = false;
-            let issued = self.fused[self.uops[u].fused_uop as usize].issued;
-            let mut ready = if issued == UNSET { 0 } else { issued };
-            let mut first = true;
-            let mut max_ready = 0;
-            for i in 0..self.rn.sbes[sbe as usize].uops.len() {
-                let su = self.rn.sbes[sbe as usize].uops.get(i) as usize;
-                if self.prep.props[self.uops[su].prop as usize].has(pf::STORE_DATA) {
-                    for j in self.uops[su].ren_in() {
-                        let r = self.ren_lists[j as usize];
-                        match self.get_ready_cycle(r) {
-                            None => any_none = true,
-                            Some(c) => {
-                                if first || c > max_ready {
-                                    max_ready = c;
-                                    first = false;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if any_none {
-                return None;
-            }
-            if !first && max_ready > ready {
-                ready = max_ready;
-            }
-            self.ren_ops[ren_op as usize].ready = ready;
-            return Some(ready);
+            return self.renamed_load_ready_cycle(ren_op);
         }
 
         let dispatched = opt(self.uops[u].dispatched)?;
@@ -676,6 +637,52 @@ impl<'a> Sim<'a> {
             ready = r;
         } else {
             ready = dispatched + lat;
+        }
+        self.ren_ops[ren_op as usize].ready = ready;
+        Some(ready)
+    }
+
+    /// The same for a load that gets its value by memory renaming: directly from the register that was stored.
+    #[inline(never)]
+    fn renamed_load_ready_cycle(&mut self, ren_op: u32) -> Option<i64> {
+        let u = self.ren_ops[ren_op as usize].uop as usize;
+        let sbe = self.uops[u].store_buffer_entry;
+        let renamed_from = self.uops[u].renamed_from;
+        if renamed_from != NONE {
+            // (the loop below for one operand; a long chain asks for it in every cycle)
+            let stored = self.get_ready_cycle(renamed_from)?;
+            let issued = self.fused[self.uops[u].fused_uop as usize].issued;
+            let ready = stored.max(if issued == UNSET { 0 } else { issued });
+            self.ren_ops[ren_op as usize].ready = ready;
+            return Some(ready);
+        }
+        let mut any_none = false;
+        let issued = self.fused[self.uops[u].fused_uop as usize].issued;
+        let mut ready = if issued == UNSET { 0 } else { issued };
+        let mut first = true;
+        let mut max_ready = 0;
+        for i in 0..self.rn.sbes[sbe as usize].uops.len() {
+            let su = self.rn.sbes[sbe as usize].uops.get(i) as usize;
+            if self.prep.props[self.uops[su].prop as usize].has(pf::STORE_DATA) {
+                for j in self.uops[su].ren_in() {
+                    let r = self.ren_lists[j as usize];
+                    match self.get_ready_cycle(r) {
+                        None => any_none = true,
+                        Some(c) => {
+                            if first || c > max_ready {
+                                max_ready = c;
+                                first = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if any_none {
+            return None;
+        }
+        if !first && max_ready > ready {
+            ready = max_ready;
         }
         self.ren_ops[ren_op as usize].ready = ready;
         Some(ready)
@@ -743,8 +750,7 @@ fn simulate_impl(list: &InstrList, config: &UArchConfig, uarch: &UArch, options:
         let (rsp, rbp) = (sim.prep.keys.lookup("RSP"), sim.prep.keys.lookup("RBP"));
         sim.rn.seed_stack_registers(rsp, rbp);
     }
-    sim.rn.canonical = store_search::CanonicalStores::new(list, &sim.prep, config, options.init_policy).map(Box::new);
-    sim.rn.store_order = store_search::StoreOrder::new(list, &sim.prep, config).map(Box::new);
+    sim.init_store_search(list, options.init_policy);
     sim.fe.all_generated_instr_instances.reserve(cap(instrs.len()));
     sim.sched.reserve(cap(n_uops_per_round));
     sim.front_end_init(simple_front_end)?;
