@@ -412,6 +412,10 @@ pub struct UArchConfig {
     /// (`aluSlotMicrocodeCovers`)
     #[serde(rename = "aluSlotMicrocodeCovers", default)]
     pub alu_slot_microcode_covers: bool,
+    /// AMD, if true: of the moves from a general-purpose to a vector register (MOVD, MOVQ, PINSRx, CVTSI2Sx), only one per cycle is bound to
+    /// a queue (`gprToVecOnePerCycle`, with `queueBinding`)
+    #[serde(rename = "gprToVecOnePerCycle", default)]
+    pub gpr_to_vec_one_per_cycle: bool,
     /// AMD, if not empty: the integer micro-ops of an issue group are bound to the four queues of `schedulerQueues` together, by the
     /// number of entries that each queue had some cycles earlier, at most one ALU micro-op per queue and cycle; see `sim::queue_binding`
     /// (`queueBinding`: lag in cycles, micro-ops that may wait for a queue before the issue stops, entries of a queue)

@@ -627,6 +627,8 @@ pub(crate) struct InstrInfo {
     /// micro-ops than issue slots (BSF): its ALU micro-ops (other than those of ALU1) stand for result slots or for lost cycles and have no
     /// place in an integer queue (`queueBinding`)
     pub has_unqueued_uops: bool,
+    /// moves a general-purpose to a vector register (`gprToVecOnePerCycle`)
+    pub gpr_to_vec: bool,
     /// takes two op slots in an op-cache entry whatever its number of macro-ops, and its 32-bit fields there (`opCacheSets`)
     pub op_cache_two_slots: bool,
     pub op_cache_miss_fields: i64,
@@ -974,8 +976,22 @@ fn set_bypass(props: &mut [PropInfo], info: &[InstrInfo], in_key_list: &[InKey],
     }
 }
 
+/// whether the instruction string without a leading V begins with one of `prefixes`
+fn starts_with_one_of(instr_str: &str, prefixes: &[impl AsRef<str>]) -> bool {
+    let s = instr_str.strip_prefix('V').unwrap_or(instr_str);
+    prefixes.iter().any(|p| s.starts_with(p.as_ref()))
+}
+
 fn any_gpr(list: &InstrList, ops: &[OpId]) -> bool {
     ops.iter().any(|&o| matches!(list.operands.get(o as usize), Some(Operand::Reg { reg, .. }) if is_gp_reg(&canonical_reg(reg))))
+}
+
+/// [`InstrInfo::gpr_to_vec`]
+fn moves_gpr_to_vec(list: &InstrList, instr: &Instr) -> bool {
+    starts_with_one_of(&instr.instr_str, &["MOVD ", "MOVQ ", "PINSR", "CVTSI2S"])
+        && any_gpr(list, &instr.input_reg_operands)
+        && !any_gpr(list, &instr.output_reg_operands)
+        && !instr.instr_str.contains("(M")
 }
 
 /// [`InstrInfo::has_unqueued_uops`]
@@ -1613,6 +1629,7 @@ impl Prep {
                         let (n, width) = (instr.retire_slots, config.microcode_width);
                         if config.microcode_alone && n > config.microcode_ops { ((n + width - 1).div_euclid(width), 0) } else { (0, 0) }
                     }),
+                gpr_to_vec: config.gpr_to_vec_one_per_cycle && moves_gpr_to_vec(list, instr),
                 has_unqueued_uops: !config.queue_binding.is_empty() && has_unqueued_uops(config, list, instr),
                 is_unsplit_pair: config.unsplit_pairs && instr.retire_slots == 2 && instr.uops_ms == 0,
                 op_cache_two_slots: super::op_cache::takes_two_slots(list, instr),
