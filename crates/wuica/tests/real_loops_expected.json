@@ -6,11 +6,11 @@
   "scores": {
     "realloops3-dev ADL-P": {
       "loops": 725,
-      "within5": 546,
-      "within10": 644,
-      "within20": 699,
-      "mape": 4.218078753509243,
-      "within10PerLibrary": 89.62011775392055
+      "within5": 589,
+      "within10": 683,
+      "within20": 716,
+      "mape": 3.1277063248413004,
+      "within10PerLibrary": 94.5217067752279
     },
     "realloops3-dev ICX": {
       "loops": 831,
