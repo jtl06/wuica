@@ -71,13 +71,20 @@ function waiting(model, x, p, c) {
   return out.reverse();
 }
 
+// The most cycles from the end of an input to the uop that reads it (cfg: configs[arch] of uarch.json): 1, or a bypass delay
+// between vector units (ICX), or that of a value which the renamer computed (ADL-P).
+export function inputDelays(cfg) {
+  const any = Math.max(1, Number(cfg?.foldedShiftDelay) || 0);
+  return { any, vector: Math.max(any, ...(cfg?.vecBypassCosts ?? []).flat()) };
+}
+
 // The producer a uop waited for: the input that finished last, if that is when the uop became ready (the simulator adds up
-// to one cycle either way); null where the logged inputs do not explain it.
+// to one cycle either way, or model.inputDelays); null where the logged inputs do not explain it.
 export function lastInput(model, i) {
-  const u = model.uops[i];
+  const u = model.uops[i], late = model.inputDelays ?? inputDelays(null);
   let best = -1, at = -1;
   for (const j of u.deps) { const e = model.uops[j].executed ?? Infinity; if (e > at) { at = e; best = j; } }
-  return best >= 0 && at >= u.ready - 1 ? best : null;
+  return best >= 0 && at >= u.ready - (/\b[xyz]mm/i.test(uopLabel(model, i)) ? late.vector : late.any) ? best : null;
 }
 
 // why the port did not take the uops that were ready (the oldest of them); null: not logged

@@ -7,7 +7,7 @@
 //   node tests-js/web_trace_idle.mjs
 import fs from 'node:fs';
 import { buildModel, uopLabel } from '../web/js/trace.js';
-import { idleWhy, idleText, lastInput, HOLDS } from '../web/js/trace-idle.js';
+import { idleWhy, idleText, lastInput, inputDelays, HOLDS } from '../web/js/trace-idle.js';
 import { CLASSIC_EXAMPLES, EXAMPLES } from '../web/js/examples.js';
 import { WasmEngine, makeRequest } from '../web/js/engine.js';
 import { enginePath } from './dist-files.mjs';
@@ -16,6 +16,8 @@ import { tableBytes } from './tables.mjs';
 let failed = 0, count = 0;
 function check(cond, what, detail = '') { count++; if (!cond) { failed++; console.log(`FAIL ${what}${detail ? ': ' + String(detail).slice(0, 900) : ''}`); } return cond; }
 
+const uarch = fs.readFileSync(new URL('../data/uarch.json', import.meta.url));
+const configs = JSON.parse(String(uarch)).configs;
 const sorted = (a) => [...a].sort((x, y) => x - y).join();
 
 // ---- 1: by hand ---------------------------------------------------------------------------------------------------------
@@ -49,6 +51,15 @@ const is = (m, ports, c, want, what) => { const got = idleText(m, [].concat(port
   is(m, 0, 20, '1 waiting for operands; oldest: vaddps ymm0, ymm0, ymm1 (from vaddps ymm0 …, 3 iterations before)', 'the producer that finishes last, iterations back');
   is(m, 2, 20, '1 not ready; oldest: imul rax, rbx', 'no logged input explains the wait: no producer named');
   check(lastInput(m, 2) === 1 && lastInput(m, 3) === null, 'by hand: lastInput');
+}
+{
+  // a delay between the producer and its reader (bypass delays of ICX, values of the renamer on ADL-P): the producer is named
+  const late = (r, delays) => { const m = hand([[0, 0, 1, 1, 6, 6, 20], [1, r, 0, 8, 22, 22, 26, [0]]]); m.inputDelays = delays; return m; };
+  is(late(1), 0, 20, '1 not ready; oldest: vaddps ymm0, ymm0, ymm1', 'two cycles after the producer, without such a delay');
+  is(late(1, { any: 1, vector: 4 }), 0, 20, '1 waiting for operands; oldest: vaddps ymm0, ymm0, ymm1 (from imul rax …, iteration before)', 'a bypass delay');
+  is(late(2, { any: 1, vector: 4 }), 0, 20, '1 not ready; oldest: mov qword ptr [rsi], rax', 'not of a vector operation');
+  is(late(2, { any: 2, vector: 2 }), 0, 20, '1 waiting for operands; oldest: mov qword ptr [rsi], rax (from imul rax …, iteration before)', 'a value of the renamer');
+  check(['SKL', 'ZEN3', 'ICX', 'ADL-P'].map((a) => Object.values(inputDelays(configs[a])).join()).join(' ') === '1,1 1,1 1,4 2,2', 'inputDelays: from the configuration');
 }
 {
   // two stores ready together, one per cycle; the same with no second store there
@@ -92,9 +103,7 @@ const root = new URL('../', import.meta.url), dist = new URL('web/dist/', root);
 const wasmFile = fs.existsSync(new URL('manifest.json', dist)) ? enginePath(dist.pathname, 'wuica_wasm.wasm') : new URL('target/wasm32-unknown-unknown/release/wuica_wasm.wasm', root);
 if (!fs.existsSync(wasmFile)) { console.log('the WASM module is missing (cargo build -p wuica-wasm --target wasm32-unknown-unknown --release)'); process.exit(1); }
 const engine = await WasmEngine.create(fs.readFileSync(wasmFile));
-const uarch = fs.readFileSync(new URL('../data/uarch.json', import.meta.url));
 await engine.loadUarch(uarch);
-const configs = JSON.parse(String(uarch)).configs;
 const loaded = new Set();
 async function modelOf(hex, arch) {
   const cfg = configs[arch];
@@ -102,6 +111,7 @@ async function modelOf(hex, arch) {
   const r = await engine.analyze({ ...makeRequest(hex, arch, { includeTrace: true }), details: true });
   const m = buildModel(r.trace, { portNames: cfg.portNames, retireWidth: cfg.retireWidth, issueDispatchDelay: cfg.issueDispatchDelay });
   m.holds = r.details.holds;
+  m.inputDelays = inputDelays(cfg);
   return m;
 }
 const readyReason = /ready, not dispatched: /;
@@ -133,7 +143,7 @@ for (const arch of ['SKL', 'ICX', 'ZEN3', 'ADL-P', 'ADL-E', 'SNB']) {
         if (sorted(want.ready) !== sorted(w.ready) || sorted(want.delay) !== sorted(w.delay) || sorted(want.late) !== sorted([...w.operands, ...w.held])) wrong ??= `${at}: ${JSON.stringify([want, w])}`;
         if (!mine.length !== /^nothing waiting for it/.test(text)) wrong ??= `${at}: ${text}`;
         // the producer named had not finished before the uop became ready, and no other input finished later
-        for (const i of w.operands) { const j = lastInput(m, i), ex = (k) => m.uops[k].executed ?? Infinity; if (j === null || ex(j) <= c - 1 && ex(j) < u(i).ready - 1 || u(i).deps.some((k) => ex(k) > ex(j))) named ??= `${at}: ${uopLabel(m, i)} from ${j}`; }
+        for (const i of w.operands) { const j = lastInput(m, i), ex = (k) => m.uops[k].executed ?? Infinity; if (j === null || ex(j) <= c - 1 && ex(j) < u(i).ready - (/\b[xyz]mm/.test(uopLabel(m, i)) ? m.inputDelays.vector : m.inputDelays.any) || u(i).deps.some((k) => ex(k) > ex(j))) named ??= `${at}: ${uopLabel(m, i)} from ${j}`; }
         for (const i of w.elsewhere[0]) if (u(i).ready > c || u(i).dispatched <= c || u(i).port === m.ports[p].id) wrong ??= `${at}: elsewhere ${uopLabel(m, i)}`;
         // a reason where, and only where, a uop is ready
         const logged = HOLDS[m.holds[m.ports[p].id]?.[c]] ?? (m.holds[m.ports[p].id]?.[c] === 'P' ? 'P' : null);

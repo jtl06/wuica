@@ -16,7 +16,7 @@
 // cut off by the end of the simulation.
 
 import { ISSUE_H, issueLog, issueShare, drawIssueStrip, issueText } from './trace-issue.js'; // the issue strip (details)
-import { idleText } from './trace-idle.js'; // why a port was idle (its tooltip)
+import { idleText, inputDelays } from './trace-idle.js'; // why a port was idle (its tooltip)
 import { attachRange } from './trace-range-view.js'; // a cycle range for the bound view (viewer.ext: its hooks)
 import { setCopy, waitCopy } from './copy-view.js';
 import { traceRange } from './markdown.js';
@@ -1710,6 +1710,7 @@ export async function loadTrace(side, { analyze, config = (_side) => null, trace
     if (!made.model) throw new Error('The analyzer returned no trace.');
     made.model.issue = issueLog(res.details ?? null);
     made.model.holds = res.details?.holds ?? null;
+    made.model.inputDelays = inputDelays(cfg0);
     applyShownLabels(made.model, r?.rows, side.shown);
     return { model: made.model, buildMs: made.model.buildMs ?? 0 };
   }
@@ -1726,6 +1727,7 @@ export async function loadTrace(side, { analyze, config = (_side) => null, trace
   try { model = buildModel(trace, { portNames: cfg?.portNames ?? null, retireWidth: cfg?.retireWidth ?? null, issueDispatchDelay: cfg?.issueDispatchDelay ?? null }); } catch (e) { throw new Error(`The trace could not be read: ${e?.message ?? e}`); }
   model.issue = issueLog(details);
   model.holds = details?.holds ?? null;
+  model.inputDelays = inputDelays(cfg);
   applyShownLabels(model, r?.rows, side.shown);
   return { model, buildMs: performance.now() - t0 };
 }

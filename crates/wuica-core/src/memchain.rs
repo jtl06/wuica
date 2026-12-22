@@ -118,8 +118,8 @@ pub fn memory_chains(instrs: &InstrList, r: &SimResult, row_of_instr: &[usize]) 
         }
     }
     // A chain that accounts for the throughput has at most the 2 % per iteration it may fall short of it as slack (a chain over
-    // two iterations: 4 %; plus a cycle or two): an edge with more is not on
-    // such a chain. Nothing to find (and no graph to make) if no reader of a value from memory was on time.
+    // two iterations: 4 %; plus a cycle or two): an edge with more is not on such a chain. Nothing to find (and no graph
+    // to make) if no reader of a value from memory was on time.
     let slack = (0.04 * r.tp).ceil() as i64 + 2;
     let on_time = |v: u32| {
         let (start, n) = r.uops[v as usize].ren_in;
