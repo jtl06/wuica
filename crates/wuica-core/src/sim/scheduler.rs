@@ -663,8 +663,7 @@ impl<'a> Sim<'a> {
                         let entry = &mut taken[cycle as usize & ring];
                         let m = if entry.0 == cycle { entry.1 } else { 0 };
                         if lat == NO_WB || (if cfg.wb_fma_only { m & !(1u8 << cls) } else { m }) == 0 {
-                            // (the uops of the divider queues are not counted here)
-                            let n = if use_div_queue || use_int_div_queue { 0 } else { reads(u) };
+                            let n = reads(u);
                             if n > gpr_reads_left {
                                 break;
                             }
