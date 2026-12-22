@@ -179,6 +179,9 @@ The reference commit whose model and data are shipped is recorded once, in `ci/d
   note on rounding shows when an accumulator variant exists and the critical chain has a floating-point add, multiply,
   divide or fused operation (`accumulatorsRound`). The order and the ids of the library's variants are the same as before
   (`tests-js/web_try_groups_browser.mjs`).
+- The settings that change a result and are not at their default (alignment offset, simple front end, no micro-fusion, no
+  macro-fusion) each have a tag next to the headline, in A–B at the start of its second line; a click sets it back
+  (`settingTags` in `web/js/app.js`, `settingButtons` in `web/js/render.js`, `tests-js/web_setting_tags_browser.mjs`).
 - Copying as text (`web/js/copy-view.js`): a control at the end of the tab row copies the shown view as Markdown
   (Shift+click CSV, Alt+click JSON where the view has them; the key `c` does the same), and one next to the headline
   copies the whole result. The text comes from each view's model through `web/js/markdown.js` (shared with the npm

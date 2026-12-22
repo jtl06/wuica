@@ -296,7 +296,7 @@ export function renderResult(root, view) {
           h('span', { class: `value${bad ? ' invalid' : ''}`, title: bad ? `not a result: ${bad.title} (${Number(r.tp).toFixed(2)} cycles/iteration as computed)` : w > 1 ? `${Number(r.tp).toFixed(2)} cycles/iteration ÷ ${w}` : null, text: w > 1 ? cyc(Number(r.tp) / w) : Number(r.tp).toFixed(2) }), ' ',
           h('span', { class: `unit${view.workFlag ? ' caveat' : ''}`, title: view.workFlag ? 'the code changed since its elements per iteration were set' : null, text: `${w > 1 ? 'cycles/element' : 'cycles/iteration'}${view.workFlag ? '?' : ''}` })),
         h('span', { class: 'meta', title: details }, mode, sep(), h('span', { class: view.experimental ? 'caveat' : null, text: view.archTitle })),
-        alignButton(view.alignTag),
+        settingButtons(view.settingTags),
         copyAllButton(),
         // (a result its CPU cannot run: only the reason, none of the diagnosis of rows that are not that code)
         bad ? null : h('span', { class: 'bn-line' }, h('span', { class: 'k', text: bnKey }), ' ',
@@ -332,14 +332,15 @@ export function renderResult(root, view) {
   root.replaceChildren(...out);
 }
 
-// The alignment offset when it is not the default (app.js alignTag: {offset, reset}): a small tag next to the headline
-// that sets it back; null for none
-export function alignButton(tag) {
-  if (!tag) return null;
-  const b = h('button', { type: 'button', class: 'plain align-tag', title: `the code at alignment offset ${tag.offset} (not 0): click to set it back`, 'aria-label': `alignment offset ${tag.offset}: set back to 0` },
-    `offset ${tag.offset} `, h('span', { 'aria-hidden': 'true', text: '×' }));
-  b.addEventListener('click', () => tag.reset());
-  return b;
+// The model settings that are not at their default (app.js settingTags: [{id, text, title, label, reset}]): small tags next
+// to the headline, each a click that sets it back
+export function settingButtons(tags) {
+  return (tags ?? []).map((t) => {
+    const b = h('button', { type: 'button', class: `plain set-tag${t.id === 'alignmentOffset' ? ' align-tag' : ''}`, 'data-setting': t.id, title: `${t.title}: click to set it back`, 'aria-label': t.label },
+      `${t.text} `, h('span', { 'aria-hidden': 'true', text: '×' }));
+    b.addEventListener('click', () => t.reset());
+    return b;
+  });
 }
 
 // Why a CPU cannot run the code (caveats.js cannotRun): "needs AVX-512 · 12 undecodable positions skipped"

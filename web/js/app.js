@@ -535,11 +535,23 @@ function cpusChanged(e) {
     syncUrl(true);
   }
 }
-// The alignment offset next to the headline while it is not the default one (a sweep's click, the field, a link), with
-// a click that sets it back (to the offset of the code's addresses, if it has them); none for that offset itself
-function alignTag() {
-  if (state.alignmentOffset === DEFAULT_STATE.alignmentOffset || alignBy === 'auto') return null;
-  return { offset: state.alignmentOffset, reset: () => { alignBy = null; setAlign(DEFAULT_STATE.alignmentOffset); } };
+// The model settings next to the headline while they are not at their default (render.js settingButtons), each with a click
+// that sets it back: the alignment offset (a sweep's click, the field, a link; back to the offset of the code's addresses,
+// if it has them, and none for that offset itself), and the options that are on (as unticking their box)
+function settingTags() {
+  const out = [];
+  if (state.alignmentOffset !== DEFAULT_STATE.alignmentOffset && alignBy !== 'auto') {
+    const at = state.alignmentOffset;
+    out.push({ id: 'alignmentOffset', text: `offset ${at}`, title: `the code at alignment offset ${at} (not 0)`, label: `alignment offset ${at}: set back to 0`,
+      reset: () => { alignBy = null; setAlign(DEFAULT_STATE.alignmentOffset); } });
+  }
+  for (const [id, box, text, title] of /** @type {[string, HTMLInputElement, string, string][]} */ ([
+    ['simpleFrontEnd', el.sfe, 'simple front end', 'a front end limited only by the issue width (not the detailed one)'],
+    ['noMicroFusion', el.nmi, 'no micro-fusion', 'load and operation not fused (not as the CPU does)'],
+    ['noMacroFusion', el.nma, 'no macro-fusion', 'compare and branch not fused (not as the CPU does)']])) {
+    if (state[id]) out.push({ id, text, title, label: `${text}: turn off`, reset: () => { if (box.checked) box.click(); } });
+  }
+  return out;
 }
 function setAlign(offset) {
   const v = clampInt(offset, LIMITS.alignmentOffset, DEFAULT_STATE.alignmentOffset);
@@ -840,7 +852,7 @@ function draw() {
   tracePanel.setOpen(state.trace); // (opened or closed in A–B mode meanwhile)
   const trace = lastView.response && !lastView.response.error && Array.isArray(lastView.response.rows) ? tracePanel.update(lastView) : null;
   const onUi = (k, v) => { ui[k] = v; if (k === 'hideEmpty') draw(); };
-  renderResult(el.body, { ...lastView, config: uarch?.configs?.[lastView.archKey], ui, onUi, work: state.aWork, workFlag: !!ab?.flagged?.('a') && state.aWork !== 1, alignTag: alignTag() });
+  renderResult(el.body, { ...lastView, config: uarch?.configs?.[lastView.archKey], ui, onUi, work: state.aWork, workFlag: !!ab?.flagged?.('a') && state.aWork !== 1, settingTags: settingTags() });
   showTrace(trace);
   copySingle(lastView);
   insight.decorate(el.body, lastView);
@@ -1328,7 +1340,7 @@ function setupFeatures() {
     redraw: () => { if (lastView?.ab) { draw(); updateABCpus(lastView.ab, { auto: true }); } else if (lastView && !state.ab) { draw(); panels.redrawCpus(); } },
     srcA: () => srcA,
     state, el: { code: el.code, body: el.body, toolbar: el.toolbar }, archItems: () => archItems, archTitle, ensureAssembler: assemblerForRun, ensureTable,
-    machineCodeA: machineCode, changed, writeControls, alignTag,
+    machineCodeA: machineCode, changed, writeControls, settingTags,
     picks: () => picks,
     bTextSet() { textB = state.bText; }, // B's text set by the page (a format switch, a link, an import): not other code
     // A → B: B analyzes what A does (its loop too); swap: the picks change sides. B's text is B's own now (an edit is

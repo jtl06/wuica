@@ -14,7 +14,7 @@
 // carries both sides. The page (app.js) runs the analyses: inputs() gets the machine code of both sides,
 // analyze() runs them, draw() shows the result. All text goes in through textContent.
 
-import { h, uopTable, NOTES, watchFit, nearestLimit, columnGroup, copyAllButton, messageList, invalidText, alignButton } from './render.js';
+import { h, uopTable, NOTES, watchFit, nearestLimit, columnGroup, copyAllButton, messageList, invalidText, settingButtons } from './render.js';
 import { attachHighlight, colorInstr } from './asm-hl.js'; // B's code box in colour; the instructions of the Δ table
 import { caveats, cannotRun, noData, noDataText, NO_DATA_TITLE } from './caveats.js';
 import { GROUP_LABEL } from './archs.js';
@@ -555,11 +555,11 @@ export function createAB(api) {
     // A and B analyze other loops of the same text, or blocks of other sizes counted with the same elements per iteration:
     // said, as that is rarely what is meant (A → B of a file, then B's loop picked by default)
     const odd = mismatch(view);
-    const at = alignButton(api.alignTag?.() ?? null); // (the offset, when not the default: both sides run at it)
+    const set = settingButtons(api.settingTags?.()); // (the settings not at their default: both sides run with them)
     line.append(copyAllButton());
     // (the tags start the second line: the first keeps its room for the verdict)
-    const tags = [odd ? h('span', { class: 'ab-odd caveat', title: odd.title, text: odd.text }) : null, at].filter(Boolean).flatMap((t) => [t, ' ']);
-    const meta = h('div', { class: 'meta ab-meta' }, ...tags, sideMeta('A', a), sep(), sideMeta('B', b), cmp.okA && cmp.okB && !bad.length ? [sep(), bottlenecks(view), notModelled(view)] : null);
+    const tags = [odd ? h('span', { class: 'ab-odd caveat', title: odd.title, text: odd.text }) : null, ...set].filter(Boolean).flatMap((t) => [t, ' ']);
+    const meta = h('div', { class: `meta ab-meta${set.length > 1 ? ' ab-tags' : ''}` }, ...tags, sideMeta('A', a), sep(), sideMeta('B', b), cmp.okA && cmp.okB && !bad.length ? [sep(), bottlenecks(view), notModelled(view)] : null);
     meta.title = meta.textContent; // (one line on wider screens, cut with …: the whole of it here)
     // the same in one line, for screen readers and for copying
     const sr = t ? h('p', { class: 'ab-sr', text: `A: ${two(t.a)} cycles, B: ${two(t.b)} cycles${per ? ' per element' : ''}, ${bad.length ? 'not comparable' : `Δ = ${t.verdict === 'same' ? '0' : `${sign2(t.delta)} (${percent(t.pct)})`}`}` }) : null;

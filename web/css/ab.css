@@ -67,6 +67,7 @@ body.ab-on .toolbar .choice, .ab-head .choice { gap: 0.25rem 0.8rem; }
    phones wrap */
 @media (min-width: 641px) {
   .ab-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ab-meta.ab-tags { white-space: normal; } /* (several tags of settings: all of them, and what follows) */
   .ab-tp { flex-wrap: nowrap; min-width: 0; }
   .ab-tp > * { flex: none; }
   .ab-tp > .unit { flex: 0 1 auto; min-width: 7ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
