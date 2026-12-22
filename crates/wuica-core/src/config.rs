@@ -499,8 +499,8 @@ pub struct UArchConfig {
     /// with `wbGprOnly`: a uop that writes only flags (CMP, TEST) takes part too, with the latency of the flags (`wbFlags`)
     #[serde(rename = "wbFlags", default)]
     pub wb_flags: bool,
-    /// with `wbGprOnly`: a uop with two general-purpose results (MUL, MULX, one-operand IMUL) claims the cycle of the earlier one,
-    /// not of the later one (`wbFirstResult`)
+    /// a uop with two general-purpose results (MUL, MULX, one-operand IMUL) claims the cycle of the earlier one, not of the later
+    /// one (`wbFirstResult`); without `wbGprOnly`: a uop claims the cycle of its earliest result with a latency above 0
     #[serde(rename = "wbFirstResult", default)]
     pub wb_first_result: bool,
     /// with `wbGprOnly`: the uop of the taken branch that closes the loop does not take part (`wbNoLoopBranch`)

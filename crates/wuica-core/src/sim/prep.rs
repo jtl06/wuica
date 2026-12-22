@@ -207,7 +207,8 @@ pub(crate) struct PropInfo {
     pub forward_fail_delay: i64,
     /// `memAddr`: index into `Prep::mem_addrs` or NONE
     pub mem_addr: u32,
-    /// `max(prop.latencies.values())`, or NO_WB if the dict is empty (`wbConflictPorts`)
+    /// `max(prop.latencies.values())`, or NO_WB if the dict is empty (`wbConflictPorts`); with `wbFirstResult` (and without
+    /// `wbGprOnly`) the smallest one that is not 0
     pub wb_lat: i64,
     /// the largest latency of the general-purpose register outputs in `prop.latencies`, or NO_WB if there is none (`wbGprOnly`)
     /// (`wbFlags`, `wbFirstResult` and `wbNoLoopBranch` change it)
@@ -1271,7 +1272,9 @@ impl Prep {
                 out_key_list.push(OutKey { op, is_pseudo, key, is_reg, lat });
             }
             // wbConflictPorts: the result cycle from the static latencies (all of them, or those of the GPR outputs)
-            let wb_lat = p.latencies.iter().map(|&(_, l)| l).max().unwrap_or(NO_WB);
+            let lats = || p.latencies.iter().map(|&(_, l)| l);
+            let first = if config.wb_first_result && !config.wb_gpr_only { lats().filter(|&l| l > 0).min() } else { None };
+            let wb_lat = first.or(lats().max()).unwrap_or(NO_WB);
             let wb_gpr_lat = p
                 .latencies
                 .iter()
