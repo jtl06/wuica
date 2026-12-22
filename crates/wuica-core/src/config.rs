@@ -275,8 +275,8 @@ pub struct UArchConfig {
     pub split_load_cycles: i64,
     /// if != 0: the uops dispatched in one cycle read at most this many general-purpose registers from the register file; ports are
     /// served in the order ALU, load, store data, store address, and one whose oldest ready uop does not fit stays idle in this cycle
-    /// (`gprReadPorts`). With `vecMemBudget`, the ports are served in the order of the budget. On a port of `wbConflictPorts`, the registers
-    /// of the uop that is dispatched count, not those of the oldest one
+    /// (`gprReadPorts`). With `vecMemBudget`, the ports are served in the order of the budget. On a port of `wbConflictPorts`, too, the
+    /// registers of the oldest ready uop count, whichever uop is dispatched
     #[serde(rename = "gprReadPorts", default)]
     pub gpr_read_ports: i64,
     /// AMD: if > 0, at most this many uops for the ports `fpSchedulerPorts` wait in the FP scheduler; younger ones wait in order in the

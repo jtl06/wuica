@@ -566,8 +566,7 @@ impl<'a> Sim<'a> {
         // (none in most configurations)
         let accounts = b128 || self.prep.uses_budget;
         let mut gpr_reads_left = cfg.gpr_read_ports;
-        // gprReadPorts: the uops of a port with write-back conflicts are checked when one is chosen (not at all if the ports cannot use up
-        // the reads)
+        // (gprReadPorts: not checked if the ports cannot use up the reads)
         let count_reads = cfg.gpr_read_ports != 0 && applicable.count_ones() as i64 * self.prep.max_gpr_in > cfg.gpr_read_ports;
         // vecMemBudget: loads and stores before the operations (which wait for what is left), each by the age of the oldest ready uop
         let use_budget = self.prep.uses_budget;
@@ -638,20 +637,17 @@ impl<'a> Sim<'a> {
                 (!use_budget || prop.budget.waits_for.map_or(true, |a| budgets[a as usize] > 0))
                     && !(b128 && prop.budget128.1 && budget128 <= 0)
             };
-            let reads = |u: u32| {
-                if count_reads {
-                    Self::n_gpr_reads(&self.prep, &self.uops[u as usize], &self.ren_lists, &self.ren_ops, clock)
-                } else {
-                    0
-                }
-            };
             let Some(&Reverse(first)) = queue.peek() else { continue };
-            let u = if wb == NONE {
-                let n = reads(first);
+            let uop = &self.uops[first as usize];
+            // gprReadPorts: the registers of the oldest ready uop count, whichever uop goes
+            if count_reads {
+                let n = Self::n_gpr_reads(&self.prep, uop, &self.ren_lists, &self.ren_ops, clock);
                 if n > gpr_reads_left {
                     continue;
                 }
                 gpr_reads_left -= n;
+            }
+            let u = if wb == NONE {
                 if !accounts || may(first) {
                     queue.pop();
                     first
@@ -681,11 +677,6 @@ impl<'a> Sim<'a> {
                         let entry = &mut taken[cycle as usize & ring];
                         let m = if entry.0 == cycle { entry.1 } else { 0 };
                         if lat == NO_WB || (if cfg.wb_fma_only { m & !(1u8 << cls) } else { m }) == 0 {
-                            let n = reads(u);
-                            if n > gpr_reads_left {
-                                break;
-                            }
-                            gpr_reads_left -= n;
                             chosen = Some(u);
                             if lat != NO_WB {
                                 *entry = (cycle, m | 1u8 << cls);
