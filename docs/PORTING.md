@@ -183,7 +183,10 @@ accepted numbers equal the reference's for all 12 gated pairs of set and CPU. Ro
 ADL-P's numbers changed (within 10 %: holdout7 1,757 to 1,761 of 1,933 loops, bhive5 1,770 to 1,772 of 1,896, holdout8 1,746 to
 1,748 of 1,923, bhive6 1,691 to 1,692 of 1,837; within 5 %: 1,602 to 1,606, 1,692 unchanged, 1,609 to 1,614, 1,640 unchanged; 146
 of the 7,589 ADL-P predictions change). The gate failed on them, was accepted, and its accepted numbers equal the reference's for
-all 12 gated pairs. ADL-E has no set in the table (it was not measured on these loops). The table's first line is
+all 12 gated pairs. ADL-E has no set in the table (it was not measured on these loops). Round 16 ran it the same way in
+`/data/projects/wuica-r16/uica/microbench` (output in `/data/projects/wuica-r16/acc`): the table is byte-identical again, and three
+of the 22,905 predictions changed (ZEN3 one block of bhive5 and one of bhive6, ICX one of bhive5), each into the 10 % band. The gate
+failed on ZEN3's MAPE, was accepted, and its accepted numbers equal the reference's for all 12 gated pairs. The table's first line is
 a header (format, analysis options, and per set the rounding of the prediction); then comes one line per loop: set, name,
 machine code, analysis mode, and the measured cycles per CPU where the loop counts. When the model changes on purpose, accept
 the gate's new numbers with `WUICA_ACCURACY_ACCEPT=1 cargo test --release -p wuica --test accuracy_gate` (this rewrites
@@ -441,10 +444,48 @@ Before a release, on the reference machine: `tools/fuzz/run.sh --cases 100000 --
   cycles per iteration on the three CPUs (the register files bind), so it simulates several times the cycles (simulate +22 to +27 %);
   on blocks whose prediction did not change (b100, the random loop) the round's bookkeeping (register counts at issue and retirement,
   the store index, the queue counts) costs +6 to +10 % of the simulation and +3 to +8 % of the analysis.
+- Model round 16 (the measurement machine, `phases` example, pinned to one core, 5 interleaved runs of 24 iterations per block, medians;
+  before: main at `5497160`; `/data/projects/wuica-r16/speed/`, `speed.sh`, `speedsum.py`; out11). `simulate`, in us, before -> after, at
+  the default window of 1,000 cycles:
+
+  | Block (instructions) | SKL | HSW | ZEN3 | ICX | ADL-P | ADL-E |
+  |---|---|---|---|---|---|---|
+  | SHA-256 (2,949) | 12,048 -> 12,157 | 11,846 -> 11,990 | 12,390 -> 13,472 (+8.7 %) | 13,988 -> 14,864 (+6.3 %) | 14,548 -> 14,970 (+2.9 %) | 13,051 -> 13,851 (+6.1 %) |
+  | b1000 | 3,674 -> 3,719 | 3,668 -> 3,693 | 4,861 -> 5,017 (+3.2 %) | 4,941 -> 5,091 (+3.0 %) | 5,223 -> 5,444 (+4.2 %) | 5,267 -> 5,458 (+3.6 %) |
+  | b100 | 928 -> 941 | 919 -> 936 | 1,568 -> 1,565 | 1,112 -> 1,111 | 1,180 -> 1,195 | 1,235 -> 1,254 |
+  | random loop (46) | 511 -> 508 | 500 -> 507 | 927 -> 931 | 580 -> 590 | 586 -> 595 | 563 -> 574 |
+  | BHive block | 476 -> 465 | 325 -> 321 | 440 -> 436 | 412 -> 405 | 403 -> 396 | 619 -> 610 |
+  | `x_r11_window` (291) | 747 -> 744 | 739 -> 748 | 930 -> 930 | 927 -> 936 | 1,142 -> 1,150 | 1,165 -> 1,177 |
+  | mean change of the six | 0.0 % | +0.9 % | +1.8 % | +1.7 % | +1.5 % | +2.1 % |
+  | moving pointer (8) | 757 -> 786 | 735 -> 743 | 1,300 -> 522 | 1,114 -> 598 | 1,016 -> 582 | 1,095 -> 583 |
+  | stack frame (14) | 705 -> 717 | 729 -> 730 | 810 -> 932 (+15 %) | 888 -> 1,094 (+23 %) | 1,315 -> 1,557 (+18 %) | 934 -> 1,048 (+12 %) |
+  | a new address per iteration (8) | 761 -> 782 | 640 -> 646 | 852 -> 1,072 (+26 %) | 811 -> 672 | 1,060 -> 695 | 873 -> 1,072 (+23 %) |
+
+  The last three blocks have other predictions than before on the four CPUs (a chain or a renamed load that was not seen), so they
+  simulate other work. The SHA-256 block stays above 5 % on three CPUs; about half of that is setup, done once per block. The whole
+  analysis (`total`, sum of the nine blocks): SKL +0.4, HSW -0.8, ZEN3 +5.2, ICX +0.1, ADL-P +1.9, ADL-E -4.1 %; the dependency graph
+  (`dep`, 1 us to 2 ms) takes up to 24 % longer on the larger blocks (up to twice as long, 2 to 6 us, on the smallest). On SKL and HSW nothing of the
+  round runs. In user cycles of `simulate` over four code layouts and six blocks (`lay3.sh`), SKL changes by 0.0 % on average (median
+  +0.4) and HSW by +0.6 % (median +0.6; one layout alone scatters by +-2 %), with -0.1 to +0.4 % more instructions; before the change
+  for RDRAND below the medians were +0.2 and +0.1 %, so that change costs these CPUs a small part of a percent.
+- Round 16, memory (peak of the allocations of `simulate`): at 1,000 cycles within 1 % on the six blocks (SHA-256 22.2 -> 22.5 MB). At 20,000
+  cycles, the most the server accepts: SHA-256 51.0 -> 51.1 MB, b100 57.0 -> 57.0, moving pointer 86.4 -> 18.5, a new address per iteration 43.4 -> 51.2 on
+  ZEN3 and 48.2 -> 52.1 on ADL-E (the tables get an entry per address and never lose one). At 1,000,000 cycles, the most the MCP tools
+  accept (`out12_1m`, one run each): b100 2,980 -> 2,950 MB on ZEN3 and 1,646 -> 1,646 on ADL-E, a new address per iteration 1,904 -> 2,255 MB
+  on ZEN3 (+18 %) and 1,938 -> 2,263 on ADL-E (+17 %), stack frame 1,816 -> 1,841 on ZEN3 and 2,231 -> 2,368 on ADL-E, moving pointer 4,160 -> 443 on
+  ZEN3; SKL unchanged on all four. The time of long windows is mostly the kernel's page faults and differs by up to 70 % between runs of one
+  program; in instructions (`perf stat`, user mode, 20,000 cycles) the six blocks change by -0.7 to +1.9 % on the four CPUs, and in
+  cycles by -1.0 to +6.8 %.
+- A uop finds the operands that earlier uops of its instruction wrote in a table (it searched a list), and a large list of operands
+  grows by a quarter: a block with RDRAND, 8,800 cycles and thousands of uops per instance in the data of SKL (KBL and CFL are alike), took 33 s
+  on SKL and takes 0.6 s, with a peak of 0.87 instead of 1.33 GB. Four new files in `fixtures/extra-src` had moved such a block (`y_misc.s`) to SKL in
+  the server's test, which showed it. On KBL it still needs more than the server's 2 GB.
 
 ## Size of the modules
 
-Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 unless said otherwise).
+Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 unless said otherwise). Model round 16 took the analyzer
+(without the name section) from 3,206,166 to 3,280,046 bytes (+2.3 %; brotli -q 11 606,893 to 626,113, -q 4 790,282 to 813,873, gzip
+854,985 to 879,467).
 
 - The analyzer, `wuica_wasm.wasm`: 4,307,652 with the name section, 3,093,000 without (shipped without it after 0.1.8, `build-wasm.sh`):
   code 1,898,829, data 1,125,476, function table (element section) 46,422, the rest under 22 kB. Brotli -q 11: 629,775 ->
@@ -512,8 +553,10 @@ Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 
 
 ## The reference
 
-The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `improve-r15` (commit `8b49ef2`, pushed; worktree
-`/data/projects/gracemont/uica-r15` on the reference machine): the new ADL-E model (`27366e1`, `6de47d2`, `80cf4ea`, `9f26f27`,
+The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `addr-match` (commit `cc1d425`, not pushed yet; worktree
+`/data/projects/addr-match/uica` on the reference machine): loads find their store by the canonical address (`119c286`, `aafa9da`,
+`cc1d425`; `docs/DESIGN.md`, "Reference"), on top of `improve-r15` (`8b49ef2`, pushed; worktree
+`/data/projects/gracemont/uica-r15`): the new ADL-E model (`27366e1`, `6de47d2`, `80cf4ea`, `9f26f27`,
 `66e9311`, `084ced3`) and ADL-P's write-back conflicts (`ea69a4a`) of round 15 (`8b49ef2` only adds the entry in `CHANGES.md`; see
 `docs/ACCURACY.md` and the fork's `CHANGES.md`) on top of `improve-r14` (`2af510d`, pushed; worktree
 `/data/projects/icx-r14/uica-queues`, branch `icx-r14-queues` at the same commit: the three ICX mechanisms of round 14, `c421e94`,
@@ -536,7 +579,8 @@ All fixtures in `fixtures/generated` are exported from the reference (`tools/exp
   `~/uica-zen/uiCA-perf`, `improve-r6` in `~/uica-zen/uiCA-r6`, `improve-r7` in `~/uica-zen/uiCA-r7`, `improve-r8` in
   `~/uica-zen/uiCA-r8`, `improve-r9` in `/data/projects/uica-r9`, `improve-r10` in `/data/projects/uica-r10`, `improve-r11` in
   `/data/projects/uica-r11`, `improve-r12` in `/data/projects/uica-r12`, `improve-r13` in `/data/projects/uica-r13`, `improve-r14` in
-  `/data/projects/icx-r14/uica-queues`, and the reference of this branch, `improve-r15`, in `/data/projects/gracemont/uica-r15`. Never modify any of them. To add debug output, copy the directory
+  `/data/projects/icx-r14/uica-queues`, `improve-r15` in
+  `/data/projects/gracemont/uica-r15`, and the reference of this branch, `addr-match`, in `/data/projects/addr-match/uica`. Never modify any of them. To add debug output, copy the directory
   (e.g. to `~/uicaspeed/<name>/uiCA`, 60 MB) and edit the copy. Example:
   `cd ~/uica-zen/uiCA-perf && ~/uica-zen/venv/bin/python -c "import xed, uiCA; ..."`; the functions take the list returned by
   `xed.disasHex(hexString, chip=config.XEDName)`.
@@ -568,10 +612,10 @@ with `"error": "InputError: <message>"` must give an error with the text `<messa
 **Extra set** (same formats; files `fixtures/decode_fixtures_extra.jsonl.gz`, `fixtures/generated/extra_instr_fixtures.jsonl.gz`,
 `fixtures/generated/extra_sim_fixtures.jsonl.gz`; sources in `fixtures/extra-src/x_*.s`): 36 hand-written blocks, six more
 since round 9 (`x_r9_*.s`), four more since round 10 (`x_r10_*.s`), six more since round 11 (`x_r11_*.s`), five more since round 12
-(`x_r12_*.s`), four more since round 13 (`x_r13_*.s`), three more since round 14 (`x_r14_*.s`) and five more since round 15
-(`x_r15_*.s`), all for paths that the main corpus does not reach (ZMM registers, stack operations, high-8 registers, LCP, lock, rep, fences, microcode, x87,
+(`x_r12_*.s`), four more since round 13 (`x_r13_*.s`), three more since round 14 (`x_r14_*.s`), five more since round 15
+(`x_r15_*.s`) and four more since round 16 (`x_r16_*.s`), all for paths that the main corpus does not reach (ZMM registers, stack operations, high-8 registers, LCP, lock, rep, fences, microcode, x87,
 ..., and four blocks for the crash fixes: `x_dsb_fused_mid*.s`, `x_push_mem_pair.s`, `x_stack_init.s`). Each block has all
-option variants and, for some cases, the `-json` output: 12420 simulation cases, 1380 of them with the `-json` output, and 6900
+option variants and, for some cases, the `-json` output: 13140 simulation cases, 1460 of them with the `-json` output, and 7300
 instruction-object cases. Every case was run in a new process (`FRESH=1`), like a run of the command-line tool, because the
 reference modifies its instruction tables in place for code that uses ZMM registers: within one process, earlier cases can
 change later ones (the main set has no ZMM code).
@@ -581,7 +625,22 @@ options, each with the `-json` output; made with `REPLAY=<the previous file> too
 simulation fixture test reads it with `WUICA_SET=more WUICA_MORE_SIM_FIXTURES=<path>`; `scripts/check.sh full` runs it if the file
 is present.
 
-Current sets: exported from the fork's `improve-r15` (`8b49ef2`) on the reference machine with `/data/projects/wuica-r15/export_r15.sh`
+Current sets: exported from the fork's `addr-match` (`cc1d425`) on the reference machine with `/data/projects/wuica-r16/export_r16.sh`
+(`PYTHONHASHSEED=0`) into `/data/projects/wuica-r16/r16` (`data/`, `fix/`, the accuracy table in `/data/projects/wuica-r16/acc`, the
+one-parameter case files in `cases` and `r11cases`; a copy on the development Mac in `~/Documents/blackedge/wuica-r16-exports/r16`,
+with the archive of the data asset beside it). The uiCA tree is `/data/projects/wuica-r16/uica`, a `git archive` of `cc1d425` with the
+`xed` module and `instrData/` of round 15 (all 16 tables are byte-identical; `uarch.json` differs only in the six new keys of every
+configuration). Against round 15's fixtures (`tools/fixcmp16.py` in that folder), every case of the 12 original Intel configurations
+is byte-identical, and so is every instruction-object case. Of the simulation cases of the four changed models 48 differ in the main
+set (ADL-E 12, ADL-P 12, ICX 11, ZEN3 13), 73 in the extra set (19, 16, 27, 11) and 35 in the set `more` (ADL-P 10, ICX 15, ZEN3
+10). The new blocks add 400 instruction-object and 720 simulation cases, and 48 decoder cases (828 to 876; the old ones are
+unchanged): `x_r16_ptr.s`, pointers and an index that move, with a load that reads what an earlier iteration stored; `x_r16_stack.s`,
+push, pop, call, ret and `rsp` arithmetic between a store and its load; `x_r16_ext.s`, addresses through `lea`, 32-bit arithmetic,
+extensions, an 8-bit constant and a spilled pointer; `x_r16_order.s`, many stores between a store and its load, overlapping stores
+and an indexed read-modify-write. Every case of the main, extra and `more` sets passes. CI needs these files as the data asset
+`ci-data-v14` (`ci/data-asset.txt`).
+
+Round 15's sets were exported from the fork's `improve-r15` (`8b49ef2`) on the reference machine with `/data/projects/wuica-r15/export_r15.sh`
 (`PYTHONHASHSEED=0`) into `/data/projects/wuica-r15/r15` (`data/`, `fix/`, the accuracy table in `/data/projects/wuica-r15/acc`, the
 one-parameter case files in `cases` and `r11cases`; a copy on the development Mac in `~/Documents/blackedge/wuica-r15-exports/r15`,
 with the archive of the data asset beside it). The uiCA tree is `/data/projects/wuica-r15/uica`, a copy of `8b49ef2` with the `xed`
@@ -591,7 +650,7 @@ round 14's fixtures (`tools/fixcmp15.py` in that folder) every case of a configu
 or new with a new block; of ADL-P's simulation cases 14 of the main set, 19 of the extra set and 6 of the set `more` differ, and no
 instruction-object case does. ADL-E adds 424 instruction-object and 521 simulation cases to the main set and 345 and 621 to the
 extra set (the set `more` replays round 14's cases and has none). The sources of the extra blocks are those of round 14 plus five
-of round 15 (`x_r15_*.s`; the extra set now has 69 blocks, and its decoder fixtures go from 768 to 828 cases): `x_r15_domain.s`,
+of round 15 (`x_r15_*.s`; 69 blocks, and its decoder fixtures go from 768 to 828 cases): `x_r15_domain.s`,
 crossings between the floating-point and integer domains after `mulps`, the logic operations and other producers, scalar moves
 and GPR-vector moves; `x_r15_flags.s`, the flag-merging mnemonics (`inc`, `dec`, rotates, `bt`, `clc`/`stc`/`cmc`, `sahf`,
 `adcx`/`adox`) with register, memory and fused forms; `x_r15_vec.s`, zero idioms, `roundps`/`vpermq` and legacy and VEX scalar
@@ -765,6 +824,47 @@ every instruction string too: the unit test of the instruction classes (`crates/
 scalar moves, 2,214 FMAs; `tools/export_instr_classes.py` writes the letters 's' and 'f' now). ADL-E adds no instruction string:
 the string lists of `vector_domain.txt.gz` and `instr_classes.txt.gz` are those of round 14.
 
+**Model round 16, one parameter at a time** (`crates/wuica/tests/model_r16.rs`; `model_r16.jsonl.gz` and `model_r16_boundary.jsonl.gz`,
+both made by `tools/gen_model_r16_cases.py UICA_DIR EXTRA_OBJ_DIR OUT_DIR` on the reference machine, each case in a new process;
+`EXTRA_OBJ_DIR`: the object files of `x_r16_*.s`). The first file has 49 cases: `canonicalAddresses` switched on in SKL, HSW, ICL and TGL
+and off in the four models that have it; `canonicalMatchRenamed` off in ZEN3, ADL-P and ADL-E; `memRenamingAddressForms` with each
+of the other two values; `memRenamingLatestStore` off; `memRenamingMaxStores` none, 0, 13, 14 and 16; `memRenamingRulesForAll` off
+in ZEN3, on in ADL-P and ADL-E. Each case must change the result of its block. The boundary file has 6,177 cases: the 213 blocks of
+`tools/address_blocks.py`, each in the four models with the three values of `initPolicy`, and with 17 other settings of the
+parameters (among them the conditions without canonical addresses, without `storeForwardOverlap`, and with `loadValueNumbering` and
+`memRenamingWidths` changed). The blocks: a load from 1, 2, 3 and more iterations before; 0 to 17 other stores in between; base +
+displacement, index, RIP-relative and absolute addresses on either side; read-modify-writes with an index; `lea` with and without an
+index; push, pop, call, ret, `enter` and `leave`; 32-bit arithmetic that wraps, zero and sign extension; the same and different
+constants written to `cl`, `ch` and `cx`; the zero displacement of code that is not linked; loads that overlap a store in part;
+pointers spilled to the stack in one or more slots, widths and base registers; doubling and negation. A third file,
+`crates/wuica-core/tests/canonical_addresses.jsonl.gz` (`tools/gen_address_cases.py`, 1,891 cases), records the store that the
+reference finds for each load of these blocks and of the extra blocks, its distance and whether the load is renamed (19,878 loads;
+10,202 read a store, 4,668 of them renamed, 285 from two or more iterations before) and the dependency graph.
+
+With each of 44 deliberate changes of the port the tests fail (`tools/r16_breaks/`; failing cases of the first, second and third
+file): RIP-relative addresses do not count the position of the instruction: 1, 80, 50; displacement 0 is an address in the code,
+not a relocation: 0, 7, 13; each LEA of a relocation gives the same address: 0, 20, 20; PUSH and CALL write at the old RSP: 1,
+187, 222; the implicit change of RSP is not followed: 1, 247, 230; ENTER changes RSP by a constant: 0, 13, 14; the scale of the
+index is ignored: 0, 233, 149; a 32-bit address is not truncated: 0, 37, 33; a 32-bit constant does not wrap around: 0, 25, 15; a
+value that has 32 bits is another one after a 32-bit MOV: 0, 116, 60; MOVSXD is the same as a 32-bit MOV: 0, 52, 27; MOVSXD of a
+constant extends with zeros: 0, 26, 11; MOVZX of x and of x + 1 give the same value: 0, 25, 11; MOVZX of CH and of CL give the
+same value: 0, 19, 14; a second MOV CL, 3 gives a new value: 0, 288, 160; MOV CH writes the low byte: 0, 61, 42; MOV CX writes
+one byte: 0, 38, 28; SUB adds: 1, 199, 116; XOR and SUB of a register and itself are not 0: 0, 75, 53; an offset that is a
+multiple of 2^64 counts as 0: 0, 25, 11; initPolicy 'stack': RBP starts like the other registers: 0, 0, 6; a load gets a stored
+value of another width: 0, 28, 12; a store does not overwrite a value that starts before it: 0, 23, 6; a 32-bit store keeps the
+upper half: 0, 10, 6; a load whose value does not matter leaves a value of another width: 0, 24, 6; addresses with different base
+registers always differ: 0, 6, 3; stack slots count as fixed although PUSH and POP move RSP: 0, 16, 4; a load through another
+register does not read a stack slot: 0, 11, 4; only a store to the same address counts: 0, 252, 115; the oldest overlapping store
+counts: 0, 162, 62; a store reaches one byte too far: 0, 40, 23; a range of addresses is only looked up in its first line: 9,
+1780, 601; the distance of the canonical address counts for a store that both comparisons find: 0, 44, 12; memRenamingLatestStore
+is ignored: 4, 77, 47; one store less may be in between: 2, 32, 3; 'baseDisp' only asks about the store: 3, 59, 22; 'baseDisp'
+only asks about the load: 1, 90, 38; RIP is a base register for 'baseDisp': 1, 29, 8; 'noIndexedRMW' is ignored: 2, 13, 12;
+memRenamingRulesForAll is ignored: 4, 133, 2; canonicalMatchRenamed is ignored: 3, 103, 0; the graph looks back 6 iterations, not
+7: 0, 0, 10; each edge spans one iteration at most: 0, 21, 38; the graph has the chains of renamed loads: 3, 261, 280. One test
+of the port decides nothing and is not in the list: that `leave` gives RSP a new symbol (`leave` names RSP as an operand that it
+writes, which does the same). Without the round's code all 49 cases and 2,624 of the first 5,974 boundary cases fail, and 441 of
+the simulation fixtures.
+
 Making the case files of round 11 again showed a bug of the generators that run each case in a new process: `Pool.map` with
 `maxtasksperchild=1` hands a worker a chunk of several cases, and the parameters set for one case stayed set for the next ones of
 its chunk. `gen_model_r11_cases.py` and `gen_model_r15_cases.py` pass `chunksize=1` now; with it, the round-11 file made by round
@@ -775,6 +875,9 @@ argument (`DATA_DIR ARCH [MIN_CYCLES]`; the default is wuica's, 1,000 cycles, as
 500). The fork scored ADL-E and ADL-P with `-minCycles 3000` in round 15; the library, the CLI (`-minCycles`), the server and
 the page take any window through the `minCycles` option. On the development split of the real-loop benchmark wuica's predictions
 equal the reference's on all 874 ADL-E and all 874 ADL-P loops at 3,000 cycles, and on all 961 ZEN3 and 1,029 ICX loops at 500.
+Round 16 compared the whole output with `wuica -compare` (throughput and report on every loop, the `-json` trace on every 20th), at each
+loop's own alignment: the 1,029 ICX, 961 ZEN3, 874 ADL-P and 874 ADL-E development loops at 500 and 1,000 cycles, and ADL-P's and ADL-E's
+at 3,000 too. All 9,224 cases are the same.
 
 **The default window.** wuica's default `minCycles` is 1,000, uiCA's 500 (`docs/ACCURACY.md`, "The simulation window"). Each
 language has one constant for it: `DEFAULT_MIN_CYCLES` in `crates/wuica-core/src/sim/mod.rs` (the request's default and
@@ -782,7 +885,7 @@ language has one constant for it: `DEFAULT_MIN_CYCLES` in `crates/wuica-core/src
 the "min cycles" field, and through `packages/wuica/lib/web` the package's `OPTION_DEFAULTS`, its CLI and MCP help; the server
 uses the package's). `web/index.html` repeats the value for the field before the script runs. `REFERENCE_MIN_CYCLES` (500) is
 the reference's default, which every comparison with the reference uses when a case names no window: `wuica -compare`, the
-fixture tests, the one-parameter tests of rounds 11 to 15, the accuracy gate and both fuzzers (`tools/fuzz/fuzz.py` and
+fixture tests, the one-parameter tests of rounds 11 to 16, the accuracy gate and both fuzzers (`tools/fuzz/fuzz.py` and
 `crates/wuica/tests/fuzz` write `minIterations` and `minCycles` into every case, so both sides simulate the same window).
 A link of the page leaves out values equal to the defaults: a link without `mc=` made before the change (at 500 cycles) now
 opens at 1,000.
@@ -821,10 +924,10 @@ run it under `perfq ssh aethia --mode shared --resumable`. A rerun with the same
 - Reference: worker processes (as in the exporter), an alarm per case (120 s), a fork per case with ZMM registers (the reference
   changes its tables in place for them). `fuzz.py calibrate UICA_DIR FIXTURES N` checks that the runner reproduces the fixture lines
   (all fields, compared as values). A `-json` output above 4 MB (about one case in ten: long simulations of large blocks) is not compared (counted as such; throughput and text still are).
-- `--reach`: for each parameter of model round 11 (`R11_PARAMS` in `fuzz.py`: the 14 of `docs/DESIGN.md`, the free delays included)
+- `--reach`: for each parameter of model rounds 11 and 16 (`REACH_PARAMS` in `fuzz.py`: the 14 of round 11, the free delays included, and the six of round 16)
   that a configuration of the run sets to something other than its default, wuica compares each chunk again with that parameter reset
   to its default (a data directory per parameter in `DIR/reach`). The cases whose verdict then changes reach the parameter
-  (`reach CPU PARAMETER` among the features of `summary.json`). The shipped configurations set 22 of them (ZEN3 8, ICX 7, ADL-P 7;
+  (`reach CPU PARAMETER` among the features of `summary.json`). The shipped configurations of round 11 set 22 of round 11's (ZEN3 8, ICX 7, ADL-P 7;
   none sets `gprRegFreeDelay`, which only `wuica:model_r11` covers). Each parameter adds one `-compare` on chunks of up to
   ~750 MB of reference output, so use `--reach` with `--arch`: each comparison of a 1,000-case chunk of all 15 CPUs takes about
   1.7 GB, and the 22 at once exceed the reference machine's 26 GB (each of them alone completes).
@@ -853,8 +956,19 @@ run it under `perfq ssh aethia --mode shared --resumable`. A rerun with the same
   `storeForwardOverlap` 1,201, `vecRegFileSize` 995, `vecRegFreeDelay` 994. The table-only changes of the round (the ones idiom, zmm on
   ports 0 and 5, the fusible flags) are not parameters and are not counted.
 - Model round 12 (`model-r12`): the fuzzer has not been run against `improve-r12`. `--reach` resets `schedulerQueues` (a parameter of
-  round 11, now also set by ZEN3) but does not know the two new parameters (`R11_PARAMS` in `fuzz.py`). The round's checks are the
+  round 11, now also set by ZEN3) but does not know the two new parameters. The round's checks are the
   fixtures and `wuica:model_r12`.
+- Model round 16 (`model-r16`): new theme `addr` (73 templates on `rax`, `rbx`, `rcx`, `rdx` and `rsp`: moves, additions, `lea`,
+  extensions, partial writes, push and pop, loads, stores and read-modify-writes through these registers, RIP-relative and absolute
+  operands) and block style `address` (15 % of the cases: 2 to 60 instructions drawn almost only from it, with `call` to the next
+  instruction and `ret`). `UICA_DIR=/data/projects/wuica-r16/uica`. Every case is `same`, with no finding: 24,000 cases
+  (seeds 16001 to 16005) and 160,000 (16101 to 16105) while the port was made faster, 68,000 of them over all 16 CPUs; then 300,000 (16201 to 16204
+  and 16206 to 16209) on the four CPUs, each time with the code of that day; and with the final code 180,000
+  (16211 to 16214, 20,000 on each of the four CPUs, and 16210, 100,000 over all 16). The input
+  errors of the reference (about 7 % of the cases) are reproduced. Cases that reach each parameter, per 25,000 (seeds 16206 to
+  16209): `canonicalAddresses` ZEN3 4,213, ICX 3,488, ADL-P 4,118, ADL-E 3,894; `memRenamingLatestStore` ZEN3 42, ADL-P 133, ADL-E 106;
+  `memRenamingAddressForms` ADL-P 626, ADL-E 237; `memRenamingMaxStores` ZEN3 264; `memRenamingRulesForAll` ZEN3 212.
+  `canonicalMatchRenamed` has its default on every CPU, so only `wuica:model_r16` tests it.
 
 ## Shared code
 
