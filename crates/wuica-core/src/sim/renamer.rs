@@ -864,18 +864,44 @@ impl<'a> Sim<'a> {
             self.sched.load_queue_free.pop();
             self.sched.load_queue_used -= 1;
         }
-        let (mut n_slots, mut n_mem_ops, mut n_loads) = (0, 0, 0);
-        for i in 0..self.idq.len() {
-            let lam = self.idq[i];
-            if self.group_is_full(lam, n_slots, n_mem_ops) {
+        let n_loads = self.next_group_loads();
+        n_loads != 0 && self.sched.load_queue_used + n_loads > cfg.load_queue_size
+    }
+
+    /// the loads of the group that `renamer_cycle` would issue now, with all its reasons to end a group that the configurations with
+    /// `loadQueueSize` have
+    fn next_group_loads(&self) -> i64 {
+        let (mut n_slots, mut n_mem_ops, mut n_loads) = (self.rn.microcode_slots, 0, 0);
+        let (mut inst, mut cycles) = (self.rn.microcode_inst, self.rn.microcode_cycles);
+        let mut microcoded = false;
+        for (i, &lam) in self.idq.iter().enumerate() {
+            let l = &self.lams[lam as usize];
+            let uop = &self.uops[l.first_uop as usize];
+            let prop = &self.prep.props[uop.prop as usize];
+            if self.prep.any_microcode_dispatch {
+                let own_cycles = self.prep.info[prop.instr as usize].microcode_dispatch.0;
+                if inst != uop.instr_instance {
+                    if cycles > 0 || microcoded || (own_cycles > 0 && i > 0) {
+                        break;
+                    }
+                    if own_cycles > 0 {
+                        (inst, cycles, n_slots) = (uop.instr_instance, own_cycles, 0);
+                    }
+                }
+                microcoded = own_cycles > 0;
+            }
+            // (merge uops are a group of their own)
+            if (prop.has(pf::FIRST_MERGE) && (i > 0 || self.rn.last_reg_merge_issued != l.first_uop))
+                || (prop.has(pf::FIRST_SERIALIZING) && !self.rob_is_executed(self.regs.clock))
+                || self.group_is_full(lam, n_slots, n_mem_ops)
+            {
                 break;
             }
-            let l = &self.lams[lam as usize];
             n_slots += l.n_fused_uops as i64 + l.counts.extra_slots as i64;
             n_mem_ops += l.counts.mem_ops as i64;
             n_loads += l.counts.loads as i64;
         }
-        n_loads != 0 && self.sched.load_queue_used + n_loads > cfg.load_queue_size
+        n_loads
     }
 
     /// `Renamer.cycle`: writes the fused uops that are issued in this cycle to `renamer_uops` (which must be empty)
