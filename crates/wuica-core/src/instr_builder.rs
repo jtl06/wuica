@@ -6,10 +6,9 @@
 //!
 //! - Operands are objects that are compared by identity. Here an operand is created (it gets a new [`OpId`]) exactly where Python
 //!   constructs an object.
-//! - `portData` of an instruction is, to begin with, the dict *object* of the instruction table. One rule (for code that uses ZMM
-//!   registers) modifies this dict in place, which changes the port usage of all instructions that share the table entry,
-//!   earlier and later ones; other rules copy the dict first. [`PortDicts`] models the dict objects of one call (one call
-//!   corresponds to one run of the Python tool: nothing is carried over to the next call).
+//! - `portData` of an instruction is, to begin with, the dict *object* of the instruction table. Every rule that changes it makes a
+//!   copy first (until model round 17 the rule for code that uses ZMM registers did not, and changed the port usage of all
+//!   instructions that share the table entry). [`PortDicts`] models the dict objects of one call.
 
 use crate::config::{UArch, UArchConfig};
 use crate::data::{ArchData, AttrData, InstrEntry, LatData, LatKind, PerfData, PortData};
@@ -1261,19 +1260,19 @@ fn known_instr(
         }
     }
 
-    let port_ref = match port_data {
+    let mut port_ref = match port_data {
         Ports::Dict(id) => id,
         Ports::New(dict) => dicts.new_dict(dict),
     };
     if dec.zmm_rule_applies {
         // if an instruction uses zmm registers, port 1 is not available for other vector instructions
-        // (this changes the dict object in place: if it is the table's, for all instructions that use it)
         let applies = |p: &str| p.contains('1') && p != "1";
         let any = match &dicts.dicts[port_ref] {
             Slot::Table(d) => d.keys().any(|p| applies(p)),
             Slot::Own(d) => d.iter().any(|(p, _)| applies(p)),
         };
         if any {
+            port_ref = dicts.copy(port_ref);
             let dict = dicts.get_mut(port_ref);
             let items: Dict = dict.clone();
             for (p, u) in items {
