@@ -2,6 +2,7 @@
 
 use super::renamer::same_line_folded_offsets;
 use super::prep::{domain_index, inf, pf, vc, vr, PortList, Prep, NONE, NO_WB, RES_DIV};
+use super::prep::{CL_AES, CL_FLOGIC, CL_FMUL, CL_IMUL, CL_INT};
 use super::idx;
 use super::{crash, opt, FxHashMap, Sim, SimError, NO_PORT};
 use crate::config::UArchConfig;
@@ -1403,6 +1404,7 @@ impl<'a> Sim<'a> {
         // vecBypassCosts: the row of the uop, the largest cost so far, and the last value from memory
         let costs = self.cfg.vec_bypass_costs.as_ref().map(|c| (c, self.vec_row(u))).filter(|c| c.1 != vr::NONE).map(|(c, row)| c[row as usize]);
         let (mut bypass_cost, mut load_cycle) = (0, -1);
+        let mut cluster_input = 0;
         // fastAddDelaysAllInputs: an input was written by a fast FP add/sub
         let mut fast_add_input = false;
         let folded_in = self.uops[u as usize].folded_in;
@@ -1455,6 +1457,27 @@ impl<'a> Sim<'a> {
                             let dc = self.prep.info[cons.instr as usize].map_domain;
                             if !prod.has(pf::LOAD) && pi.map_domain != 0 && dc != 0 && pi.map_domain != dc {
                                 c += pi.map_delay[domain_index(dc)];
+                            }
+                        }
+                    }
+                    if self.cfg.cluster_bypass_delay != 0 {
+                        // between the multipliers and the 1-cycle vector units (see clusterBypassDelay)
+                        let producer = self.ren_ops[r as usize].uop;
+                        let cons = &self.prep.props[self.uops[u as usize].prop as usize];
+                        if producer != NONE && !cons.has(pf::STORE_DATA) && !cons.has(pf::LOAD) {
+                            let prod = &self.prep.props[self.uops[producer as usize].prop as usize];
+                            let cp = self.prep.info[prod.instr as usize].cluster;
+                            let cc = self.prep.info[cons.instr as usize].cluster;
+                            let n = &self.sched.names;
+                            let on01 = |u: u32| [n.p0, n.p1].contains(&self.uops[u as usize].actual_port);
+                            if !prod.has(pf::LOAD) && match (cp, cc) {
+                                (CL_IMUL | CL_FMUL, CL_INT | CL_FLOGIC | CL_AES) => on01(u),
+                                (CL_INT, CL_FMUL) => true,
+                                (CL_FLOGIC, CL_FMUL) => on01(producer),
+                                _ => false,
+                            } {
+                                let n = if self.prep.info[cons.instr as usize].round { 2 } else { 1 };
+                                cluster_input = cluster_input.max(n * self.cfg.cluster_bypass_delay);
                             }
                         }
                     }
@@ -1514,9 +1537,9 @@ impl<'a> Sim<'a> {
             }
             op_ready_cycle = (op_ready_cycle + bypass_cost).max(load_cycle);
         }
-        if fast_add_input {
-            op_ready_cycle += self.cfg.fast_add_bypass_delay.unwrap_or(0);
-        }
+        let fast_add_delay = if fast_add_input { self.cfg.fast_add_bypass_delay.unwrap_or(0) } else { 0 };
+        // (the larger of the two delays; fastAddBypassDelay may be negative)
+        op_ready_cycle += if cluster_input != 0 { cluster_input.max(fast_add_delay) } else { fast_add_delay };
         // unreachable: uops reach checkUopReady only after addNewUops, which gets the uops issued in this cycle
         let issued = opt(self.fused[self.uops[u as usize].fused_uop as usize].issued).ok_or_else(|| crash("TypeError: issued is None"))?;
         let d = issued + self.cfg.issue_dispatch_delay;

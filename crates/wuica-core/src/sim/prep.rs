@@ -374,6 +374,48 @@ pub(crate) fn is_vec_op(instr_str: &str) -> bool {
     has(instr_str, "XMM") || has(instr_str, "YMM") || has(instr_str, "ZMM")
 }
 
+/// units of [`cluster`]
+pub(crate) const CL_IMUL: u8 = 1;
+pub(crate) const CL_FMUL: u8 = 2;
+pub(crate) const CL_INT: u8 = 3;
+pub(crate) const CL_FLOGIC: u8 = 4;
+pub(crate) const CL_AES: u8 = 5;
+
+/// The unit of a vector instruction for `clusterBypassDelay`: vector integer multiplications, FP operations of 4 cycles, 1-cycle
+/// integer operations (also PSADBW and the VEX forms of BLENDVPS, BLENDVPD and PBLENDVB, which have three uops), 1-cycle FP operations
+/// (logic and other blends, also PBLENDD, the legacy PBLENDVB and MOVSS/MOVSD between registers), AES
+/// rounds (only as consumers); 0 for all others.
+pub(crate) fn cluster(instr_str: &str) -> u8 {
+    if !(has(instr_str, "XMM") || has(instr_str, "YMM")) {
+        return 0;
+    }
+    let m = instr_str.split(' ').next().unwrap_or("");
+    let m = m.strip_prefix('V').unwrap_or(m);
+    let m = m.split('_').next().unwrap_or("");
+    let fp = ["PS", "PD", "SS", "SD"].iter().any(|s| m.ends_with(s));
+    let starts = |l: &[&str]| l.iter().any(|p| m.starts_with(p));
+    if starts(&["PMUL", "PMADD"]) {
+        CL_IMUL
+    } else if starts(&["FMADD", "FMSUB", "FNMADD", "FNMSUB", "FMADDSUB", "FMSUBADD", "CVTDQ2PS", "CVTPS2DQ", "CVTTPS2DQ"])
+        || fp && starts(&["MUL", "MAX", "MIN", "CMP", "DIV", "SQRT", "RCP", "RSQRT", "ROUND"])
+    {
+        CL_FMUL
+    } else if instr_str.starts_with("VBLENDV") || instr_str.starts_with("VPBLENDVB") {
+        CL_INT
+    } else if fp && starts(&["AND", "OR", "XOR", "BLEND"]) || m == "PBLENDD" || m == "PBLENDVB" || is_scalar_vec_move(instr_str) {
+        CL_FLOGIC
+    } else if m == "PSLLDQ" || m == "PSRLDQ" || m == "PCMPGTQ" {
+        0
+    } else if starts(&["PAND", "POR", "PXOR", "PADD", "PSUB", "PCMPEQ", "PCMPGT", "PMIN", "PMAX", "PAVG", "PABS", "PSLL", "PSRL", "PSRA", "PSIGN", "PSADBW"])
+        || m == "MOVQ" && instr_str.ends_with("(XMM, XMM)") {
+        CL_INT
+    } else if is_aes(instr_str) {
+        CL_AES
+    } else {
+        0
+    }
+}
+
 /// `isFastAdd`: `re.match(r'^V?(ADD|SUB)(PS|PD|SS|SD)[ _]', instrStr)` (a string that starts with 'V' cannot also match without it)
 pub(crate) fn is_fast_add(instr_str: &str) -> bool {
     let m = instr_str.strip_prefix('V').unwrap_or(instr_str);
@@ -540,6 +582,10 @@ pub(crate) struct InstrInfo {
     /// `domainBypassDelayMap`: the domain of the instruction as a producer and as a consumer (`vectorDomain`, or INT for a scalar
     /// move with `scalarMoveIntDomain`; an [`inf`] domain bit or 0)
     pub map_domain: u32,
+    /// `cluster` (see `clusterBypassDelay`)
+    pub cluster: u8,
+    /// ROUND: `clusterBypassDelay` counts twice for its inputs
+    pub round: bool,
     /// `domainBypassDelayMap`: the delay of an input of this instruction (as the producer) read by an instruction of each other
     /// domain ([`domain_index`]): the first matching entry
     pub map_delay: [i64; 3],
@@ -1381,6 +1427,8 @@ impl Prep {
                 av_kind,
                 dsb_required_entries: instr.uops_mite.max(1),
                 map_domain,
+                cluster: cluster(s),
+                round: s.strip_prefix('V').unwrap_or(s).starts_with("ROUND"),
                 map_delay,
             });
         }

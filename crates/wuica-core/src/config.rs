@@ -477,6 +477,13 @@ pub struct UArchConfig {
     /// latency 1 use `vecMemBudget` instead (`vecStoreBudget`)
     #[serde(rename = "vecStoreBudget", default)]
     pub vec_store_budget: Vec<i64>,
+    /// cycles by which the result of a uop is late if an input crosses between the multipliers (FP operations except additions, and vector
+    /// integer multiplications) and the 1-cycle vector units: (1) a 1-cycle operation on port 0 or 1 that reads a result of a
+    /// multiplier; (2) an FP operation of the multipliers that reads the result of a 1-cycle integer operation, or of a 1-cycle FP operation
+    /// (logic, blend) that ran on port 0 or 1; twice the cycles for ROUND. Shuffles, FP additions and loads do not take part
+    /// (`clusterBypassDelay`)
+    #[serde(rename = "clusterBypassDelay", default)]
+    pub cluster_bypass_delay: i64,
     /// (instruction string, latency): the latencies between a general-purpose register operand and a vector register operand of
     /// these forms (`gprVecLatencyOverrides`)
     #[serde(rename = "gprVecLatencyOverrides", default)]
