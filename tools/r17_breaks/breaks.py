@@ -16,7 +16,7 @@ BREAKS = {
  'C11-field-slots': (CACHE, '(cur_fields + fields - 4 + 1).div_euclid(2).max(0)', '(cur_fields + fields - 4).max(0)', 'each field beyond 4 costs a slot'),
  'C12-field-round': (CACHE, 'fields - 4 + 1)', 'fields - 4)', 'a single field beyond 4 is free'),
  # which entries are held
- 'C13-ways': (CACHE, 'demand.values().all(|&n| n <= ways)', 'demand.values().all(|&n| n < ways)', 'a loop that fills a set exactly is followed'),
+ 'C13-ways': (CACHE, 'demand.iter().all(|&n| n <= ways)', 'demand.iter().all(|&n| n < ways)', 'a loop that fills a set exactly is followed'),
  'C14-lru': (CACHE, '                held.remove(at);\n', '                held.remove(at);\n                held.insert(0, i);\n                continue;\n', 'a hit makes an entry the oldest'),
  'C15-fill': (CACHE, 'if n_fills == fill_entries {', 'if n_fills > fill_entries {', 'one entry more is written'),
  'C16-fill-hit': (CACHE, '                n_fills += 1;', '                n_fills += hit.is_none() as i64;', 'entries that hit after the miss do not count'),
@@ -54,6 +54,10 @@ BREAKS = {
  'S17-code': (STORE, 'InitPolicy::Diff, true, alignment_offset)', 'InitPolicy::Diff, true, 0)', 'the code starts at a multiple of 64'),
  'S18-loaded': (STORE, 'InitPolicy::Diff, true, alignment_offset)', 'InitPolicy::Diff, false, alignment_offset)', 'two loads of one pointer give two pointers'),
  'S19-first-store': (BUILD, 'position(|i| !i.output_mem_operands.is_empty()) {\n            list', 'rposition(|i| !i.output_mem_operands.is_empty()) {\n            list', 'the limit is at the last store'),
+ # the alignments that the search leaves out
+ 'S22-shape-split': (STORE, 'if pos % block + s.size > block {', 'if false && pos % block + s.size > block {', 'alignments that split other stores are left out'),
+ 'S23-shape-follows': (STORE, '(follows && first == last_block) as u8', '(follows && first < last_block) as u8', 'alignments that join other stores are left out'),
+ 'S24-shape-unit': (STORE, 'shape.push((start % unit) as u8);', '', 'alignments at another place in the unit are left out'),
  # the limit
  'S20-block': (SCHED, 'if flags & pf::FIRST_STORE_COMMIT != 0 && self.sched', 'if false && self.sched', 'the first store does not wait'),
  'S21-add': (SCHED, 'self.sched.blocked_resources[r] += self.prep.store_commit_cycles;', 'self.sched.blocked_resources[r] = self.prep.store_commit_cycles;', 'what is left of the last iteration is dropped'),

@@ -842,7 +842,7 @@ mechanism, each with its blocks, its CASES and its BOUNDARY; a later commit of t
 cases, each with the parameters `set` and other parameters `against` that must give another result; among them are three loops of
 5 to 31 KB that do not fit in ZEN3's op cache as it is. The boundary file has 2,378: 23 loops with 14 small op caches and decoders of
 other widths, at two offsets, and 400 random settings; 63 blocks of stores with 11 rules, options and other CPUs; the older rules
-`storeLineRestrictedPorts` and `narrowStorePenalty`; and the new latencies of ZEN3's table. With each of the 47 deliberate changes of the port in
+`storeLineRestrictedPorts` and `narrowStorePenalty`; and the new latencies of ZEN3's table. With each of the 50 deliberate changes of the port in
 `tools/r17_breaks/` the tests fail.
 
 To add a later commit of the reference: (1) make its tree with `mkref.sh`; if several branches have commits, merge them first,

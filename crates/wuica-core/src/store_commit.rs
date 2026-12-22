@@ -182,6 +182,23 @@ fn always_new_runs(iterations: &[Vec<Store>], (block, _, _, delay): Rule) -> Vec
     n
 }
 
+/// What the alignment `start` of a set of terms changes for its stores, given in program order with whether the store before (of any
+/// terms) has these terms too: for each store, where the first block boundary splits it (0: nowhere) and, after a store with the same
+/// terms, whether it begins in the block in which that one ends; and the position in the unit. Two alignments with the same shape make
+/// the same runs with the same overlaps, so the same cycles.
+fn shape(stores: &[(&Store, bool)], start: i64, (block, unit, ..): Rule, shape: &mut Vec<u8>) {
+    shape.clear();
+    shape.push((start % unit) as u8);
+    let mut last_block = 0;
+    for &(s, follows) in stores {
+        let pos = s.pos + start;
+        let first = s.block + pos / block;
+        let split = if pos % block + s.size > block { block - pos % block } else { 0 };
+        shape.push((split << 1) as u8 | (follows && first == last_block) as u8);
+        last_block = s.block + (pos + s.size - 1) / block;
+    }
+}
+
 /// `storeCommitCycles`: 0 if there is no limit. `alignment_offset`: the address of the block (for RIP-relative stores).
 pub(crate) fn cycles_per_iteration(list: &InstrList, rule: Rule, alignment_offset: i64) -> f64 {
     let (block, unit, ..) = rule;
@@ -231,14 +248,36 @@ pub(crate) fn cycles_per_iteration(list: &InstrList, rule: Rule, alignment_offse
             *w = Some(s);
         }
     }
+    if best <= at_least[warmup] || best as f64 / n <= first.len() as f64 / 2.0 {
+        return best as f64 / n;
+    }
+    // the stores of these terms in all iterations, for `shape`
+    let mut stores_of: Vec<Vec<(&Store, bool)>> = vec![Vec::new(); n_first as usize];
+    let mut previous = None;
+    for s in iterations.iter().flatten() {
+        if s.terms < n_first {
+            stores_of[s.terms as usize].push((s, previous == Some(s.terms)));
+        }
+        previous = Some(s.terms);
+    }
+    let mut tried: Vec<Vec<u8>> = Vec::new();
     for (terms, widest) in widest.into_iter().enumerate().filter(|&(terms, _)| repeated[terms]) {
         let widest = widest.expect("a store of the first iteration has these terms");
+        // the alignments tried so far: none of them takes fewer cycles than the best one
+        tried.clear();
+        tried.push(Vec::new());
+        shape(&stores_of[terms], start[terms], rule, &mut tried[0]);
         let mut r = (-(widest.offset as i128)).rem_euclid(widest.size.min(8) as i128) as i64;
         while r < block && best > at_least[warmup] && best as f64 / n > first.len() as f64 / 2.0 {
-            let before = std::mem::replace(&mut start[terms], r);
-            match queue.cycles(&iterations, warmup, &start, &at_least, best) {
-                Some(c) => best = c,
-                None => start[terms] = before,
+            let mut new = Vec::new();
+            shape(&stores_of[terms], r, rule, &mut new);
+            if !tried.contains(&new) {
+                tried.push(new);
+                let before = std::mem::replace(&mut start[terms], r);
+                match queue.cycles(&iterations, warmup, &start, &at_least, best) {
+                    Some(c) => best = c,
+                    None => start[terms] = before,
+                }
             }
             r += 8;
         }

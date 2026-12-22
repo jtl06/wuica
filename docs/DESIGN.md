@@ -37,7 +37,8 @@ changes. New parameters, off by default:
   and no measured loop changes its result.
 
 How the port differs without changing a result: the queue of stores keeps the runs of the last few cycles instead of a table of all
-writes, and the search over alignments stops when a lower bound shows that no better one is possible.
+writes, and the search over alignments stops when a lower bound shows that no better one is possible and leaves out alignments
+that split and join the stores like one it has tried.
 
 On the branch `model-r16`, the reference is the fork's branch `addr-match` at `cc1d425` (not pushed yet), on top of `improve-r15`
 (`8b49ef2`): the mechanism (`119c286`), its use in the four models (`aafa9da`) and a fix for constants written to 8- and 16-bit
