@@ -168,7 +168,8 @@ impl Sim<'_> {
             self.fe.op_cache_miss.fetched_bytes -= n_bytes;
             self.deliver_macro_ops(clock, inst);
             let n_uops = self.insts[inst as usize].n_uops as i64;
-            if c.microcode_ops != 0 && n_uops > c.microcode_ops {
+            // (microcodeDispatch: the time of these instructions is counted at the dispatch)
+            if self.prep.info[self.inst_instr(inst)].microcode_dispatch.0 == 0 && c.microcode_ops != 0 && n_uops > c.microcode_ops {
                 self.fe.microcode_busy_cycles = (n_uops + c.microcode_width - 1).div_euclid(c.microcode_width) - 1;
                 return;
             }
