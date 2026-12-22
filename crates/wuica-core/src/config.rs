@@ -640,6 +640,14 @@ pub struct UArchConfig {
     /// store-data uops take theirs without waiting. Empty: off (`fmaUnitBudget`)
     #[serde(rename = "fmaUnitBudget", default)]
     pub fma_unit_budget: Vec<i64>,
+    /// loads and stores share a budget by their width: what each cycle adds to the account, and the most that it holds. A load or
+    /// store-data uop is only dispatched while the account is above 0, and takes its weight. Empty: off (`accessBudget`)
+    #[serde(rename = "accessBudget", default)]
+    pub access_budget: Vec<i64>,
+    /// the weights for `accessBudget` of accesses of up to 4, 8, 16, 32 and 64 bytes (a load counts by the vector register that its
+    /// instruction uses); in code with 512-bit registers the second list (`accessWeights`)
+    #[serde(rename = "accessWeights", default)]
+    pub access_weights: Vec<[i64; 5]>,
     /// if > 0: 256-bit operations share a budget with loads and stores. Each cycle adds this to each of two accounts, which hold at
     /// most `vecMemBudgetCap`; a uop that waits for an account is only dispatched while it is above 0, and takes its weight (the
     /// account may become negative; see `Prep`'s `budget_cost`; `vecMemBudget`)

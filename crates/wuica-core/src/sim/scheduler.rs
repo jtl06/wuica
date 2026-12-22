@@ -148,7 +148,7 @@ pub(crate) struct Scheduler {
     wb_waits: FxHashMap<u32, i64>,
     /// `budgets` (`vecMemBudget`): the two accounts
     budgets: [i64; 2],
-    /// the account of `fmaUnitBudget`
+    /// the accounts of `fmaUnitBudget` and `accessBudget`
     activity: [i64; 2],
 }
 
@@ -568,8 +568,10 @@ impl<'a> Sim<'a> {
         }
         let use_activity = self.prep.uses_activity;
         if use_activity {
-            if let [gain, cap, _] = cfg.fma_unit_budget[..] {
-                self.sched.activity[0] = (self.sched.activity[0] + gain).min(cap);
+            for (a, b) in self.sched.activity.iter_mut().zip([&cfg.fma_unit_budget, &cfg.access_budget]) {
+                if let [gain, cap, ..] = b[..] {
+                    *a = (*a + gain).min(cap);
+                }
             }
         }
         // (none in most configurations)
@@ -647,10 +649,14 @@ impl<'a> Sim<'a> {
                 let fma_wait = || prop.activity[0] != 0 && activity[0] < prop.activity[0] && !prop.has(pf::LOAD | pf::STORE_DATA);
                 (!use_budget || prop.budget.waits_for.map_or(true, |a| budgets[a as usize] > 0))
                     && !(b128 && prop.budget128.1 && budget128 <= 0)
-                    && !(use_activity && fma_wait())
+                    && !(use_activity && (fma_wait() || prop.activity[1] != 0 && activity[1] <= 0))
             };
             let Some(&Reverse(first)) = queue.peek() else { continue };
             let uop = &self.uops[first as usize];
+            // accessBudget: no uop goes on the port of a load or store that waits
+            if use_activity && activity[1] <= 0 && self.prep.props[uop.prop as usize].activity[1] != 0 {
+                continue;
+            }
             // gprReadPorts: the registers of the oldest ready uop count, whichever uop goes
             if count_reads {
                 let n = Self::n_gpr_reads(&self.prep, uop, &self.ren_lists, &self.ren_ops, clock);
@@ -731,6 +737,7 @@ impl<'a> Sim<'a> {
             if use_activity {
                 let cost = self.prep.props[self.uops[u as usize].prop as usize].activity;
                 s.activity[0] -= cost[0];
+                s.activity[1] -= cost[1];
             }
             if b128 {
                 s.budget128 = (s.budget128 - self.prep.props[self.uops[u as usize].prop as usize].budget128.0).max(-cfg.vec_store_budget[7]);

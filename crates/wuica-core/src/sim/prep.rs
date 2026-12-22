@@ -232,7 +232,7 @@ pub(crate) struct PropInfo {
     pub no_fp_entry: bool,
     /// see `vecRegMap`
     pub vreg: VecRegUse,
-    /// what the uop takes from the account of `fmaUnitBudget`
+    /// what the uop takes from the accounts of `fmaUnitBudget` and `accessBudget`
     pub activity: [i64; 2],
 }
 
@@ -340,13 +340,34 @@ fn budget_cost(config: &UArchConfig, instr_str: &str, flags: u32, div_cycles: i6
     }
 }
 
-/// what a uop takes from the account of `fmaUnitBudget`
-fn activity_cost(cfg: &UArchConfig, instr_str: &str, p: &UopProperties) -> [i64; 2] {
+/// what a uop takes from the accounts of `fmaUnitBudget` and `accessBudget`; `wide_code`: the code uses 512-bit registers
+fn activity_cost(cfg: &UArchConfig, instr_str: &str, p: &UopProperties, wide_code: bool) -> [i64; 2] {
     let mut cost = [0, 0];
     let access = p.is_load_uop || p.is_store_data_uop;
     if let &[_, _, w] = &cfg.fma_unit_budget[..] {
         if access || (!p.is_store_address_uop && uses_fma_unit(instr_str, p)) {
             cost[0] = w;
+        }
+    }
+    if access && !cfg.access_budget.is_empty() {
+        if let Some(w) = cfg.access_weights.get(wide_code as usize) {
+            // (a load counts by the widest vector register of its instruction, also when it reads fewer bytes, as a broadcast, VPMOVZX
+            // or VINSERTI128 does; a store by what it writes; a prefetch, which brings nothing to a register, has the smallest weight)
+            let reg = [("ZMM", 512), ("YMM", 256), ("XMM", 128)].iter().find(|r| has(instr_str, r.0)).map_or(0, |r| r.1);
+            let mem = if instr_str.starts_with("PREFETCH") { Some(8) } else { mem_width(instr_str) };
+            let bits = match mem {
+                Some(m) if p.is_load_uop => reg.max(m),
+                Some(m) => m,
+                None if reg == 0 => 64,
+                None => reg,
+            };
+            cost[1] = w[match bits {
+                ..=32 => 0,
+                ..=64 => 1,
+                ..=128 => 2,
+                ..=256 => 3,
+                _ => 4,
+            }];
         }
     }
     cost
@@ -757,7 +778,7 @@ pub(crate) struct Prep {
     /// the order of the ports of `vecMemBudget` (the memory ports first) is needed: a uop waits for one of its accounts or for the one of
     /// `vecStoreBudget`
     pub uses_budget: bool,
-    /// `fmaUnitBudget`: a uop of the code takes something
+    /// `fmaUnitBudget` and `accessBudget`: a uop of the code takes something
     pub uses_activity: bool,
     /// `memOpsPerGroup`: the mask of the load ports (0 without that rule)
     pub mem_ops_mask: u32,
@@ -1221,6 +1242,7 @@ impl Prep {
 
     pub fn new(list: &InstrList, config: &UArchConfig, uarch: &UArch) -> Result<Prep, SimError> {
         let has_store = list.instrs.iter().any(|i| i.uop_properties_list.iter().any(|p| p.is_store_data_uop));
+        let wide_code = !config.access_budget.is_empty() && list.instrs.iter().any(|i| has(&i.instr_str, "ZMM"));
         let all_ports = uarch.all_ports.get(&config.name).ok_or_else(|| invalid("no ports for this configuration"))?;
         let alu_ports = uarch.alu_ports.get(&config.name).ok_or_else(|| invalid("no ALU ports for this configuration"))?;
         let mut ports = Vec::new();
@@ -1426,7 +1448,7 @@ impl Prep {
                     || (!config.queue_binding.is_empty() && port_idx[b'd' as usize] != u8::MAX && mask >> port_idx[b'd' as usize] & 1 != 0),
                 no_fp_entry: false,
                 vreg: vec_reg_use(config, list, instr, p),
-                activity: activity_cost(config, &instr.instr_str, p),
+                activity: activity_cost(config, &instr.instr_str, p, wide_code),
             })
         };
 
