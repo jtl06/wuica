@@ -38,6 +38,7 @@ REACH_PARAMS = [('vecRegFileSize', None), ('gprRegFileSize', None), ('vecRegFree
               ('storeForwardOverlap', False), ('vectorStoreForwardDelay', None),
               ('storeForwardFailInterval', 0), ('branchPorts', None), ('fusedALUBranchPorts', None), ('amdBranchFusionRules', False),
               ('moveElimBlockedSlots', []), ('lsdLineDelivery', False), ('schedulerQueues', []), ('fastAddBypassDelay', 0),
+              ('gprReadPorts', 0), ('unreadDestNoDep', False),
               ('canonicalAddresses', False), ('canonicalMatchRenamed', True), ('memRenamingAddressForms', 'all'),
               ('memRenamingLatestStore', False), ('memRenamingMaxStores', None), ('memRenamingRulesForAll', False),
               ('opCacheSets', None), ('opCacheFillEntries', 0), ('storeCommitRule', None)]
