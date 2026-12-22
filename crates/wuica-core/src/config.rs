@@ -256,6 +256,10 @@ pub struct UArchConfig {
     /// it was assigned at issue, and issue stops when a queue has no room for a full issue group (`schedulerQueues`)
     #[serde(rename = "schedulerQueues", default)]
     pub scheduler_queues: Vec<(String, i64)>,
+    /// if != 0: an issue group ends before the instruction with which it would have more than this number of micro-ops for the load
+    /// ports (loads and store addresses; a read-modify-write is one; `memOpsPerGroup`)
+    #[serde(rename = "memOpsPerGroup", default)]
+    pub mem_ops_per_group: i64,
     /// if > 0: the result of a fast FP add/sub (ADDPS/PD/SS/SD, SUBPS/PD/SS/SD, also VEX) reaches a consumer that is not one of these
     /// this many cycles later (`fastAddBypassDelay`; None in ADL-E, which the reference only tests for truth, like 0)
     #[serde(rename = "fastAddBypassDelay", default)]

@@ -70,6 +70,8 @@ pub(crate) struct Scheduler {
     /// used as a tie-breaker on AMD CPUs
     port_last_assigned: Vec<i64>,
     n_ports_assigned: i64,
+    /// the mask of the load ports
+    pub(crate) agu_mask: u32,
     uops_ready_in_cycle: CycleBuckets,
     /// uops not yet added to uopsReadyInCycle (in order)
     non_ready_uops: Vec<u32>,
@@ -262,6 +264,7 @@ impl Scheduler {
             dispatch_order,
             port_last_assigned: vec![-1; n_ports],
             n_ports_assigned: 0,
+            agu_mask: (0..n_ports).filter(|&p| cfg.load_ports.as_bytes().contains(&prep.ports[p])).map(|p| 1u32 << p).sum(),
             uops_ready_in_cycle: CycleBuckets::new(),
             non_ready_uops: Vec::new(),
             non_ready_uops_spare: Vec::new(),
