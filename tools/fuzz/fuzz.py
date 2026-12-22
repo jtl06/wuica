@@ -9,7 +9,7 @@ that has the reference; tools/fuzz/run.sh is the entry point. See docs/PORTING.m
    fuzz.py ref-one UICA_DIR                          one case from stdin through the reference in this (fresh) process
    fuzz.py replay --uica DIR --wuica BIN --data DIR FINDING.json   the minimized case of a finding, both sides again
 
-run --reach: for each parameter of model rounds 11 and 16 that a configuration sets (REACH_PARAMS), wuica compares each chunk again with that
+run --reach: for each parameter of model rounds 11, 16 and 17 that a configuration sets (REACH_PARAMS), wuica compares each chunk again with that
 parameter reset to its default (a data directory per parameter in OUT/reach); the cases whose result then differs reach the
 mechanism, counted in the features as 'reach CPU parameter'.
 
@@ -33,13 +33,14 @@ ITER_LEVELS = [REFERENCE_WINDOW, (1, 0), (0, 0), (0, 200), (1, 1), (2, 30), (25,
 # blocks) are counted, and their throughput and report text are still compared
 MAX_TRACE = 4 << 20
 DEFAULT_TIMEOUT = 120
-# the parameters of model rounds 11 and 16 with their defaults (run --reach)
+# the parameters of model rounds 11, 16 and 17 with their defaults (run --reach)
 REACH_PARAMS = [('vecRegFileSize', None), ('gprRegFileSize', None), ('vecRegFreeDelay', 0), ('gprRegFreeDelay', 0),
               ('storeForwardOverlap', False), ('vectorStoreForwardDelay', None),
               ('storeForwardFailInterval', 0), ('branchPorts', None), ('fusedALUBranchPorts', None), ('amdBranchFusionRules', False),
               ('moveElimBlockedSlots', []), ('lsdLineDelivery', False), ('schedulerQueues', []), ('fastAddBypassDelay', 0),
               ('canonicalAddresses', False), ('canonicalMatchRenamed', True), ('memRenamingAddressForms', 'all'),
-              ('memRenamingLatestStore', False), ('memRenamingMaxStores', None), ('memRenamingRulesForAll', False)]
+              ('memRenamingLatestStore', False), ('memRenamingMaxStores', None), ('memRenamingRulesForAll', False),
+              ('opCacheSets', None), ('opCacheFillEntries', 0), ('storeCommitRule', None)]
 # call to the next instruction, ret (branches, so not in the pool): in 'address' blocks, for the return address on the stack
 CALL_RET = ['E800000000', 'C3']
 

@@ -5,7 +5,7 @@
 - simulation results: the throughput and the detailed text output; for a subset of the files, also the -json output; for a few
   files, also runs with non-default options
 
-Usage: [FRESH=1] [PREFIX=name_] export_fixtures.py UICA_DIR OUT_DIR FILE...
+Usage: [JOBS=N] [FRESH=1] [PREFIX=name_] export_fixtures.py UICA_DIR OUT_DIR FILE...
 FRESH=1: every case runs in a new process and with all option variants (slower; for small sets of special cases).
 Writes OUT_DIR/[PREFIX]instr_fixtures.jsonl.gz and OUT_DIR/[PREFIX]sim_fixtures.jsonl.gz (one JSON object per line; a case that raised an
 exception in the reference has an 'error' field instead of results).
@@ -27,6 +27,7 @@ SKIP_ARCHS = ('CLX_SimplePorts', 'CLX_SimplePorts_noMoveElim')
 MAX_INSTR_FIXTURE_BYTES = 2000  # instruction objects are only stored for blocks up to this size
 N_JSON_FILES = 60     # files for which the -json output is stored
 N_OPTION_FILES = 24   # files that are also simulated with non-default options
+JOBS = int(os.environ.get('JOBS', '15'))  # processes
 OPTION_VARIANTS = [
    {'alignmentOffset': 5}, {'alignmentOffset': 31}, {'initPolicy': 'same'}, {'initPolicy': 'stack'}, {'simpleFrontEnd': True},
    {'noMicroFusion': True}, {'noMacroFusion': True}, {'minIterations': 20, 'minCycles': 100},
@@ -119,6 +120,9 @@ def instrToDict(instr, index, ops, instrIndex):
    # loads that cross a cache line (round 9; only when set, so that fixtures of earlier rounds keep their form)
    if getattr(instr, 'splitLoadPattern', None) is not None:
       d['splitLoadPattern'] = [bool(b) for b in instr.splitLoadPattern]
+   # the first store of a loop whose stores have a limit (round 17; only when set, as above)
+   if getattr(instr, 'storeCommitCycles', 0):
+      d['storeCommitCycles'] = instr.storeCommitCycles
    d['isNextToLastInstr'] = bool(instr.isNextToLastInstr)
    d['isLastInstr'] = bool(instr.isLastInstr)
    d['UopPropertiesList'] = [uopProps(p, ops) for p in instr.UopPropertiesList]
@@ -227,7 +231,7 @@ if __name__ == '__main__' and os.environ.get('REPLAY'):
    with gzip.open(os.environ['REPLAY'], 'rt') as f:
       tasks = [l for l in f if l.strip()]
    init(uicaDir)
-   pool = Pool(15, initializer=init, initargs=(uicaDir,), maxtasksperchild=(1 if os.environ.get('FRESH') == '1' else None))
+   pool = Pool(JOBS, initializer=init, initargs=(uicaDir,), maxtasksperchild=(1 if os.environ.get('FRESH') == '1' else None))
    nS = errS = 0
    with pool as p, gzip.open(outFile, 'wt') as fs:
       for _, simLines in p.imap(runReplay, tasks, chunksize=1):
@@ -247,10 +251,10 @@ if __name__ == '__main__':
    if fresh:
       init(uicaDir)
       tasks = [(f, arch, options) for f in files for arch in sorted(M) if arch not in SKIP_ARCHS for options in [{}] + OPTION_VARIANTS]
-      pool, fn = Pool(15, initializer=init, initargs=(uicaDir,), maxtasksperchild=1), runFresh
+      pool, fn = Pool(JOBS, initializer=init, initargs=(uicaDir,), maxtasksperchild=1), runFresh
    else:
       tasks = list(enumerate(files))
-      pool, fn = Pool(15, initializer=init, initargs=(uicaDir,)), run
+      pool, fn = Pool(JOBS, initializer=init, initargs=(uicaDir,)), run
    with pool as p, gzip.open(os.path.join(outDir, prefix + 'instr_fixtures.jsonl.gz'), 'wt') as fi, \
          gzip.open(os.path.join(outDir, prefix + 'sim_fixtures.jsonl.gz'), 'wt') as fs:
       # imap keeps the order of the tasks, so the output is reproducible
