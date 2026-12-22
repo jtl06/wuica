@@ -50,6 +50,10 @@ const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
   check(s.logged === 4 && s.issued === 1 + 5 + 0 && s.frontEnd === 1 && s.rob === 1 && s.rs === 1 && s.other === 0 && s.unknown === 1 + 2, 'slots: causes from the log where it covers the cycle', JSON.stringify(s));
   const parts = rangeSlotParts(s);
   check(parts.map((p) => p.key).join() === 'issued,frontEnd,rob,rs,unknown' && near(parts.reduce((t, p) => t + p.share, 0), 1) && near(parts[0].share, 6 / 12), 'slot parts: the empty ones left out, shares of all slots', JSON.stringify(parts));
+  // the load and store buffers and the register files count as "rob", under their names
+  m.issue = issueLog({ issue: { width: 2, first: 2, issued: [1, 1, 1, 1], cause: 'VVLR', slots: {} } });
+  const v = rangeStats(m, 2, 5).slots;
+  check(v.rob === 4 && rangeSlotParts(v).map((p) => p.name).join() === 'issued,vector registers', 'slots: full register files and buffers', JSON.stringify(v));
   check(rangeSlotParts(null).length === 0, 'slot parts: none');
 
   // steady-state shares from a response: per port column, uops per iteration / tp; not the divider, not the counts

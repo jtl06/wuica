@@ -10,6 +10,8 @@ use crate::config::UArchConfig;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 
+pub mod holds;
+
 /// the rule of `addNewUops` for uops with more than one port
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PortAssignment {
@@ -154,6 +156,8 @@ pub(crate) struct Scheduler {
     budgets: [i64; 2],
     /// the accounts of `fmaUnitBudget` and `accessBudget`
     activity: [i64; 2],
+    /// the ports (a mask) that take nothing in this cycle because of the other port of their pair (two stores, two 256-bit loads)
+    held_by_pair: u32,
 }
 
 /// `uopsReadyInCycle`: cycle -> uops, for the cycles after the current one. A ring of buckets indexed by `cycle & mask`; it
@@ -390,6 +394,7 @@ impl Scheduler {
             wb_waits: FxHashMap::default(),
             budgets: [0, 0],
             activity: [0, 0],
+            held_by_pair: 0,
         }
     }
 }
@@ -449,6 +454,9 @@ impl<'a> Sim<'a> {
         }
         self.add_new_uops(clock, new_uops)?;
         self.dispatch_uops(clock)?;
+        if self.issue_log.is_some() {
+            self.log_holds(clock);
+        }
         if !self.cfg.fp_schedulers.is_empty() {
             self.fp_leave_non_scheduling_queue(clock);
         }
@@ -604,6 +612,7 @@ impl<'a> Sim<'a> {
             }
         }
 
+        self.sched.held_by_pair = !applicable;
         let divider_port = self.sched.names.divider as usize;
         let int_divider_port = self.sched.names.int_divider as usize;
         let mut uops_dispatched = std::mem::take(&mut self.sched.uops_dispatched_spare);

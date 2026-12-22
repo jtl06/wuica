@@ -3,11 +3,11 @@
 //  2. real traces of the page's examples on several CPUs: every idle port cycle of the steady state against a slow count
 //     over all uops by their own times (the oracle below); nothing said only where a uop without a logged dispatch is in
 //     the scheduler; no ready uop without a reason;
-//  3. loops made for the holds of a port (divider, second store, split load, write-back, 256-bit accesses).
+//  3. loops made for the holds of a port (divider, second store, split load, write-back, the shared limits, register reads).
 //   node tests-js/web_trace_idle.mjs
 import fs from 'node:fs';
 import { buildModel, uopLabel } from '../web/js/trace.js';
-import { idleWhy, idleText, lastInput, portHolds } from '../web/js/trace-idle.js';
+import { idleWhy, idleText, lastInput, HOLDS } from '../web/js/trace-idle.js';
 import { CLASSIC_EXAMPLES, EXAMPLES } from '../web/js/examples.js';
 import { WasmEngine, makeRequest } from '../web/js/engine.js';
 import { enginePath } from './dist-files.mjs';
@@ -15,6 +15,8 @@ import { tableBytes } from './tables.mjs';
 
 let failed = 0, count = 0;
 function check(cond, what, detail = '') { count++; if (!cond) { failed++; console.log(`FAIL ${what}${detail ? ': ' + String(detail).slice(0, 900) : ''}`); } return cond; }
+
+const sorted = (a) => [...a].sort((x, y) => x - y).join();
 
 // ---- 1: by hand ---------------------------------------------------------------------------------------------------------
 // uops: [rnd, instrID, port (index or null), issued, ready, dispatched, executed, deps]; 5 cycles from issue to dispatch
@@ -50,24 +52,17 @@ const is = (m, ports, c, want, what) => { const got = idleText(m, [].concat(port
 }
 {
   // two stores ready together, one per cycle; the same with no second store there
-  const m = hand([[0, 2, 2, 1, 6, 6, 7], [0, 2, 3, 1, 6, 7, 8]]);
+  const m = hand([[0, 2, 2, 1, 6, 6, 7], [0, 2, 3, 1, 6, 7, 8]], { holds: { 9: '......P' } });
   is(m, 3, 6, '1 ready, not dispatched: the store on Port 4 is to another cache line', 'ready, held by the other store');
-  is(hand([[0, 1, 0, 1, 6, 9, 13]]), 0, 7, '1 ready, not dispatched', 'ready, no reason in the trace: no guess');
-  is(hand([[0, 1, 0, 1, 6, 9, 13]], { holds: { split: 0, slow256: false, wb: '', divider: '0' } }), 0, 7, '1 ready, not dispatched: the divider is busy', 'ready, on the divider\'s port');
-  is(hand([[0, 1, 1, 1, 6, 9, 13]], { holds: { split: 0, slow256: false, wb: '1', divider: '0' } }), 1, 7, '1 ready, not dispatched: its result would collide with another on this port', 'ready, on a port with write-back conflicts');
-}
-{
-  // ADL-P: the budget of 256-bit operations and a shift that takes two cycles, alone and with the older reasons
-  const BUDGET = '256-bit operations share a limit with loads and stores';
-  const holds = { split: 3, slow256: false, wb: '1', divider: '0', wbGpr: true, budget: true, shift: 2 };
-  is(hand([[0, 1, 0, 1, 6, 9, 13]], { holds }), 0, 7, `1 ready, not dispatched: ${BUDGET}`, 'a 256-bit operation on the divider\'s port');
-  is(hand([[0, 1, 1, 1, 6, 9, 13]], { holds }), 1, 7, `1 ready, not dispatched: ${BUDGET}`, 'a 256-bit operation on a port with write-back conflicts');
-  is(hand([[0, 0, 1, 1, 6, 9, 13]], { holds }), 1, 7, '1 ready, not dispatched: its result would collide with another on this port', 'not a 256-bit operation: the older reason');
-  is(hand([[0, 1, 1, 1, 6, 9, 13], [0, 0, 1, 1, 6, 10, 13]], { holds }), 1, 7, `2 ready, not dispatched: its result would collide with another on this port, or ${BUDGET}`, 'one of each: both reasons');
-  const shift = (label, k) => { const m = hand([[0, 0, 0, 1, 5, 6, 7], [0, 1, 0, 1, 6, 9, 13], [0, 2, 0, 1, 6, 10, 13]], { holds }); m.labels = [label, 'add rax, rbx', 'mov rcx, rdx']; return [m, 0, 6 + k]; };
-  is(...shift('shr rax, 3', 1), '2 ready, not dispatched: the shift before takes 2 cycles', 'behind a shift');
-  is(...shift('shr rax, 3', 2), '2 ready, not dispatched: the divider is busy', 'two cycles behind a shift: the older reason');
-  is(...shift('imul rax, rbx', 1), '2 ready, not dispatched: the divider is busy', 'behind another operation');
+  is(hand([[0, 1, 0, 1, 6, 9, 13]]), 0, 7, '1 ready, not dispatched', 'ready, no reason logged: no guess');
+  // the reasons that the simulator logs (details.holds): one letter per cycle and port
+  const held = (id, why, list = [[0, 1, IDS.indexOf(id), 1, 6, 9, 13]]) => hand(list, { holds: { [id]: `.......${why}` } });
+  is(held('0', 'D'), 0, 7, '1 ready, not dispatched: the divider is busy', 'ready, the divider');
+  is(held('0', 'D'), 0, 6, '1 ready, not dispatched', 'a cycle without a reason');
+  is(held('0', 'D'), 0, 8, '1 ready, not dispatched', 'a cycle after the last reason');
+  is(held('1', 'V', [[0, 1, 1, 1, 6, 9, 13], [0, 0, 1, 1, 6, 10, 13]]), 1, 7, '2 ready, not dispatched: 256-bit operations share a limit with loads and stores', 'two ready: one reason');
+  is(held('9', 'P', [[0, 2, 2, 1, 6, 7, 8], [0, 2, 3, 1, 6, 8, 9]]), 3, 7, '1 ready, not dispatched: the store on Port 4 is to another cache line', 'the pair of store ports');
+  is(held('1', '?'), 1, 7, '1 ready, not dispatched', 'a letter that the page does not know');
 }
 {
   // the add runs on both ports in other iterations; now two are ready on Port 1, one is dispatched, Port 0 has none
@@ -85,7 +80,12 @@ const is = (m, ports, c, want, what) => { const got = idleText(m, [].concat(port
   is(m, [0, 1], 45, null, 'a group with such a port: nothing');
   is(hand([[0, 1, 0, 1, 6, 6, 10], [9, 1, null, 40, null, null, null]]), 1, 45, null, 'seen too rarely to rule the port out: nothing');
 }
-check(portHolds(null) === null && JSON.stringify(portHolds({ dividerPort: '0', splitLoadCycles: 3, wbConflictPorts: '1' })) === '{"split":3,"slow256":false,"wb":"1","divider":"0","wbGpr":false,"budget":false,"shift":0}', 'portHolds: from the configuration');
+{
+  // every reason of the simulator has a text ('P': the pair of ports, above)
+  const src = fs.readFileSync(new URL('../crates/wuica-core/src/sim/scheduler/holds.rs', import.meta.url), 'utf8');
+  const letters = [...src.matchAll(/^pub const \w+: u8 = b'(\w)';$/gm)].map((x) => x[1]);
+  check(letters.length > 10 && sorted(letters.map((c) => c.charCodeAt(0))) === sorted(['P', ...Object.keys(HOLDS)].map((c) => c.charCodeAt(0))), 'the reasons of the simulator and their texts', letters.join(''));
+}
 
 // ---- 2: real traces -----------------------------------------------------------------------------------------------------
 const root = new URL('../', import.meta.url), dist = new URL('web/dist/', root);
@@ -99,12 +99,11 @@ const loaded = new Set();
 async function modelOf(hex, arch) {
   const cfg = configs[arch];
   if (!loaded.has(cfg.name)) { await engine.loadArch(cfg.name, tableBytes(cfg.name)); loaded.add(cfg.name); }
-  const r = await engine.analyze(makeRequest(hex, arch, { includeTrace: true }));
+  const r = await engine.analyze({ ...makeRequest(hex, arch, { includeTrace: true }), details: true });
   const m = buildModel(r.trace, { portNames: cfg.portNames, retireWidth: cfg.retireWidth, issueDispatchDelay: cfg.issueDispatchDelay });
-  m.holds = portHolds(cfg);
+  m.holds = r.details.holds;
   return m;
 }
-const sorted = (a) => [...a].sort((x, y) => x - y).join();
 const readyReason = /ready, not dispatched: /;
 const PICK = ['dot1', 'dot4', 'gemm', 'chain', 'crc32', 'memcpy'];
 const examples = [...EXAMPLES, ...CLASSIC_EXAMPLES].filter((e, i, all) => (PICK.includes(e.id) || i === 0) && all.findIndex((x) => x.hex === e.hex) === i);
@@ -136,7 +135,9 @@ for (const arch of ['SKL', 'ICX', 'ZEN3', 'ADL-P', 'ADL-E', 'SNB']) {
         // the producer named had not finished before the uop became ready, and no other input finished later
         for (const i of w.operands) { const j = lastInput(m, i), ex = (k) => m.uops[k].executed ?? Infinity; if (j === null || ex(j) <= c - 1 && ex(j) < u(i).ready - 1 || u(i).deps.some((k) => ex(k) > ex(j))) named ??= `${at}: ${uopLabel(m, i)} from ${j}`; }
         for (const i of w.elsewhere[0]) if (u(i).ready > c || u(i).dispatched <= c || u(i).port === m.ports[p].id) wrong ??= `${at}: elsewhere ${uopLabel(m, i)}`;
-        if (w.ready.length && !readyReason.test(text)) unexplained ??= `${at}: ${text}`;
+        // a reason where, and only where, a uop is ready
+        const logged = HOLDS[m.holds[m.ports[p].id]?.[c]] ?? (m.holds[m.ports[p].id]?.[c] === 'P' ? 'P' : null);
+        if (w.ready.length ? !readyReason.test(text) : logged !== null) unexplained ??= `${at}: ${text}`;
       }
     }
   }
@@ -159,6 +160,12 @@ for (const [arch, hex, re, what] of /** @type {[string, string, RegExp, string][
   ['SNB', SPLIT, /^Port [23]: a 256-bit load takes both load ports$/, '256-bit loads'],
   ['ADL-P', WIDE, /^Port \w+: (.*, or )?256-bit operations share a limit with loads and stores$/, '256-bit operations and loads'],
   ['ADL-P', FOLDED, /^Port [06]: the shift before takes 2 cycles$/, 'shifts of folded values'],
+  ['ICX', 'c5fe6f0406c5fe6f4c0620c5fe7f0407c5fe7f4c07204883c0404839d072e1', /^Port \w+: the cycle has no register read left$/, 'a copy with indexed addresses'],
+  ['ICX', 'c5fd7f4e2062f1ff486f6c470148ffc975ee', /^Port \w+: loads and stores share a limit$/, 'a 256-bit store and a 512-bit load'],
+  ['ICX', 'c5eb587608c5eb587608420f131ccf48ffc975ec', /^Port [01]: the multiply-add units share a limit with loads and stores$/, 'additions with loads, and a store'],
+  ['ICX', '4883c7014883c701c44293f6e6c44293f6e648ffc975e9', /^Port [15]: its result would collide with another on this port$/, 'additions and MULX'],
+  ['ADL-P', '41f7f348ffc975f8', /^Port 1: the (divide before still occupies the port|divider is busy)$/, 'DIV'],
+  ['ZEN3', '410f92c04d39e37400410f92c14d39eb740048ffc975e9', /^BR: ALU3 took a uop that needs both$/, 'SETC and two branches'],
   ['ADL-P', WB, /^Port 1: its result would collide with another on this port$/, 'additions and POPCNT']])) {
   const m = await modelOf(hex, arch), got = new Map();
   for (let c = 100; c < m.nCycles - 100; c++) for (let p = 0; p < m.ports.length; p++) {

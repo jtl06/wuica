@@ -728,7 +728,7 @@ impl<'a> Sim<'a> {
             self.renamer_cycle(&mut issue_uops)?;
         }
         if self.issue_log.is_some() {
-            self.log_issue(issue_uops.len());
+            self.log_issue(clock, issue_uops.len());
         }
         for &fused in &issue_uops {
             self.fused[fused as usize].issued = clock;

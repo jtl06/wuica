@@ -10,12 +10,22 @@ import { uopLabel } from './trace.js';
 
 const SEEN = 8; // instances of a uop with a logged port, before a port none of them had is taken as not one of its ports
 
-// What besides operands keeps a ready uop from its port in the simulator, by CPU (cfg: configs[arch] of uarch.json). Per
-// port at most one of the first four, so an idle port with a ready uop names its reason (heldBy); budget and shift (ADL-P)
-// come on top of them.
-export function portHolds(cfg) {
-  return cfg ? { split: Number(cfg.splitLoadCycles) || 0, slow256: !!cfg.slow256BitMemAcc, wb: String(cfg.wbConflictPorts ?? ''), divider: String(cfg.dividerPort ?? ''), wbGpr: !!cfg.wbGprOnly, budget: !!cfg.vecMemBudget, shift: Number(cfg.foldedShiftPortCycles) || 0 } : null;
-}
+// Why a port did not take a uop that was ready, as the simulator logs it: details.holds, per port one letter per cycle
+// (crates/wuica-core/src/sim/scheduler/holds.rs; docs/WASM-API.md).
+export const HOLDS = Object.freeze({
+  S: 'the 256-bit store before takes 2 cycles',
+  X: 'the load before crosses a cache line',
+  H: 'the shift before takes 2 cycles',
+  D: 'the divider is busy',
+  I: 'the divide before still occupies the port',
+  B: 'ALU3 took a uop that needs both',
+  A: 'loads and stores share a limit',
+  M: 'the multiply-add units share a limit with loads and stores',
+  V: '256-bit operations share a limit with loads and stores',
+  U: 'vector operations share a limit with loads and stores',
+  G: 'the cycle has no register read left',
+  W: 'its result would collide with another on this port',
+});
 
 const indexes = new WeakMap();
 function indexOf(model) {
@@ -70,38 +80,12 @@ export function lastInput(model, i) {
   return best >= 0 && at >= u.ready - 1 ? best : null;
 }
 
-const BUDGET = '256-bit operations share a limit with loads and stores';
-// why the port did not take the uops that were ready (portHolds); null: not derivable
-function heldBy(model, x, p, c, ready) {
-  const h = model.holds;
-  // (a port that a shift occupies takes nothing: the only reason, except for a divide)
-  if (h?.shift) for (let k = 1; k < h.shift; k++) {
-    const i = c >= k ? model.dispatchedAt[p][c - k] : -1;
-    if (i >= 0 && /^(sh|sa|ro)/i.test(uopLabel(model, i)) && !ready.some((j) => /div|sqrt/i.test(uopLabel(model, j)))) return `the shift before takes ${h.shift} cycles`;
-  }
-  // the budget holds 256-bit operations (no divides); the other reasons may hold them too, except a write-back conflict of
-  // general-purpose registers and the divider
-  const id = model.ports[p].id, wide = h?.budget ? ready.filter((i) => /\bymm/i.test(uopLabel(model, i)) && !/div|sqrt/i.test(uopLabel(model, i))) : [];
-  const own = wide.length === ready.length && (h.wbGpr && h.wb.includes(id) || h.divider === id) ? null : portHeldBy(model, x, p, c);
-  return wide.length ? (own ? `${own}, or ${BUDGET}` : BUDGET) : own;
-}
-function portHeldBy(model, x, p, c) {
-  const { ports, dispatchedAt } = model, h = model.holds, id = ports[p].id;
-  const at = (q, k) => (q !== undefined && k >= 0 ? dispatchedAt[q][k] : -1);
-  const pair = (a, b) => (id === a ? x.portOf.get(b) : id === b ? x.portOf.get(a) : undefined);
-  const st = pair('4', '9');
-  if (st !== undefined) return at(st, c) >= 0 ? `the store on ${ports[st].name} is to another cache line` : null;
-  if (!h) return null;
-  if (h.slow256) {
-    const ld = pair('2', '3');
-    if (ld !== undefined) return at(ld, c) >= 0 ? 'a 256-bit load takes both load ports' : null;
-    if (id === '4') return at(p, c - 1) >= 0 ? 'the 256-bit store before takes 2 cycles' : null;
-  }
-  const wb = h.wb.includes(id), div = h.divider === id;
-  if (wb && !div) return 'its result would collide with another on this port';
-  if (div && !wb) return 'the divider is busy';
-  if (!wb && !div && h.split) for (let k = 1; k <= h.split; k++) if (at(p, c - k) >= 0) return 'the load before crosses a cache line';
-  return null;
+// why the port did not take the uops that were ready (the oldest of them); null: not logged
+function heldBy(model, x, p, c) {
+  const id = model.ports[p].id, why = model.holds?.[id]?.[c];
+  if (why !== 'P') return HOLDS[why] ?? null;
+  const other = x.portOf.get({ 4: '9', 9: '4', 2: '3', 3: '2' }[id]);
+  return id === '4' || id === '9' ? `the store on ${model.ports[other]?.name} is to another cache line` : 'a 256-bit load takes both load ports';
 }
 
 // Port p (its index) in cycle c: null if it was busy or the trace does not show why it was idle, else
@@ -159,7 +143,7 @@ export function idleText(model, ports, c) {
   const parts = [];
   for (const [p, w] of x) {
     if (!w.ready.length) continue;
-    const why = heldBy(model, indexOf(model), p, c, w.ready);
+    const why = heldBy(model, indexOf(model), p, c);
     parts.push(`${many ? `${names([p])}: ` : ''}${w.ready.length} ready, not dispatched${why ? `: ${why}` : ''}`);
   }
   const operands = all('operands'), held = all('held'), delay = all('delay');

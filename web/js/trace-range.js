@@ -6,6 +6,7 @@
 // No DOM (tests-js/web_trace_range.mjs runs it under Node).
 
 import { columnKind } from './render.js';
+import { windowPart } from './slots.js';
 
 // the issue slots of a range: the keys of slots.js, and slots lost outside the issue log (no cause known there)
 export const RANGE_SLOTS = Object.freeze([
@@ -16,7 +17,7 @@ export const RANGE_SLOTS = Object.freeze([
   ['other', 'other', 'lost: the next uop did not fit into the cycle, a serializing instruction, or merge uops'],
   ['unknown', 'lost', 'lost: outside the steady state, where the simulation logs no cause'],
 ]);
-const CAUSE_KEY = { F: 'frontEnd', R: 'rob', S: 'rs', O: 'other', '.': 'other' };
+const CAUSE_KEY = { F: 'frontEnd', R: 'rob', L: 'rob', T: 'rob', V: 'rob', G: 'rob', S: 'rs', O: 'other', '.': 'other' };
 
 // a..b within the trace's cycles, in order: [lo, hi], or null
 export function clampRange(model, a, b) {
@@ -47,8 +48,9 @@ export function issuedPerCycle(model) {
 // trace-issue.js, or null):
 //   {a, b, cycles,
 //    ports: [{id, name, short, uops, share}]  the ports with uops in the trace; share = cycles with a dispatch / cycles
-//    slots: {width, cycles, logged, issued, frontEnd, rob, rs, other, unknown} | null  issue slots, in slots (width ×
-//           cycles in all); the cause of the lost ones from the issue log where it covers the cycle (logged: how many do)}
+//    slots: {width, cycles, logged, issued, frontEnd, rob, rs, other, unknown, causes} | null  issue slots, in slots (width ×
+//           cycles in all); the cause of the lost ones from the issue log where it covers the cycle (logged: how many do;
+//           causes: its letters)}
 // or null if the range has no cycle of the trace.
 export function rangeStats(model, a, b) {
   const r = clampRange(model, a, b);
@@ -66,13 +68,14 @@ export function rangeStats(model, a, b) {
   let slots = null;
   if (width > 0) {
     const iss = issuedPerCycle(model);
-    slots = { width, cycles: n, logged: 0, issued: 0, frontEnd: 0, rob: 0, rs: 0, other: 0, unknown: 0 };
+    slots = { width, cycles: n, logged: 0, issued: 0, frontEnd: 0, rob: 0, rs: 0, other: 0, unknown: 0, causes: '' };
     for (let c = lo; c <= hi; c++) {
       const k = log ? c - log.first : -1;
       if (log && k >= 0 && k < log.issued.length) {
         const got = Math.min(width, log.issued[k]);
         slots.logged++;
         slots.issued += got;
+        slots.causes += log.cause[k];
         slots[CAUSE_KEY[log.cause[k]] ?? 'other'] += width - got;
       } else {
         const got = Math.min(width, iss[c]);
@@ -89,7 +92,8 @@ export function rangeSlotParts(slots) {
   if (!slots) return [];
   const total = slots.width * slots.cycles;
   if (!(total > 0)) return [];
-  return RANGE_SLOTS.map(([key, name, title]) => ({ key, name, title, slots: slots[key], share: slots[key] / total })).filter((p) => p.slots > 0);
+  const [rob, robTitle] = windowPart(slots.causes);
+  return RANGE_SLOTS.map(([key, name, title]) => (key === 'rob' ? [key, rob, robTitle] : [key, name, title])).map(([key, name, title]) => ({ key, name, title, slots: slots[key], share: slots[key] / total })).filter((p) => p.slots > 0);
 }
 
 // The steady-state share of each port from the response (as the bound view has it: uops per iteration / cycles per

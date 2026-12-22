@@ -8,13 +8,13 @@
 import { h } from './render.js';
 import { makeRequest } from './engine.js';
 import { detailsFit } from './details.js';
-import { slotParts, slotsLine } from './slots.js';
+import { SLOT_PARTS, slotParts, slotsLine } from './slots.js';
 
 // the change of each part's share from A to B: [{key, name, a, b, delta}] (shares 0..1), or null without both
 export function abSlotsDelta(issueA, issueB) {
   const a = slotParts(issueA), b = slotParts(issueB);
   if (!a || !b) return null;
-  return a.map((p, k) => ({ key: p.key, name: p.name, a: p.share, b: b[k].share, delta: b[k].share - p.share }));
+  return a.map((p, k) => ({ key: p.key, name: p.name === b[k].name ? p.name : SLOT_PARTS[k][1], a: p.share, b: b[k].share, delta: b[k].share - p.share }));
 }
 
 const pct = (x) => `${Math.round(x * 100)}%`;

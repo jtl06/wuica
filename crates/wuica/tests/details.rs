@@ -125,6 +125,28 @@ fn hand_checked_details() {
     assert!(analyze(&engine, "SKL", "48030649ffcf75f9", false).details.is_none());
 }
 
+/// what a uop holds until it retires: behind a chain of multiplications (imul rax, rax), each time another of these is full first
+#[test]
+fn full_buffers_and_register_files_are_named() {
+    let engine = engine();
+    let (store, load, lea, vector) = ("488916", "488b16", "4c8d047e", "c4c139fec1"); // mov [rsi], rdx; mov rdx, [rsi]; lea r8, [rsi+rdi*2]; vpaddd xmm0, xmm8, xmm9
+    #[rustfmt::skip]
+    let cases = [
+        ("ICX", 30, store, 60, 'T'), ("ICX", 30, load, 100, 'L'), ("ICX", 30, vector, 120, 'V'), ("ICX", 40, "4989c0", 400, 'R'), // (mov r8, rax)
+        ("ADL-P", 30, store, 100, 'T'), ("ADL-P", 60, vector, 250, 'V'), ("ADL-P", 50, lea, 200, 'G'), ("ADL-P", 30, load, 150, 'L'),
+        ("ZEN3", 12, vector, 60, 'V'), ("ZEN3", 12, "488b1c06", 40, 'L'), // (mov rbx, [rsi+rax]: loads that wait)
+    ];
+    for (arch, n, instr, m, full) in cases {
+        let r = analyze(&engine, arch, &format!("{}{}48ffc975c0", "480fafc0".repeat(n), instr.repeat(m)), true);
+        let issue = r.details.unwrap().issue.unwrap();
+        let count = |c: char| issue.cause.matches(c).count();
+        let most = "RTLVG".chars().max_by_key(|&c| count(c)).unwrap();
+        assert!(most == full && count(full) > 100, "{arch} {instr}: {}", "RTLVGSFO.".chars().map(|c| format!("{c} {} ", count(c))).collect::<String>());
+        // (issue slots per iteration)
+        assert!(issue.slots.rob > issue.width as f64, "{arch} {instr}: {:?}", issue.slots);
+    }
+}
+
 #[test]
 fn details_change_nothing_else_on_fixtures() {
     let engine = engine();

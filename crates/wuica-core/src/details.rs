@@ -9,6 +9,7 @@ use crate::sim::issue::{self as issue_cause, IssueLog};
 use crate::sim::SimResult;
 use crate::facile::{py_sum, Num, SimView};
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 /// The details of an analysis.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -19,6 +20,10 @@ pub struct Details {
     pub ports: Option<PortSet>,
     /// the issue slots of the steady state, per cause
     pub issue: Option<IssueSummary>,
+    /// with a trace: for each port (its id in the trace) that at some time dispatched none of its ready uops, one character per cycle of
+    /// the simulation from 0 on: why ([`issue_cause::holds`]), or "."
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holds: Option<BTreeMap<String, String>>,
 }
 
 /// The static data of an instruction (uops.info's tables as the model uses them) and its place in the code.
@@ -122,14 +127,15 @@ pub struct IssueSummary {
     /// the steady-state window: cycles and iterations
     pub cycles: i64,
     pub iterations: i64,
-    /// slots per iteration: issued uops, and the lost slots by cause (front end: the IDQ ran empty; rob, rs: the reorder buffer or
-    /// the scheduler was full; other: the next uop did not fit, serialization, merge uops)
+    /// slots per iteration: issued uops, and the lost slots by cause (front end: the IDQ ran empty; rob: the reorder buffer, the load or
+    /// store buffer or a register file was full; rs: the scheduler was full; other: the next uop did not fit, serialization, merge uops)
     pub slots: IssueSlots,
     /// the first cycle of the window
     pub first: i64,
     /// per cycle of the window (at most `MAX_CYCLES`): the number of issued uops
     pub issued: Vec<u8>,
-    /// per cycle of the window: "." (the full width was issued), "F", "R", "S" or "O" (as in `slots`)
+    /// per cycle of the window: "." (the full width was issued), "F", "R", "L", "T", "V", "G" ("rob" in
+    /// `slots`), "S" or "O" ([`crate::sim::issue`])
     pub cause: String,
 }
 
@@ -293,7 +299,8 @@ fn issue_summary(log: &IssueLog) -> Option<IssueSummary> {
         let lost = (log.width as f64 - n).max(0.0);
         match log.cause[c] {
             issue_cause::FRONT_END => slots.front_end += lost,
-            issue_cause::ROB_FULL => slots.rob += lost,
+            // (what a uop holds until it retires: an entry of the reorder buffer, of the load or store buffer, a register)
+            issue_cause::ROB_FULL | issue_cause::STORES_FULL | issue_cause::LOADS_FULL | issue_cause::NO_VEC_REG | issue_cause::NO_GPR => slots.rob += lost,
             issue_cause::RS_FULL => slots.rs += lost,
             issue_cause::OTHER => slots.other += lost,
             _ => {}
@@ -403,5 +410,16 @@ pub fn details(instrs: &InstrList, config: &UArchConfig, sim: &SimResult, alignm
         let names = (0..128u32).filter(|b| pc & (1u128 << b) != 0).map(|b| port_name(config, char::from_u32(b).unwrap_or('?'))).collect();
         PortSet { ports: names, uops, tp, rows: per_row }
     });
-    Details { rows, ports, issue: sim.issue_log.as_ref().and_then(issue_summary) }
+    Details { rows, ports, issue: sim.issue_log.as_ref().and_then(issue_summary), holds: None }
+}
+
+/// [`Details::holds`]
+pub fn port_holds(log: &IssueLog, ports: &[String]) -> BTreeMap<String, String> {
+    let mut r = BTreeMap::<String, String>::new();
+    for &(cycle, port, why) in &log.holds {
+        let s = r.entry(ports[port as usize].clone()).or_default();
+        s.extend(std::iter::repeat_n('.', cycle as usize - s.len()));
+        s.push(why as char);
+    }
+    r
 }

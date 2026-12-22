@@ -427,7 +427,10 @@ pub fn analyze(decoded: &[DecodedInstr], decode_errors: u32, request: &Request, 
         let kinds: Vec<(&'static str, Option<usize>)> = (0..table_data.rows.len()).map(|line| table_data.line(line)).collect();
         let columns = table_data.columns;
         let row_of_instr: Vec<usize> = kinds.iter().enumerate().filter_map(|(line, k)| k.1.map(|_| line)).collect();
-        let details = request.details.then(|| crate::details::details(&instrs, config, &r, request.alignment_offset, &row_of_instr, kinds.len()));
+        let mut details = request.details.then(|| crate::details::details(&instrs, config, &r, request.alignment_offset, &row_of_instr, kinds.len()));
+        if let (true, Some(d), Some(log)) = (request.include_trace, &mut details, &r.issue_log) {
+            d.holds = Some(crate::details::port_holds(log, &r.ports));
+        }
         let memory_chains = crate::memchain::memory_chains(&instrs, &r, &row_of_instr);
         let rows = kinds
             .into_iter()
