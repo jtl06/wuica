@@ -204,7 +204,7 @@ pub(crate) struct PropInfo {
     /// `max(prop.latencies.values())`, or NO_WB if the dict is empty (`wbConflictPorts`)
     pub wb_lat: i64,
     /// the largest latency of the general-purpose register outputs in `prop.latencies`, or NO_WB if there is none (`wbGprOnly`)
-    /// (`wbFlags` and `wbFirstResult` change it)
+    /// (`wbFlags`, `wbFirstResult` and `wbNoLoopBranch` change it)
     pub wb_gpr_lat: i64,
     /// see `vecMemBudget`
     pub budget: BudgetCost,
@@ -540,6 +540,11 @@ fn mem_addr_info(keys: &mut Keys, m: &MemAddr) -> MemAddrInfo {
 
 fn invalid(msg: impl Into<String>) -> SimError {
     SimError::InvalidInput(msg.into())
+}
+
+/// whether the uop of `instr` includes the branch that closes the loop (`wbNoLoopBranch`)
+fn closes_loop(instr: &Instr) -> bool {
+    (instr.is_last_instr && instr.is_branch_instr) || (instr.is_next_to_last_instr && instr.macro_fused_with_next_instr)
 }
 
 /// `computeUopGrouping`. The uops of a fused-domain uop and the fused-domain uops of a laminated-domain uop are consecutive, so
@@ -894,6 +899,7 @@ impl Prep {
                     let flag = |o: OpId| matches!(list.operands.get(o as usize), Some(Operand::Flag { .. }));
                     p.latencies.iter().filter(|&&(o, _)| config.wb_flags && flag(o)).map(|&(_, l)| l).max()
                 })
+                .filter(|_| !(config.wb_no_loop_branch && closes_loop(instr)))
                 .unwrap_or(NO_WB);
             let mem_addr = match &p.mem_addr {
                 Some(m) => {

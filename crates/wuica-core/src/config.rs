@@ -410,6 +410,9 @@ pub struct UArchConfig {
     /// not of the later one (`wbFirstResult`)
     #[serde(rename = "wbFirstResult", default)]
     pub wb_first_result: bool,
+    /// with `wbGprOnly`: the uop of the taken branch that closes the loop does not take part (`wbNoLoopBranch`)
+    #[serde(rename = "wbNoLoopBranch", default)]
+    pub wb_no_loop_branch: bool,
     /// (instruction string, latency): the latencies between a general-purpose register operand and a vector register operand of
     /// these forms (`gprVecLatencyOverrides`)
     #[serde(rename = "gprVecLatencyOverrides", default)]
