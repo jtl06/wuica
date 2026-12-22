@@ -87,6 +87,8 @@ pub(crate) struct Scheduler {
     /// the dispatch slot of each fused uop issued in this cycle (all slots count, also the extra ones of `twoSlotIndexedMem` and
     /// `microcodeDispatch`)
     pub(super) dispatch_slots: Vec<u8>,
+    /// a port is only blocked with slow256BitMemAcc, splitLoadCycles, foldedShiftPortCycles or a TP key named after it
+    ports_can_block: bool,
     /// `loadQueueSize`: the entries in use, and the cycles in which those of the dispatched loads are freed
     pub(crate) load_queue_used: i64,
     pub(crate) load_queue_free: BinaryHeap<Reverse<i64>>,
@@ -300,6 +302,10 @@ impl Scheduler {
             agu_first: (0..n_ports).find(|&p| cfg.agu_group_port.as_bytes().first() == Some(&prep.ports[p])).unwrap_or(usize::MAX),
             agu_in_group: vec![0; n_ports],
             dispatch_slots: Vec::new(),
+            ports_can_block: cfg.slow_256bit_mem_acc
+                || cfg.split_load_cycles != 0
+                || cfg.folded_shift_port_cycles != 0
+                || prep.tp_key_blocks_port,
             load_queue_used: 0,
             load_queue_free: BinaryHeap::new(),
             uops_ready_in_cycle: CycleBuckets::new(),
@@ -539,13 +545,14 @@ impl<'a> Sim<'a> {
 
         let divider_port = self.sched.names.divider as usize;
         let int_divider_port = self.sched.names.int_divider as usize;
-        let port4 = p4 as usize;
         let mut uops_dispatched = std::mem::take(&mut self.sched.uops_dispatched_spare);
         uops_dispatched.clear();
         let b128 = !cfg.vec_store_budget.is_empty();
         if b128 {
             self.sched.budget128 = (self.sched.budget128 + cfg.vec_store_budget[0]).min(cfg.vec_store_budget[1]);
         }
+        // (none in most configurations)
+        let accounts = b128 || self.prep.uses_budget;
         let mut gpr_reads_left = cfg.gpr_read_ports;
         // gprReadPorts: the uops of a port with write-back conflicts are checked when one is chosen (not at all if the ports cannot use up
         // the reads)
@@ -603,10 +610,7 @@ impl<'a> Sim<'a> {
                     }
                 }
             }
-            // (a port is only blocked with slow256BitMemAcc, splitLoadCycles, foldedShiftPortCycles or a TP key named after it)
-            if (cfg.slow_256bit_mem_acc || cfg.split_load_cycles != 0 || cfg.folded_shift_port_cycles != 0 || self.prep.tp_key_blocks_port)
-                && s.blocked_resources[1 + port] != 0.0
-            {
+            if s.ports_can_block && s.blocked_resources[1 + port] != 0.0 {
                 continue;
             }
             let queue = match (use_int_div_queue, use_div_queue) {
@@ -615,10 +619,12 @@ impl<'a> Sim<'a> {
                 _ => &mut s.ready_queue[port],
             };
             let wb = s.wb_slot[port];
-            let b128_wait = b128 && s.budget128 <= 0;
+            let budget128 = s.budget128;
+            // whether a uop does not have to wait for an account
             let may = |u: u32| {
                 let prop = &self.prep.props[self.uops[u as usize].prop as usize];
-                (!use_budget || prop.budget.waits_for.map_or(true, |a| budgets[a as usize] > 0)) && !(b128_wait && prop.budget128.1)
+                (!use_budget || prop.budget.waits_for.map_or(true, |a| budgets[a as usize] > 0))
+                    && !(b128 && prop.budget128.1 && budget128 <= 0)
             };
             let reads = |u: u32| {
                 if count_reads {
@@ -634,7 +640,7 @@ impl<'a> Sim<'a> {
                     continue;
                 }
                 gpr_reads_left -= n;
-                if may(first) {
+                if !accounts || may(first) {
                     queue.pop();
                     first
                 } else {
@@ -652,7 +658,7 @@ impl<'a> Sim<'a> {
                 let mut chosen = None;
                 let (mut u, mut k) = (first, 0);
                 loop {
-                    if may(u) {
+                    if !accounts || may(u) {
                         let prop = &self.prep.props[self.uops[u as usize].prop as usize];
                         let lat = if cfg.wb_gpr_only { prop.wb_gpr_lat } else { prop.wb_lat };
                         let mut cls = if cfg.wb_fma_only && prop.has(pf::FMA) { 1 } else { 0 };
@@ -734,12 +740,6 @@ impl<'a> Sim<'a> {
             }
             // also added to pendingUops (in processPendingUops)
             uops_dispatched.push(u);
-            if cfg.load_queue_size != 0 && self.prep.props[self.uops[u as usize].prop as usize].has(pf::LOAD) {
-                let m = self.prep.props[self.uops[u as usize].prop as usize].mem_addr;
-                let delay = if m == NONE || !self.prep.mem_addrs[m as usize].is_complex() { 0 } else { cfg.complex_address_load_delay };
-                s.load_queue_free.push(Reverse(clock + cfg.load_queue_hold + delay));
-            }
-
             let div_cycles = self.prep.props[self.uops[u as usize].prop as usize].div_cycles;
             let int_div = self.prep.props[self.uops[u as usize].prop as usize].int_div;
             if int_div != 0 {
@@ -749,29 +749,8 @@ impl<'a> Sim<'a> {
                 s.blocked_resources[RES_DIV] += div_cycles as f64;
                 s.mark_blocked(RES_DIV);
             }
-            if cfg.split_load_cycles != 0 {
-                let prop = &self.prep.props[self.uops[u as usize].prop as usize];
-                if prop.has(pf::LOAD) {
-                    if let Some(pattern) = &self.instrs[prop.instr as usize].split_load_pattern {
-                        let rnd = self.insts[self.uops[u as usize].instr_instance as usize].rnd;
-                        if pattern[rnd.rem_euclid(pattern.len() as i64) as usize] {
-                            // a load that crosses a 64-byte line (see splitLoadCycles)
-                            s.blocked_resources[1 + port] = cfg.split_load_cycles as f64;
-                            s.mark_blocked(1 + port);
-                        }
-                    }
-                }
-            }
-            if cfg.folded_shift_port_cycles != 0 && self.uops[u as usize].folded_in != 0 {
-                s.blocked_resources[1 + port] = cfg.folded_shift_port_cycles as f64;
-                s.mark_blocked(1 + port);
-            }
-            if cfg.slow_256bit_mem_acc
-                && port == port4
-                && self.prep.props[self.uops[u as usize].prop as usize].has(pf::M256)
-            {
-                s.blocked_resources[1 + port] = 2.0;
-                s.mark_blocked(1 + port);
+            if self.prep.props[self.uops[u as usize].prop as usize].dispatch_effects {
+                self.dispatch_effects(clock, u, port);
             }
         }
 
@@ -788,6 +767,37 @@ impl<'a> Sim<'a> {
         }
         self.sched.uops_dispatched_spare = std::mem::replace(&mut self.sched.uops_dispatched_in_prev_cycle, uops_dispatched);
         Ok(())
+    }
+
+    /// what a dispatched uop with `PropInfo::dispatch_effects` does to the ports and to the load queue
+    #[inline(never)]
+    fn dispatch_effects(&mut self, clock: i64, u: u32, port: usize) {
+        let (cfg, s) = (self.cfg, &mut self.sched);
+        let uop = &self.uops[u as usize];
+        let prop = &self.prep.props[uop.prop as usize];
+        if cfg.load_queue_size != 0 && prop.has(pf::LOAD) {
+            let m = prop.mem_addr;
+            let delay = if m == NONE || !self.prep.mem_addrs[m as usize].is_complex() { 0 } else { cfg.complex_address_load_delay };
+            s.load_queue_free.push(Reverse(clock + cfg.load_queue_hold + delay));
+        }
+        if cfg.split_load_cycles != 0 && prop.has(pf::LOAD) {
+            if let Some(pattern) = &self.instrs[prop.instr as usize].split_load_pattern {
+                let rnd = self.insts[uop.instr_instance as usize].rnd;
+                if pattern[rnd.rem_euclid(pattern.len() as i64) as usize] {
+                    // a load that crosses a 64-byte line (see splitLoadCycles)
+                    s.blocked_resources[1 + port] = cfg.split_load_cycles as f64;
+                    s.mark_blocked(1 + port);
+                }
+            }
+        }
+        if cfg.folded_shift_port_cycles != 0 && uop.folded_in != 0 && prop.has(pf::FOLD_SHIFT) {
+            s.blocked_resources[1 + port] = cfg.folded_shift_port_cycles as f64;
+            s.mark_blocked(1 + port);
+        }
+        if cfg.slow_256bit_mem_acc && port == s.names.p4 as usize && prop.has(pf::M256) {
+            s.blocked_resources[1 + port] = 2.0;
+            s.mark_blocked(1 + port);
+        }
     }
 
     /// `Scheduler.processPendingUops`

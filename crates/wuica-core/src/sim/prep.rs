@@ -218,6 +218,8 @@ pub(crate) struct PropInfo {
     pub bypass: bool,
     /// see `vecMemBudget`
     pub budget: BudgetCost,
+    /// its dispatch has a further effect (`Sim::dispatch_effects`)
+    pub dispatch_effects: bool,
 }
 
 /// `Scheduler.getBudgetCosts` (`vecMemBudget`): what a uop takes from the two accounts, and the account it waits for (None: it does
@@ -1242,6 +1244,10 @@ impl Prep {
                 budget128: if has_store { budget128(config, instr, p) } else { (0, false) },
                 bypass: false,
                 budget: budget_cost(config, &instr.instr_str, flags, p.div_cycles, wb_lat, only_p015),
+                dispatch_effects: (p.is_load_uop && config.load_queue_size != 0)
+                    || (p.is_load_uop && config.split_load_cycles != 0 && instr.split_load_pattern.is_some())
+                    || (config.folded_shift_port_cycles != 0 && flags & pf::FOLD_SHIFT != 0)
+                    || (config.slow_256bit_mem_acc && flags & pf::M256 != 0),
             })
         };
 
@@ -1327,6 +1333,7 @@ impl Prep {
                 budget128: (0, false),
                 bypass: false,
                 budget: budget_cost(config, &instr.instr_str, ss_flags, 0, 1, alu_mask != 0 && alu_mask & !p015 == 0),
+                dispatch_effects: false,
             });
 
             let (lam_start, fused_start) = (idx(group_lams.len()), idx(group_fused.len()));

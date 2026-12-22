@@ -1344,6 +1344,22 @@ impl<'a> Sim<'a> {
         false
     }
 
+    /// `storeForwardFailCommit`: a fused uop with stores retires
+    #[inline(never)]
+    fn stores_retire(&mut self, clock: i64, fused: u32) {
+        for u in self.fused[fused as usize].unfused_uops() {
+            let uop = &self.uops[u as usize];
+            if !self.prep.props[uop.prop as usize].has(pf::STORE_DATA) {
+                continue;
+            }
+            // (once for each store, which may have several store-data uops)
+            let sbe = uop.store_buffer_entry;
+            if self.rn.sbes[sbe as usize].written == super::UNSET {
+                self.write_store(clock, sbe);
+            }
+        }
+    }
+
     /// `ReorderBuffer.cycle`
     fn rob_cycle(&mut self, clock: i64, new_uops: &[u32]) {
         self.regs.clock = clock;
@@ -1351,8 +1367,7 @@ impl<'a> Sim<'a> {
         let mut n_retired_in_same_cycle = 0;
         for _ in 0..self.cfg.retire_width {
             let Some(&fused) = self.rob.front() else { break };
-            let all_executed =
-                self.fused[fused as usize].unfused_uops().all(|u| self.uops[u as usize].executed < clock as f64);
+            let all_executed = self.fused[fused as usize].of(&self.uops).iter().all(|u| u.executed < clock as f64);
             if all_executed {
                 self.rob.pop_front();
                 let holds = self.fused[fused as usize].holds;
@@ -1363,14 +1378,7 @@ impl<'a> Sim<'a> {
                 self.fused[fused as usize].retire_idx = n_retired_in_same_cycle;
                 n_retired_in_same_cycle += 1;
                 if holds.stores != 0 && self.cfg.store_forward_fail_commit.is_some() {
-                    for u in self.fused[fused as usize].unfused_uops() {
-                        let uop = &self.uops[u as usize];
-                        let store_data = self.prep.props[uop.prop as usize].has(pf::STORE_DATA);
-                        if store_data && self.rn.sbes[uop.store_buffer_entry as usize].written == super::UNSET {
-                            let sbe = uop.store_buffer_entry;
-                            self.write_store(clock, sbe);
-                        }
-                    }
+                    self.stores_retire(clock, fused);
                 }
                 if self.regs.enabled {
                     // (the kinds counted when the uop was issued: eliminated and the properties do not change after that)

@@ -294,6 +294,12 @@ impl SFused {
     pub fn unfused_uops(&self) -> std::ops::Range<u32> {
         self.first_uop..self.first_uop + self.n_uops
     }
+
+    /// its uops, of all uops
+    #[inline(always)]
+    pub fn of<'b>(&self, uops: &'b [SUop]) -> &'b [SUop] {
+        &uops[self.first_uop as usize..][..self.n_uops as usize]
+    }
 }
 
 /// What the issue logic asks about a laminated uop in every cycle; it depends only on the properties of its uops
