@@ -930,7 +930,7 @@ fn get_instructions(
     }
 
     if config.is_amd {
-        remove_extra_uops(&instructions, &mut port_data);
+        remove_extra_uops(&instructions, &mut port_data, config);
     }
 
     if config.split_load_cycles != 0 {
@@ -999,7 +999,25 @@ fn get_instructions(
 }
 
 /// The uops that only occupy ports (`extraUops`) and that this loop does not lose: removes them from the port data.
-fn remove_extra_uops(instructions: &[Instr], port_data: &mut [Dict]) {
+fn remove_extra_uops(instructions: &[Instr], port_data: &mut [Dict], config: &UArchConfig) {
+    // the first multiplies and moves whose slots coincide with those of the microcoded instructions
+    if config.alu_slot_microcode_covers {
+        let cycles = |i: &Instr| {
+            let of = |rule: &&(Vec<String>, i64, i64)| rule.0.iter().any(|p| i.instr_str.starts_with(p.as_str()));
+            config.microcode_dispatch.iter().find(of).map_or(0, |rule| rule.1)
+        };
+        let covered: i64 = instructions.iter().map(cycles).filter(|&c| c > 1).sum();
+        let loses_slots = |i: &Instr| matches!(i.extra_uops, Some(ExtraUops::Mul | ExtraUops::Move));
+        for (i, dict) in instructions.iter().zip(&mut *port_data).filter(|x| loses_slots(x.0)).take(covered as usize) {
+            if i.extra_uops == Some(ExtraUops::Mul) {
+                dict.retain(|(pc, _)| pc != "ad");
+                dict.iter_mut().filter(|(pc, _)| pc == "abcd").for_each(|(_, n)| *n = 1);
+            } else {
+                dict.retain(|(pc, _)| !within(pc, "abcd"));
+            }
+        }
+    }
+
     // the second slot of the 3-cycle instructions of ALU1: lost only if the integer ALUs and the branch units together get
     // more than four times the uops of ALU1
     let n_alu1 = instructions.iter().filter(|i| i.extra_uops == Some(ExtraUops::Imul)).count() as i64;

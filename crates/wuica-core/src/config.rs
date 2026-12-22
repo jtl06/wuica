@@ -407,6 +407,11 @@ pub struct UArchConfig {
     /// if true: the two micro-ops of an instruction that has exactly two are issued in the same cycle (`unsplitPairs`)
     #[serde(rename = "unsplitPairs", default)]
     pub unsplit_pairs: bool,
+    /// AMD: the ALU slots that widening multiplies and moves from vector to general-purpose registers lose (`extraUops`) coincide with those
+    /// of the instructions that `microcodeDispatch` dispatches for more than one cycle: one multiply or move for each such cycle
+    /// (`aluSlotMicrocodeCovers`)
+    #[serde(rename = "aluSlotMicrocodeCovers", default)]
+    pub alu_slot_microcode_covers: bool,
     /// AMD, if not empty: the integer micro-ops of an issue group are bound to the four queues of `schedulerQueues` together, by the
     /// number of entries that each queue had some cycles earlier, at most one ALU micro-op per queue and cycle; see `sim::queue_binding`
     /// (`queueBinding`: lag in cycles, micro-ops that may wait for a queue before the issue stops, entries of a queue)
