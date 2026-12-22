@@ -1855,7 +1855,7 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
                     instr.output_reg_operands.iter().map(|&op| reg_of(operands, op)).filter(|r| r.contains("MM")).collect();
                 if !vec_out.is_empty() {
                     let wide = vec_out.iter().any(|r| r.starts_with("YMM") || r.starts_with("ZMM"));
-                    props.forward_delay += delays[usize::from(wide)];
+                    props.forward_delay += delays[usize::from(wide && config.wide_store_forward_delay == 0)];
                 }
             }
             props.forward_fail_delay = config.store_forward_fail_delay;

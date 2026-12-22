@@ -697,6 +697,9 @@ impl<'a> Sim<'a> {
             }
             let (Some(a), Some(d)) = (sb.address_ready_cycle, sb.data_ready_cycle) else { return None };
             let mut mem_ready = a.max(d) + forward_delay;
+            if sb.width == Some(256) {
+                mem_ready += self.cfg.wide_store_forward_delay;
+            }
             if self.uops[u].forward_fails {
                 mem_ready += forward_fail_delay;
             }

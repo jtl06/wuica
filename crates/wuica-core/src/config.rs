@@ -313,6 +313,10 @@ pub struct UArchConfig {
     /// youngest of these stores (`storeForwardPartialDelay`)
     #[serde(rename = "storeForwardPartialDelay", default)]
     pub store_forward_partial_delay: Option<i64>,
+    /// how much later a load has its value if it comes from a store of 32 bytes; the second value of `vectorStoreForwardDelay` is then not
+    /// used (`wideStoreForwardDelay`)
+    #[serde(rename = "wideStoreForwardDelay", default)]
+    pub wide_store_forward_delay: i64,
     /// (block, unit, entries, latency, repeat, partial, visible, linger): if set, a load whose forwarding fails waits until the youngest
     /// store that wrote some of its bytes has entered the write buffer (`sim::write_buffer`); `storeForwardFailInterval` is not used, and
     /// `storeForwardFailCommit` must not be set. A load dispatched `visible` or more cycles after that takes its normal latency. The value
