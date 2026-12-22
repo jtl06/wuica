@@ -174,6 +174,10 @@ pub struct UArchConfig {
     /// (`microcodeNextEntryOps`; 0 in data exported before the field existed)
     #[serde(rename = "microcodeNextEntryOps", default)]
     pub microcode_next_entry_ops: i64,
+    /// AMD: microcoded instructions that are dispatched alone: (prefixes of the instruction string, cycles in which only this
+    /// instruction is dispatched, dispatch slots that it takes from the next cycle) (`microcodeDispatch`)
+    #[serde(rename = "microcodeDispatch", default)]
+    pub microcode_dispatch: Vec<(Vec<String>, i64, i64)>,
     /// the second issue slot of `twoSlotIndexedMem` and `twoSlotFusedMem` is also one in the op-cache entry (`twoSlotOpCache`)
     #[serde(rename = "twoSlotOpCache", default)]
     pub two_slot_op_cache: bool,

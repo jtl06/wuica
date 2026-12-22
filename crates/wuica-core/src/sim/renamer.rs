@@ -295,6 +295,11 @@ pub(crate) struct Renamer {
     multi_use_simd_dict: Vec<(u32, SmallKeys)>,
     multi_use_simd_dict_use_in_cycle: CycleCounter,
     renamer_active_cycle: i64,
+    /// `microcodeDispatch`: the instance that is being dispatched, the cycles that are left for it (nothing else is dispatched),
+    /// and the slots that it takes from the next cycle
+    microcode_inst: u32,
+    microcode_cycles: i64,
+    microcode_slots: i64,
     cur_store_buffer_entry: u32,
     /// the abstract addresses, with `storeBufferEntryDict` and `memValueDict`
     pub addrs: AddressTable,
@@ -354,6 +359,9 @@ impl Renamer {
             multi_use_simd_dict: Vec::new(),
             multi_use_simd_dict_use_in_cycle: CycleCounter::new(window),
             renamer_active_cycle: 0,
+            microcode_inst: NONE,
+            microcode_cycles: 0,
+            microcode_slots: 0,
             cur_store_buffer_entry: NONE,
             addrs: AddressTable::new(n_mem_addrs),
             folded_width: vec![None; n_keys],
@@ -665,11 +673,30 @@ impl<'a> Sim<'a> {
 
         debug_assert!(renamer_uops.is_empty());
         let mut n_mem_ops = 0; // memOpsPerGroup
-        let mut n_extra_slots = 0; // twoSlotIndexedMem
+        let mut n_extra_slots = self.rn.microcode_slots; // twoSlotIndexedMem, microcodeDispatch
+        let mut microcoded = false;
         // the entries of the IDQ that are issued in this cycle (without merge uops)
         let mut n_entries: i64 = 0;
         while let Some(&lam) = self.idq.front() {
             let first_unfused_uop = self.lams[lam as usize].first_uop;
+            if !cfg.microcode_dispatch.is_empty() {
+                let inst = self.uops[first_unfused_uop as usize].instr_instance;
+                let ii = self.prep.props[self.uops[first_unfused_uop as usize].prop as usize].instr as usize;
+                let (cycles, slots) = self.prep.info[ii].microcode_dispatch;
+                if self.rn.microcode_inst != inst {
+                    // the cycles of a microcoded instruction are its own
+                    if self.rn.microcode_cycles > 0 || microcoded || (cycles > 0 && !renamer_uops.is_empty()) {
+                        break;
+                    }
+                    if cycles > 0 {
+                        self.rn.microcode_inst = inst;
+                        self.rn.microcode_cycles = cycles;
+                        self.rn.microcode_slots = slots;
+                        n_extra_slots = 0;
+                    }
+                }
+                microcoded = cycles > 0;
+            }
             let prop = &self.prep.props[self.uops[first_unfused_uop as usize].prop as usize];
             let (flags, ii) = (prop.flags, prop.instr as usize);
             if flags & pf::FIRST_MERGE != 0 {
@@ -716,6 +743,12 @@ impl<'a> Sim<'a> {
             n_entries += 1;
             renamer_uops.extend(fused_uops);
             self.idq.pop_front();
+        }
+
+        if self.rn.microcode_cycles > 0 {
+            self.rn.microcode_cycles -= 1;
+        } else if !renamer_uops.is_empty() {
+            self.rn.microcode_slots = 0;
         }
 
         let mut n_gpr_move_elim: i64 = 0;

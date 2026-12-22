@@ -676,9 +676,14 @@ impl<'a> Sim<'a> {
                     }
                     let inst = self.fe.op_cache_round.0;
                     let ii = self.inst_instr(inst);
-                    let slots = self.insts[inst as usize].n_uops as i64
-                        + if cfg.two_slot_op_cache { self.prep.info[ii].extra_issue_slots } else { 0 }
-                        + self.prep.info[ii].has(inf::I64) as i64;
+                    let dispatched_alone = self.prep.info[ii].microcode_dispatch.0 > 0;
+                    let slots = if dispatched_alone {
+                        1
+                    } else {
+                        self.insts[inst as usize].n_uops as i64
+                            + if cfg.two_slot_op_cache { self.prep.info[ii].extra_issue_slots } else { 0 }
+                            + self.prep.info[ii].has(inf::I64) as i64
+                    };
                     let window = (self.inst_addr(inst) + self.inst_len(inst) - 1).div_euclid(64);
                     let fields = self.prep.info[ii].op_cache_fields;
                     if let Some(w) = entry_window {
@@ -696,6 +701,9 @@ impl<'a> Sim<'a> {
                     n_ops += slots;
                     n_fields += fields;
                     let n_uops = self.insts[inst as usize].n_uops as i64;
+                    if dispatched_alone {
+                        break; // it ends the entry; the renamer keeps its cycles free (`microcodeDispatch`)
+                    }
                     if cfg.microcode_ops != 0 && n_uops > cfg.microcode_ops {
                         // a microcoded instruction ends the entry; the microcode sequencer delivers its macro-ops
                         self.fe.microcode_busy_cycles = (n_uops + cfg.microcode_width - 1).div_euclid(cfg.microcode_width) - 1;
