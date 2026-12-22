@@ -202,6 +202,9 @@ pub struct UArchConfig {
     /// 'movzx r32, r8' from SPL, BPL, SIL, DIL and R12B to R15B is executed (`movzxLow4NotEliminated`)
     #[serde(rename = "movzxLow4NotEliminated", default)]
     pub movzx_low4_not_eliminated: bool,
+    /// a compare of a register with an indexed memory operand that is macro-fused with a branch is not unlaminated
+    #[serde(rename = "fusedCompareNotUnlaminated", default)]
+    pub fused_compare_not_unlaminated: bool,
     /// a 32-bit move or movzx of a register whose value was computed by the renamer ('add rax, 1') is executed
     #[serde(rename = "foldedNarrowMoveExecutes", default)]
     pub folded_narrow_move_executes: bool,

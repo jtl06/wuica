@@ -779,6 +779,9 @@ fn get_instructions(
                 instruction.macro_fused_with_prev_instr = true;
                 let prev_instr = &mut instructions[prev];
                 prev_instr.macro_fused_with_next_instr = true;
+                if config.fused_compare_not_unlaminated && prev_instr.uops_ms == 0 {
+                    prev_instr.retire_slots = prev_instr.retire_slots.min(prev_instr.uops_mite);
+                }
                 let mut instr_ports = dicts
                     .first_key(port_ref)
                     .unwrap_or_else(|| panic!("IndexError: macro-fused instruction {:?} has no port data", instruction.asm))
