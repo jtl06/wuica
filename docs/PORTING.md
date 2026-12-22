@@ -553,8 +553,9 @@ Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 
 
 ## The reference
 
-The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA) at `761a4b3` (branch `r17-zen3`, not pushed; `docs/DESIGN.md`,
-"Reference"): ZEN3's op cache (`fa42ad4`), a copy of the port data (`bcdd442`), ZEN3's table (`50f0b9c`) and its stores
+The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA) at `912906a` (branch `r17-all-ref`, not pushed; `docs/DESIGN.md`,
+"Reference"): the parameter `gprReadPorts` and the merged rule for unread destinations, on top of `6925a99`, the merge of `r17-zen3`, `r17-adlp`
+(`55cce5a`) and `r17-icx` (`e528743`). `r17-zen3` has ZEN3's op cache (`fa42ad4`), a copy of the port data (`bcdd442`), ZEN3's table (`50f0b9c`) and its stores
 (`761a4b3`), on top of branch `addr-match` (commit `cc1d425`; worktree
 `/data/projects/addr-match/uica` on the reference machine): loads find their store by the canonical address (`119c286`, `aafa9da`,
 `cc1d425`; `docs/DESIGN.md`, "Reference"), on top of `improve-r15` (`8b49ef2`, pushed; worktree
@@ -627,15 +628,26 @@ options, each with the `-json` output; made with `REPLAY=<the previous file> too
 simulation fixture test reads it with `WUICA_SET=more WUICA_MORE_SIM_FIXTURES=<path>`; `scripts/check.sh full` runs it if the file
 is present.
 
-Current sets: exported from `761a4b3` on diomedea in `/data/projects/wuica-r17` (Python 3.12, `PYTHONHASHSEED=0`), with two scripts in
-its folder `tools`. `mkref.sh COMMIT` (run on the Mac) makes the reference tree `ref/COMMIT`: a `git archive` of the commit, the `xed` module of
-round 16, and `instrData/` made from `instructions.xml` with the commit's own `convertXML.py`. `export17.sh COMMIT data main extra more
-decode cases old` writes `out/COMMIT/{data,fix,cases}`; `old` makes the case files of rounds 11 to 16 again. Of the 16 tables only `ZEN3.json`
-differs from round 16's; `uarch.json` has the seven new keys in every configuration and ZEN3's values. Against round 16 only cases of
-ZEN3 differ: 152 of the 8,480 instruction-object cases and 164 of the 10,420 simulation
-cases of the main set, 150 of 7,300 and 226 of 13,140 of the extra set, and 29 of 3,419 of the set `more`. The four new blocks add 400
-instruction-object, 720 simulation and 48 decoder cases. The new blocks are `x_r17_bytes.s`, `x_r17_blocks.s`, `x_r17_code.s` and
-`x_r17_loaded.s` (stores). CI needs the new files as a data asset, which is not made yet: `ci/data-asset.txt` still names round 16's.
+Current sets: exported from `912906a` on diomedea in `/data/projects/wuica-r17-merge` (Python 3.12, `PYTHONHASHSEED=0`), with the scripts in
+its folder `tools`. `regen.sh COMMIT WORKTREE` (run on the Mac) does everything for one commit of the fork: `sync.sh` copies the generators of
+the worktree; `mkref.sh` makes the reference tree `ref/COMMIT`, a `git archive` of the commit, the `xed` module of round 16, and `instrData/`
+made from `instructions.xml` with the commit's own `convertXML.py`; `export.sh` writes `out/COMMIT/{data,fix,cases,lists}` (steps `data`,
+`lists`, `cases`, `rest`, `adlp`, `old`, `main`, `more`, `decode`, `extra`; `old` makes the case files of rounds 11 to 16); `install.sh` copies them
+into the worktree; then the mock data of the page and the accuracy values are written. `x_zmm_first.o` must keep the bytes it has in the
+fixtures. Of the 16 tables, `ZEN3.json` and `ICX.json` differ from round 16's. Against round 16 (`loops3`) only cases of ZEN3, ADL-P, ADL-E and ICX differ:
+
+| Set | Cases | ZEN3 | ADL-P | ADL-E | ICX |
+|---|---:|---:|---:|---:|---:|
+| instruction objects, main | 8,480 | 200 | 363 | 2 | 2 |
+| instruction objects, extra | 7,700 | 170 | 360 | 10 | 5 |
+| simulation, main | 10,420 | 194 | 278 | 2 | 123 |
+| simulation, extra | 13,860 | 246 | 176 | 18 | 250 |
+| simulation, `more` | 3,419 | 38 | 177 | 0 | 35 |
+
+(changed cases; the new ones below are not counted)
+The four new blocks of the extra set, `x_r17_bytes.s`, `x_r17_blocks.s`, `x_r17_code.s` and `x_r17_loaded.s` (stores), add 400
+instruction-object, 720 simulation and 48 decoder cases. CI needs the new files as a data asset, which is not made yet: `ci/data-asset.txt`
+still names round 16's.
 
 Round 16's sets were exported from the fork's `addr-match` (`cc1d425`) on the reference machine with `/data/projects/wuica-r16/export_r16.sh`
 (`PYTHONHASHSEED=0`) into `/data/projects/wuica-r16/r16` (`data/`, `fix/`, the accuracy table in `/data/projects/wuica-r16/acc`, the
@@ -760,14 +772,13 @@ reference machine; 235 of them changed their domain in round 13, 76 of ZEN3's ow
 the rule through the simulator.
 
 **Model round 17, second part** (`crates/wuica/tests/model_r17_rest.rs`; `model_r17_rest.jsonl.gz` and `model_r17_rest_boundary.jsonl.gz`,
-both made by `tools/gen_model_r17_rest_cases.py UICA_DIR OUT_DIR`, each case in a new process). The first file has 68 cases that must give
+both made by `tools/gen_model_r17_rest_cases.py UICA_DIR OUT_DIR`, each case in a new process). The first file has 76 cases that must give
 another result with the parameters `against`; there `extraUops` stands for ZEN3's table without the extra uops of one kind. The boundary
-file has 3,278 cases, in one section per change: loops at both sides of each edge (the number of uops on ALU1 and on the
-other ALUs, one move more or less than multiplies, loops of 1 to 76 uops), other options, and on other CPUs. The two parameters
-that no configuration sets are only tested here. With each of the 34 deliberate changes of the port in `tools/r17_rest_breaks/` the tests fail.
+file has 3,680 cases, in one section per change: loops at both sides of each edge (the number of uops on ALU1 and on the
+other ALUs, one move more or less than multiplies, loops of 1 to 76 uops), other options, and on other CPUs. `gprReadPorts`,
+which no configuration sets, alone and together with ADL-P's `vecMemBudget` (section `both`), and `zeroLatencyDestNotRead` in ICX are only tested here. With each of the 38 deliberate changes of the port in `tools/r17_rest_breaks/` the tests fail.
 
-The reference of these files must have the parameters `gprReadPorts` and `unreadDestNoDep` (off). They are in no commit of the fork; the
-patches are in the notes of the port. `tools/export_data.py --with CHANGE` applies the two proposed changes of ICX's table; with
+`tools/export_data.py --with CHANGE` applies the two proposed changes of ICX's table; with
 both, the table is equal by value to the one that the patched `convertXML.py` makes.
 
 **Model round 14, one parameter at a time** (`crates/wuica/tests/model_r14.rs`; `model_r14.jsonl.gz` and `model_r14_boundary.jsonl.gz`,
@@ -860,7 +871,7 @@ To add a later commit of the reference: (1) make its tree with `mkref.sh`; if se
 since a fixture set comes from one tree. (2) Port the change, one commit per change; a new parameter gets the reference's name and default in `config.rs`,
 and a new attribute of `Instr` goes to `model.rs` and to `instrToDict` of `tools/export_fixtures.py`, written only when it is set, so that older cases keep their
 form. (3) Add a section to `gen_model_r17_cases.py`, breaks to `tools/r17_breaks/breaks.py` and the parameter to `REACH_PARAMS` of
-`tools/fuzz/fuzz.py`. (4) Run `export17.sh`, copy `out/COMMIT` here, accept the accuracy values and run `scripts/check.sh full`.
+`tools/fuzz/fuzz.py`. (4) Run `regen.sh` ("Current sets" above) and `scripts/check.sh full`.
 
 **Model round 16, one parameter at a time** (`crates/wuica/tests/model_r16.rs`; `model_r16.jsonl.gz` and `model_r16_boundary.jsonl.gz`,
 both made by `tools/gen_model_r16_cases.py UICA_DIR EXTRA_OBJ_DIR OUT_DIR` on the reference machine, each case in a new process;
@@ -915,8 +926,7 @@ that must give another result. The boundary file has 5,051: 30 to 87 small block
 options and on other CPUs, and 220 random blocks. A loop for the predecoder needs `LSDEnabled` off, or it runs from the loop buffer. `LSDUnrolling`
 is set with integer keys, as in the reference; with strings the reference unrolls nothing and the case tests nothing. With each of the 48 deliberate changes of
 the port in `tools/r17_breaks/breaks_adlp.py` the tests fail.
-The reference `d93f763` is a merge of `761a4b3` and `55cce5a`; its 16 tables are those of `761a4b3`. The fixtures were exported from it in
-`/data/projects/wuica-r17-adlp` on diomedea, with the scripts of ZEN3's port (`tools/export17.sh`, step `adlp` added). Against
+When this part was ported alone (reference `d93f763`, a merge of `761a4b3` and `55cce5a`), against
 `761a4b3` only cases of ADL-P and ADL-E differ: 363 + 2 of the 8,480 instruction-object cases and 278 + 2 of the 10,420 simulation cases of the main set, 380 + 10 of 7,700 and
 186 + 18 of 13,860 of the extra set, 177 (ADL-P) of 3,419 of the set `more`. `x_zmm_first.o` must keep the bytes it has in the fixtures: another version of `as` swaps two operands.
 The development loops of round 17 (725 + 874 for ADL-P, 2,090 for ADL-E, at their own alignment, 500 and 1,000 cycles) are the same in
