@@ -334,6 +334,10 @@ pub struct UArchConfig {
     /// bytes of the load if they are more, counted from the first byte of the store (`storeForwardWideCross`)
     #[serde(rename = "storeForwardWideCross", default)]
     pub store_forward_wide_cross: bool,
+    /// with `storeForwardFailCommit`: the youngest store that wrote a byte of the load is also found behind a younger store to the same
+    /// address that wrote none of them (`storeForwardHiddenStores`)
+    #[serde(rename = "storeForwardHiddenStores", default)]
+    pub store_forward_hidden_stores: bool,
     /// if set: the ports of conditional and unconditional branches (their uops without a memory port), replacing those of the
     /// instruction data (`branchPorts`)
     #[serde(rename = "branchPorts", default)]

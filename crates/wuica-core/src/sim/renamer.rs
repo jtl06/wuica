@@ -650,6 +650,59 @@ impl<'a> Sim<'a> {
         found
     }
 
+    /// the bytes that a store writes (0: not known)
+    fn store_bytes(&self, sbe: u32) -> i64 {
+        self.rn.sbes[sbe as usize].width.unwrap_or(0) / 8
+    }
+
+    /// `storeForwardHiddenStores`: the youngest of `sbe` and the older stores to its address, down to those that are in the cache, that
+    /// writes more than `bytes` bytes (NONE: none)
+    fn find_wider_store(&self, sbe: u32, bytes: i64) -> u32 {
+        let mut e = sbe;
+        while e != NONE && self.store_bytes(e) <= bytes {
+            e = self.rn.sbes[e as usize].replaced;
+            if e != NONE && self.in_cache(e) {
+                return NONE;
+            }
+        }
+        e
+    }
+
+    /// `storeForwardHiddenStores`: what the other searches found for a load of `bytes` bytes (the youngest store with its first byte, the
+    /// distance of the load from the first byte of that store, and the youngest store that begins inside of the load), or a younger store
+    /// that they do not see, because a younger one, to the same address, did not write any byte of the load
+    #[inline(never)]
+    fn find_hidden_store(
+        &mut self,
+        prop_id: usize,
+        mem_addr_id: u32,
+        mem_addr: &MemAddrInfo,
+        bytes: i64,
+        (sbe, overlap_offset, inner): (u32, i64, u32),
+    ) -> (u32, i64, u32) {
+        let mut heads = SmallU32List::default();
+        self.for_stores_from(prop_id, mem_addr_id, mem_addr, -63, bytes, |e, distance| {
+            heads.push(e);
+            heads.push((distance + 64) as u32);
+        });
+        let (mut found, mut offset, mut hidden) = (NONE, 0, false);
+        for i in (0..heads.len()).step_by(2) {
+            let (head, distance) = (heads.get(i), heads.get(i + 1) as i64 - 64);
+            let e = self.find_wider_store(head, (-distance).max(0));
+            if e != NONE && (found == NONE || e > found) {
+                (found, offset, hidden) = (e, -distance, e != head);
+            }
+        }
+        let younger = |than: u32| than == NONE || found > than;
+        if !hidden || !younger(sbe) || !younger(inner) {
+            (sbe, overlap_offset, inner)
+        } else if offset < 0 {
+            (sbe, overlap_offset, found)
+        } else {
+            (found, offset, NONE)
+        }
+    }
+
     /// `storeForwardPartialDelay`: for a load of `bytes` bytes whose youngest store `sbe` has only the first ones, the youngest older
     /// store that wrote one of the others (NONE: none that may still wait)
     #[inline(never)]
@@ -666,7 +719,13 @@ impl<'a> Sim<'a> {
         });
         let mut found = NONE;
         for i in (0..candidates.len()).step_by(2) {
-            let (e, distance) = (candidates.get(i), candidates.get(i + 1) as i64 - 64);
+            let (mut e, distance) = (candidates.get(i), candidates.get(i + 1) as i64 - 64);
+            if self.cfg.store_forward_hidden_stores {
+                e = self.find_wider_store(e, first - distance);
+                if e == NONE {
+                    continue;
+                }
+            }
             if distance + store_bytes(self, e) > first && (found == NONE || e > found) {
                 found = e;
             }
@@ -1074,7 +1133,8 @@ impl<'a> Sim<'a> {
                 };
                 self.rn.cur_store_buffer_entry = sbe_id;
                 self.rn.addrs.sbe[key as usize] = sbe_id;
-                let search_behind = cfg.store_forward_partial_delay.is_some() || cfg.store_write_buffer.is_some();
+                let search_behind =
+                    cfg.store_forward_partial_delay.is_some() || cfg.store_forward_hidden_stores || cfg.store_write_buffer.is_some();
                 if let (true, Some(m)) = (search_behind, &mem_addr) {
                     self.for_stores_from(prop_id, mem_addr_id, m, 0, 1, |e, _| sbe.replaced = e);
                 }
@@ -1151,17 +1211,21 @@ impl<'a> Sim<'a> {
                     && !base_entry.is_some_and(|e| e.renamed_by_elim_32bit_move)
                     && base_instr.is_some_and(|i| self.prep.info[i].has(inf::FAST_PTR_CHASING_SOURCE))
                     && (mem_addr.index.is_none() || index_instr.is_some_and(|i| self.prep.info[i].has(inf::NO_UOPS)));
-                let (sbe, overlap_offset, renaming_allowed) = if prop_flags & pf::TRACKED == 0 {
+                let (mut sbe, mut overlap_offset, renaming_allowed) = if prop_flags & pf::TRACKED == 0 {
                     let (sbe, offset) = self.find_store_by_operands(mem_addr_id, &mem_addr);
                     (sbe, offset, true)
                 } else {
                     self.find_store(prop_id, mem_addr_id, &mem_addr)
                 };
-                let inner = if cfg.store_forward_fail_commit.is_some() || cfg.store_write_buffer.is_some() {
+                let mut inner = if cfg.store_forward_fail_commit.is_some() || cfg.store_write_buffer.is_some() {
                     self.find_store_inside(prop_id, mem_addr_id, &mem_addr, instr_mem_width)
                 } else {
                     NONE
                 };
+                if cfg.store_forward_hidden_stores && cfg.store_forward_fail_commit.is_some() {
+                    let bytes = instr_mem_width.unwrap_or(0) / 8;
+                    (sbe, overlap_offset, inner) = self.find_hidden_store(prop_id, mem_addr_id, &mem_addr, bytes, (sbe, overlap_offset, inner));
+                }
                 let uop = &mut self.uops[u as usize];
                 uop.lat_reduced_due_to_fast_ptr_chasing = lat_reduced;
                 uop.store_buffer_entry = sbe;
