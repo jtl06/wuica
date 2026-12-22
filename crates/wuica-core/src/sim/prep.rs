@@ -835,12 +835,12 @@ pub(crate) struct Prep {
     pub tmpl_lams: Vec<SLam>,
 }
 
-fn mem_addr_info(keys: &mut Keys, m: &MemAddr) -> MemAddrInfo {
+fn mem_addr_info(keys: &mut Keys, m: &MemAddr, disp: Option<i64>) -> MemAddrInfo {
     MemAddrInfo {
         base: m.base.as_deref().map(|r| keys.reg(r)),
         index: m.index.as_deref().map(|r| keys.reg(r)),
         scale: m.scale,
-        disp: m.disp,
+        disp,
     }
 }
 
@@ -1383,7 +1383,7 @@ impl Prep {
                 .unwrap_or(NO_WB);
             let mem_addr = match &p.mem_addr {
                 Some(m) => {
-                    mem_addrs.push(mem_addr_info(keys, m));
+                    mem_addrs.push(mem_addr_info(keys, m, list.displacement(ii as usize, m)));
                     idx(mem_addrs.len()) - 1
                 }
                 None => NONE,
@@ -1598,7 +1598,7 @@ impl Prep {
             };
             let in_mem0 = match instr.input_mem_operands.first().map(|&op| list.operands.get(op as usize)) {
                 Some(Some(Operand::Mem { mem_addr })) => {
-                    mem_addrs.push(mem_addr_info(&mut keys, mem_addr));
+                    mem_addrs.push(mem_addr_info(&mut keys, mem_addr, list.displacement(ii, mem_addr)));
                     idx(mem_addrs.len()) - 1
                 }
                 Some(_) => return Err(invalid("memory operand expected")),

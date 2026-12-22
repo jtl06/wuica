@@ -258,6 +258,18 @@ pub struct InstrList {
 }
 
 impl InstrList {
+    /// the displacement of a memory operand of instruction `i`; if it is relative to RIP, counted from the start of the block: two operands
+    /// with equal displacements in different instructions have different addresses. (Displacement 0: a relocation that was not applied, so
+    /// the address is not known; all such operands count as equal.)
+    pub fn displacement(&self, i: usize, m: &MemAddr) -> Option<i64> {
+        match m.disp {
+            Some(d) if d != 0 && m.base.as_deref() == Some("RIP") => {
+                Some(d + self.instrs[..=i].iter().map(|instr| instr.opcode.len() / 2).sum::<usize>() as i64)
+            }
+            d => d,
+        }
+    }
+
     /// Returns the same list with the operands numbered in the canonical order (see the module documentation), without
     /// operands that are not referred to.
     pub fn renumbered(&self) -> InstrList {

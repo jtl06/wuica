@@ -888,7 +888,8 @@ struct LatencyGraphBuilder<'a> {
 }
 
 impl<'a> LatencyGraphBuilder<'a> {
-    fn get_op_key(&mut self, op: OpId) -> OpKey {
+    /// `op`: an operand of instruction `idx`
+    fn get_op_key(&mut self, idx: usize, op: OpId) -> OpKey {
         let instrs = self.instrs;
         match &instrs.operands[op as usize] {
             Operand::Reg { .. } | Operand::Flag { .. } => OpKey::Str(self.canon.name[op as usize]),
@@ -897,7 +898,7 @@ impl<'a> LatencyGraphBuilder<'a> {
                 let [base, index, _, _] = self.canon.mem[op as usize];
                 let base = values.get_abstract_value_for_reg(some_name(base));
                 let index = values.get_abstract_value_for_reg(some_name(index));
-                OpKey::Mem(base, index, mem_addr.scale, mem_addr.disp)
+                OpKey::Mem(base, index, mem_addr.scale, instrs.displacement(idx, mem_addr))
             }
             Operand::Pseudo => OpKey::None,
         }
@@ -952,7 +953,7 @@ impl<'a> LatencyGraphBuilder<'a> {
         }
 
         for &out_op in instr.output_reg_operands.iter().chain(&instr.output_flag_operands).chain(&instr.output_mem_operands) {
-            let key = self.get_op_key(out_op);
+            let key = self.get_op_key(idx, out_op);
             // (a store whose key is not looked up)
             if key != OpKey::None {
                 self.prev_write_to_key.insert(key, PrevWrite { instr: idx, out_op, fast_ptr_chasing, distance: 1 - iteration });
@@ -1015,7 +1016,7 @@ impl<'a> LatencyGraphBuilder<'a> {
                 });
             }
         }
-        let key = self.get_op_key(op);
+        let key = self.get_op_key(idx, op);
         self.prev_write_to_key.get(&key).copied()
     }
 }
