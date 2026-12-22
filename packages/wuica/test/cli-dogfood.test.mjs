@@ -214,7 +214,7 @@ test('10. -per N: cycles per element in text and JSON; the induction step as a h
 test('11. a chain through memory (store to load) that sets the throughput is named; not where memory renaming breaks it', () => {
   const v = run([fx('memchain.att.s'), '-arch', 'ICX']);
   assert.match(v.out, /^Throughput \(in cycles per iteration\): 6\.00$/m);
-  assert.match(v.out, /^Bottleneck: unknown \(nearest LSD 1\.75; 4\.25 cycles\/iteration no single limit explains\)\nMemory chain: 6\.00 cycles\/iteration through \[rbp\+0x20\]: mov rax, qword ptr \[rbp\+0x20\] \(4\) -> inc rax \(1\) -> mov qword ptr \[rbp\+0x20\], rax \(1\)$/m);
+  assert.match(v.out, /^Bottleneck: unknown \(nearest LSD, Issue 1\.60; 4\.40 cycles\/iteration no single limit explains\)\nMemory chain: 6\.00 cycles\/iteration through \[rbp\+0x20\]: mov rax, qword ptr \[rbp\+0x20\] \(4\) -> inc rax \(1\) -> mov qword ptr \[rbp\+0x20\], rax \(1\)$/m);
   assert.match(v.out, /^ {2}- Dependencies: 1\.00$/m); // (uiCA's limits as they are)
   const j = JSON.parse(run([fx('memchain.att.s'), '-arch', 'ICX', '-json']).out);
   assert.deepEqual(j.bottlenecks, []);

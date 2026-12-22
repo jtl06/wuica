@@ -31,6 +31,6 @@ test('a binary table of another format version: a clear error', async () => {
   const w = await createWuica({ dataDir: dir, threads: 1 });
   const r = await w.analyze('SKL', { hex: '4801d8' });
   assert.equal(r.code, 3);
-  assert.match(r.error, /format version 99; this analyzer reads version 1 \(rebuild the tables\)/);
+  assert.match(r.error, /format version 99; this analyzer reads version 2 \(rebuild the tables\)/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
