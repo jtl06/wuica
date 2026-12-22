@@ -180,6 +180,8 @@ BLOCKS = [
    ('spill_push', 'mov [rsp+8], rdi; push rbx; mov rdx, [rsp+16]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1; pop rcx'),
    ('spill_load32', 'mov [rsp+8], rdi; mov edx, [rsp+8]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1'),
    ('spill_load64', 'mov [rsp+8], edi; mov rdx, [rsp+8]; mov ebx, edi; mov [rdx+8], rax; mov rax, [rbx+8]; add rax, 1'),
+   ('spill_both32', 'mov [rsp+8], rdi; mov edx, [rsp+8]; mov rcx, [rsp+8]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1; mov rbx, [rcx+64]'),
+   ('spill_both64', 'mov [rsp+8], edi; mov rdx, [rsp+8]; mov ecx, [rsp+8]; mov ebx, edi; mov [rdx+8], rax; mov rax, [rbx+8]; add rax, 1; mov r9, [rcx+64]'),
    ('load_twice', 'mov rdx, [rbx+8]; lea rcx, [rbx+8]; mov rdi, [rcx]; mov [rdx], rax; mov rax, [rdi]; add rax, 1'),
    ('load_twice_store', 'mov rdx, [rbx]; mov [rdx+8], rax; mov rdi, [rbx]; mov rax, [rdi+8]; add rax, 1'),
    ('list', 'mov rdi, [rdi+8]; add qword ptr [rdi+16], 1; mov rax, [rdi+16]'),
