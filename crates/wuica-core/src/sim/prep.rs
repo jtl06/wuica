@@ -1397,7 +1397,7 @@ impl Prep {
             let vec_load_part = vec_part && p.is_load_uop;
             let vec_internal = vec_part
                 && !p.is_load_uop
-                && !p.output_operands.iter().any(|&o| matches!(list.operands.get(o as usize), Some(Operand::Flag { .. })));
+                && !p.output_operands.iter().any(|&o| matches!(list.operands.get(o as usize), Some(Operand::Flag { .. } | Operand::Reg { .. })));
             let mut flags = 0;
             for (b, f) in [
                 (vec_load_part, pf::VEC_LOAD_PART),
