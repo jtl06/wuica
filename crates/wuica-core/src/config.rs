@@ -287,6 +287,12 @@ pub struct UArchConfig {
     /// behind them as uops with the ports they would use if they were executed (NOPs do not count)
     #[serde(rename = "portRankEliminated", default)]
     pub port_rank_eliminated: bool,
+    /// load buffer and store buffer (None: no limit): every load uop holds an entry of the first and every store one of the second from
+    /// issue to retirement; no group is issued while the loads (stores) of the next `issueWidth` uops of the queue do not fit
+    #[serde(rename = "loadBufferSize", default)]
+    pub load_buffer_size: Option<i64>,
+    #[serde(rename = "storeBufferSize", default)]
+    pub store_buffer_size: Option<i64>,
     /// a load uop of a vector instruction that is issued on its own (an instruction without micro-fusion, or an unlaminated one)
     /// allocates a vector register for the loaded value (counts toward `vecRegFileSize`)
     #[serde(rename = "splitLoadAllocatesReg", default)]

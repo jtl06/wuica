@@ -186,6 +186,9 @@ pub(crate) struct RegFiles {
     pub gpr_frees: VecDeque<(i64, i64)>,
     /// `ReorderBuffer.clock`: the cycle of its last `cycle` (-1 before the first)
     pub clock: i64,
+    /// entries of the load and store buffers in use (`loadBufferSize`, `storeBufferSize`)
+    pub n_loads: i64,
+    pub n_stores: i64,
 }
 
 impl RegFiles {
@@ -197,6 +200,8 @@ impl RegFiles {
             vec_frees: VecDeque::new(),
             gpr_frees: VecDeque::new(),
             clock: -1,
+            n_loads: 0,
+            n_stores: 0,
         }
     }
 
@@ -1308,6 +1313,19 @@ impl<'a> Sim<'a> {
         if self.rob.len() as i64 + w > self.cfg.rb_width {
             return true;
         }
+        if self.cfg.load_buffer_size.is_some() || self.cfg.store_buffer_size.is_some() {
+            let (mut l, mut s) = (self.regs.n_loads, self.regs.n_stores);
+            for &lam in self.idq.iter().take(w as usize) {
+                for u in self.lams[lam as usize].unfused_uops() {
+                    let prop = &self.prep.props[self.uops[u as usize].prop as usize];
+                    l += prop.has(pf::LOAD) as i64;
+                    s += prop.has(pf::STORE_DATA) as i64;
+                }
+            }
+            if self.cfg.load_buffer_size.is_some_and(|n| l > n) || self.cfg.store_buffer_size.is_some_and(|n| s > n) {
+                return true;
+            }
+        }
         if self.regs.enabled {
             let r = &mut self.regs;
             let c = r.clock + 1;
@@ -1352,9 +1370,21 @@ impl<'a> Sim<'a> {
         (v, g)
     }
 
+    /// the entries that a fused uop holds in the load buffer and in the store buffer
+    fn buffer_entries(&self, fused: u32) -> (i64, i64) {
+        let (mut l, mut s) = (0, 0);
+        for u in self.fused[fused as usize].unfused_uops() {
+            let prop = &self.prep.props[self.uops[u as usize].prop as usize];
+            l += prop.has(pf::LOAD) as i64;
+            s += prop.has(pf::STORE_DATA) as i64;
+        }
+        (l, s)
+    }
+
     /// `ReorderBuffer.cycle`
     fn rob_cycle(&mut self, clock: i64, new_uops: &[u32]) {
         self.regs.clock = clock;
+        let buffers = self.cfg.load_buffer_size.is_some() || self.cfg.store_buffer_size.is_some();
         // retireUops
         let mut n_retired_in_same_cycle = 0;
         for _ in 0..self.cfg.retire_width {
@@ -1363,6 +1393,11 @@ impl<'a> Sim<'a> {
                 self.fused[fused as usize].unfused_uops().all(|u| self.uops[u as usize].executed < clock as f64);
             if all_executed {
                 self.rob.pop_front();
+                if buffers {
+                    let (l, s) = self.buffer_entries(fused);
+                    self.regs.n_loads -= l;
+                    self.regs.n_stores -= s;
+                }
                 self.retire_queue.push_back(fused);
                 self.fused[fused as usize].retired = clock;
                 self.fused[fused as usize].retire_idx = n_retired_in_same_cycle;
@@ -1384,6 +1419,11 @@ impl<'a> Sim<'a> {
         // addUops
         for &fused in new_uops {
             self.rob.push_back(fused);
+            if buffers {
+                let (l, s) = self.buffer_entries(fused);
+                self.regs.n_loads += l;
+                self.regs.n_stores += s;
+            }
             if self.regs.enabled {
                 let (v, g) = self.reg_kinds(fused);
                 self.regs.n_vec += v;
