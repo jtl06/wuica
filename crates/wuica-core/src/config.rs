@@ -484,6 +484,9 @@ pub struct UArchConfig {
     /// (`clusterBypassDelay`)
     #[serde(rename = "clusterBypassDelay", default)]
     pub cluster_bypass_delay: i64,
+    /// the largest number of unlaminated uops that issue in a cycle (`unlaminatedPerCycle`; 0: no limit)
+    #[serde(rename = "unlaminatedPerCycle", default)]
+    pub unlaminated_per_cycle: i64,
     /// (instruction string, latency): the latencies between a general-purpose register operand and a vector register operand of
     /// these forms (`gprVecLatencyOverrides`)
     #[serde(rename = "gprVecLatencyOverrides", default)]

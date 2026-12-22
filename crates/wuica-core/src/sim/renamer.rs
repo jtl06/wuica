@@ -784,6 +784,7 @@ impl<'a> Sim<'a> {
     /// `Renamer.cycle`: writes the fused uops that are issued in this cycle to `renamer_uops` (which must be empty)
     pub(crate) fn renamer_cycle(&mut self, renamer_uops: &mut Vec<u32>) -> Result<(), SimError> {
         let cfg = self.cfg;
+        let mut n_unlaminated: i64 = 0;
         self.rn.renamer_active_cycle += 1;
         let active_cycle = self.rn.renamer_active_cycle;
 
@@ -863,6 +864,12 @@ impl<'a> Sim<'a> {
             }
             n_extra_slots += self.extra_issue_slots(lam);
             n_mem_ops += self.lam_mem_ops(lam);
+            if fused_uops.len() > 1 {
+                if cfg.unlaminated_per_cycle != 0 && n_unlaminated >= cfg.unlaminated_per_cycle {
+                    break;
+                }
+                n_unlaminated += 1;
+            }
             if cfg.unlaminated_start_entries != 0 && fused_uops.len() > 1 && n_entries >= cfg.unlaminated_start_entries {
                 break; // unlaminatedStartEntries
             }
