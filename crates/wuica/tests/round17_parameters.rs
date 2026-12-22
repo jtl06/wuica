@@ -1,6 +1,6 @@
 //! The second and the third set of round-17 parameters: each one, alone (with the parameters that it needs), changes the throughput of a
 //! short loop in the direction of its rule. No values are compared: those are in the case files and fixtures, which are made from the
-//! reference.
+//! reference. For the rules without a parameter, short loops whose prediction has to be near the measured value.
 //! Needs `data/` (`tools/export_data.py`); the parameters are set here, whatever the exported configurations have.
 
 use serde_json::Value;
@@ -85,6 +85,32 @@ const CASES: &[(&str, &str, &str, &str, &str, Change)] = &[
     ("ICX", "intDividerPortCyclesBySize", r#"[0, 0, 1]"#, r#"{"intDividerPort": "1"}"#, "c4e27940c949f7fac4e27940c948ffc975ee", Slower),
     ("ICX", "mulHighSecondUop", r#"true"#, r#"{"RSWidth": 24}"#, "c44293f6e6480fa4d8054883c305c44293f6e64883c3054883c30548ffc975e0", Faster),
     ("ZEN3", "noStackSyncUops", r#"true"#, r#"{}"#, "41544989e1415c4989e048ffc975f1", Faster),
+    ("ADL-P", "idiomWritesFlags", r#"true"#, r#"{}"#, "4d0fafd34d39ea4531c04983d30048ffc975ed", Faster),
+    ("ICX", "idiomWritesFlags", r#"true"#, r#"{}"#, "4d0fafca4983c1014531c04983d3004d0fafd348ffc975e8", Faster),
+    ("ICX", "storeForwardHiddenStores", r#"true"#, r#"{"storeForwardFailCommit": [7, 16, 7]}"#, "488906880e8b460448ffc975f3", Slower),
+    ("ICX", "zmmPortsKeepOrder", r#"true"#, r#"{"aesBypassDelay": 0, "vecBypassCosts": [[0, 0, 0, 1, 2, 3], [0, 0, 0, 2, 2, 3], [0, 0, 0, 1, 2, 0], [0, 0, 1, 1, 2, 1], [0, 0, 1, 1, 2, 2], [0, 0, 0, 1, 1, 0], [1, 1, 1, 3, 1, 4]]}"#, "c58a5adb62d11548feee49ffcf75f1", Slower),
+    // (eliminated vector moves)
+    ("ADL-P", "portRankEliminated", r#"true"#, r#"{"portRankWindow": 2}"#, "c5d9dbcfc57928c6c4c159fee7c531dec148ffc975ea", Faster),
+];
+
+/// Rules without a parameter of their own: (CPU, the parameters that the loop needs, loop, bounds of its throughput, which hold the value
+/// measured on this CPU; without the rule the prediction is outside)
+#[rustfmt::skip]
+const SHARED: &[(&str, &str, &str, (f64, f64))] = &[
+    // a CALL stores 64 bits: call; mov rbx, [rsp+1]; add rsp, 8 (measured 16.0)
+    ("ADL-P", r#"{"storeForwardFailCommit": [7, 14, 7]}"#, "e800000000488b5c24014883c40848ffc975ed", (14.0, 18.0)),
+    // PUSH of 16 bits: push r14w; mov rbx, [rsp+2]; add rsp, 2 (1.0)
+    ("ADL-P", r#"{"storeForwardFailCommit": [7, 14, 7]}"#, "664156488b5c24024883c40248ffc975ef", (0.9, 1.1)),
+    // POP moves RSP by a constant: 8 x pop; sub rsp, 64 (2.67), and pop rax; 5 x mov r8, [rsp-8]; sub rsp, 8 (3.02)
+    ("ADL-P", r#"{"loadBanks": 1}"#, "585b585b585b585b4883ec4048ffc975ef", (2.6, 2.75)),
+    ("ADL-P", r#"{"loadBanks": 1}"#, "584c8b4424f84c8b4424f84c8b4424f84c8b4424f84c8b4424f84883ec0848ffc975dd", (2.9, 3.1)),
+    // the bank of a gather does not depend on the position of the code: a gather and two loads of the same bank (3.03)
+    ("ADL-P", r#"{"loadBanks": 1}"#, "c5797ffac4e26990040f488b8780000000488b978000000048ffc975e3", (2.9, 3.1)),
+    // two operands relative to RIP with equal displacements: mov [rip+256], r11; mov rbx, [rip+256]; add r11, rbx (19.2 with an overlap of 1 byte)
+    ("ADL-P", r#"{"storeForwardFailCommit": [7, 14, 7]}"#, "4c891d00010000488b1d000100004901db48ffc975ea", (18.0, 21.0)),
+    // storeForwardAppend: an ordinary store before two appends (ZEN3: 9.0 to 9.8), and one between the load and the append store (7.5 to 8.1)
+    ("ZEN3", r#"{"storeForwardAppend": true}"#, "4c8936440fb6264d01e74c893e440fb6174c01d6440fb6264d01e74c893e440fb6174c01d648ffc975d6", (8.5, 10.0)),
+    ("ADL-P", r#"{"storeForwardAppend": true}"#, "440fb6264d09ec4c892e4c89264c8b174c01d648ffc975e8", (6.5, 8.1)),
 ];
 
 fn root() -> &'static str {
@@ -109,6 +135,20 @@ fn throughput(uarch: &Value, table: &str, cpu: &str, set: &Value, hex: &str) -> 
     let mut request = Request::new(cpu);
     request.hex = hex.to_string();
     engine.analyze(&request).unwrap().tp
+}
+
+#[test]
+fn the_shared_rules_hold() {
+    let read = |file: &str| std::fs::read_to_string(format!("{}/data/{file}", root())).expect("run tools/export_data.py");
+    let uarch = json(&read("uarch.json"));
+    let mut wrong = Vec::new();
+    for &(cpu, needs, hex, (low, high)) in SHARED {
+        let tp = throughput(&uarch, &read(&format!("arch/{cpu}.json")), cpu, &json(needs), hex);
+        if !(low..=high).contains(&tp) {
+            wrong.push(format!("{cpu} {hex}: {tp}, not {low} to {high}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
