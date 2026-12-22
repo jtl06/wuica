@@ -846,6 +846,13 @@ impl<'a> Sim<'a> {
         let ii = self.prep.props[prop_id].instr as usize;
         let prop_flags = self.prep.props[prop_id].flags;
 
+        if cfg.folded_narrow_move_executes && self.uops[u as usize].eliminated {
+            let info = &self.prep.info[ii];
+            let narrow = info.has(inf::OUT_REG0_IS_32);
+            if narrow && info.in_reg0.is_some_and(|k| self.rn.folded_width[k as usize].is_some()) {
+                self.uops[u as usize].eliminated = false;
+            }
+        }
         if self.uops[u as usize].eliminated {
             let info = &self.prep.info[ii];
             let is_32bit_move = info.has(inf::OUT_REG0_IS_32);

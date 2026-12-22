@@ -202,6 +202,9 @@ pub struct UArchConfig {
     /// 'movzx r32, r8' from SPL, BPL, SIL, DIL and R12B to R15B is executed (`movzxLow4NotEliminated`)
     #[serde(rename = "movzxLow4NotEliminated", default)]
     pub movzx_low4_not_eliminated: bool,
+    /// a 32-bit move or movzx of a register whose value was computed by the renamer ('add rax, 1') is executed
+    #[serde(rename = "foldedNarrowMoveExecutes", default)]
+    pub folded_narrow_move_executes: bool,
     /// store-forwarding delay for the loads of load-op instructions (other uops, no memory output), `loadOpForwardDelay` (None:
     /// `storeForwardDelay`; also in data exported before the field existed)
     #[serde(rename = "loadOpForwardDelay", default)]

@@ -1256,6 +1256,17 @@ fn known_instr(
         let lat = lat_data.get(inp, out, None).unwrap_or(1).max(1);
         lat_data.to_mut().set(inp, out, None, lat);
     }
+    if config.folded_narrow_move_executes && may_be_eliminated && entry.string.contains("(R32, R") {
+        // foldedNarrowMoveExecutes: what the uop does if the renamer does not eliminate it
+        let is_empty = match &port_data {
+            Ports::Dict(id) => dicts.is_empty(*id),
+            Ports::New(dict) => dict.is_empty(),
+        };
+        if is_empty {
+            port_data = Ports::New(vec![(uarch.alu_ports[&config.name].concat(), 1)]);
+        }
+        lat_data.to_mut().set(instr_input_reg_operands[0].0, instr_output_reg_operands[0].0, None, 1);
+    }
     let lat_data: &LatData = &lat_data;
 
     let mut input_reg_operands = Vec::new();
