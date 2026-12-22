@@ -414,7 +414,8 @@ fn bank_limited_loads(
     same_alignment: bool,
     alignment_offset: i64,
 ) -> Vec<bool> {
-    // (address registers, offset, stride) of an access of instruction i, whose next instruction is at next_addr; None: not known
+    // (address registers, offset, stride) of an access of instruction i, whose next instruction is at next_addr; None: not known. The
+    // index of a gather counts as a register that does not change, with the value 0: all its elements in one bank
     let address = |i: usize, next_addr: i64, m: &MemAddr| -> Option<(Vec<(String, i64)>, i64, i64)> {
         let (mut regs, mut offset, mut stride) = (Vec::new(), m.disp.unwrap_or(0), 0);
         let base = m.base.as_deref().filter(|b| !b.is_empty()).map(|b| (b, 1));
@@ -427,7 +428,8 @@ fn bank_limited_loads(
                     stride += c * end[k].1;
                 }
                 Some(_) => return None,
-                None => offset += next_addr, // RIP
+                None if r == "RIP" => offset += next_addr,
+                None => {}
             }
         }
         regs.sort();
