@@ -571,6 +571,10 @@ pub struct UArchConfig {
     /// cycles; after that, the port waits for it (None: no limit; `wbMaxOvertakes`)
     #[serde(rename = "wbMaxOvertakes", default)]
     pub wb_max_overtakes: Option<i64>,
+    /// an instruction without a uop that writes flags (CMP, SUB or XOR of a register with itself) gives them at once; else a reader waits
+    /// for the flags of the instruction before it, as in uiCA (`idiomWritesFlags`)
+    #[serde(rename = "idiomWritesFlags", default)]
+    pub idiom_writes_flags: bool,
     /// `fastAddBypassDelay`: if true, a consumer that is not a fast FP add/sub gets all of its inputs that much later when any of its
     /// register inputs was written by one; if false, only the input that the add/sub wrote is late (`fastAddDelaysAllInputs`)
     #[serde(rename = "fastAddDelaysAllInputs", default)]

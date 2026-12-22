@@ -1277,6 +1277,13 @@ impl<'a> Sim<'a> {
                 let r = self.new_renamed_operand(u, -1, 1);
                 dict_set(&mut self.rn.cur_instr_rnd_rename_dict, out_key, RenameDictEntry { renamed_op: r, renamed_by_elim_32bit_move: false });
             }
+            if self.prep.info[ii].folded_input_reg.is_none() {
+                for key in self.prep.info[ii].renamer_flags.into_iter().filter(|&k| k != KEY_NONE) {
+                    // idiomWritesFlags
+                    let r = self.new_renamed_operand(u, -1, 1);
+                    dict_set(&mut self.rn.cur_instr_rnd_rename_dict, key, RenameDictEntry { renamed_op: r, renamed_by_elim_32bit_move: false });
+                }
+            }
         }
 
         if prop_flags & pf::ENDS_INSTR != 0 {

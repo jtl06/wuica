@@ -627,6 +627,8 @@ pub(crate) struct InstrInfo {
     pub is_unsplit_pair: bool,
     /// XCHG of two registers without a uop: they swap their renamed operands
     pub swaps_names: bool,
+    /// `idiomWritesFlags`: the flags that the renamer writes for an instruction without a uop (KEY_NONE: none)
+    pub renamer_flags: [Key; 2],
     /// a widening multiply (`extraUops`), an instruction with FP micro-ops that reads no general-purpose register, or one with more ALU
     /// micro-ops than issue slots (BSF): its ALU micro-ops (other than those of ALU1) stand for result slots or for lost cycles and have no
     /// place in an integer queue (`queueBinding`)
@@ -1608,6 +1610,14 @@ impl Prep {
                 let one_slot = is_vector || plain_load || s.starts_with("NOP") || s.starts_with("PREFETCH");
                 extra_issue_slots = i64::from(!one_slot && (base_and_index || rmw || s.starts_with("CMOV") || fused));
             }
+            let mut renamer_flags = [KEY_NONE; 2];
+            if config.idiom_writes_flags && instr.uops == 0 && instr.folded_input_reg.is_none() {
+                for (key, &op) in renamer_flags.iter_mut().zip(&instr.output_flag_operands) {
+                    if let Some(Operand::Flag { flags }) = list.operands.get(op as usize) {
+                        *key = keys.intern(flags);
+                    }
+                }
+            }
             let out_regs_start = idx(out_reg_list.len());
             out_reg_list.extend(out_regs.iter().map(|r| (r.0, r.1)));
             let in_regs_start = idx(in_reg_list.len());
@@ -1638,6 +1648,7 @@ impl Prep {
                 gpr_to_vec: (config.gpr_to_vec_one_per_cycle || config.gpr_to_vec_no_fp_entry) && moves_gpr_to_vec(list, instr),
                 has_unqueued_uops: !config.queue_binding.is_empty() && has_unqueued_uops(config, list, instr),
                 is_unsplit_pair: config.unsplit_pairs && instr.retire_slots == 2 && instr.uops_ms == 0,
+                renamer_flags,
                 swaps_names: s.starts_with("XCHG (") && instr.uops == 0 && out_regs.len() == 2 && out_regs[0].0 != out_regs[1].0,
                 op_cache_two_slots: super::op_cache::takes_two_slots(list, instr),
                 op_cache_miss_fields: super::op_cache::fields(instr),
