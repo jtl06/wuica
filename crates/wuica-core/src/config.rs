@@ -141,6 +141,10 @@ pub struct UArchConfig {
     /// (`storeCommitRule`, see [`crate::store_commit`])
     #[serde(rename = "storeCommitRule", default)]
     pub store_commit_rule: Option<(i64, i64, i64, i64)>,
+    /// with `storeCommitRule`: the loads of an iteration need cycles besides those in which a run waits that writes only a part of a unit
+    /// (`storeCommitBlocksLoads`)
+    #[serde(rename = "storeCommitBlocksLoads", default)]
+    pub store_commit_blocks_loads: bool,
     #[serde(rename = "opCacheEntryOps")]
     pub op_cache_entry_ops: i64,
     #[serde(rename = "opCacheMaxFields")]

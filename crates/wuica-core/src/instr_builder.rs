@@ -66,7 +66,9 @@ pub fn try_build_instructions(
         // (the reference does this at the end of getInstructions; here after the budget)
         let mut list = InstrList { operands, instrs };
         if let Some(first) = list.instrs.iter().position(|i| !i.output_mem_operands.is_empty()) {
-            list.instrs[first].store_commit_cycles = crate::store_commit::cycles_per_iteration(&list, rule, alignment_offset);
+            let blocks_loads = config.store_commit_blocks_loads;
+            list.instrs[first].store_commit_cycles =
+                crate::store_commit::cycles_per_iteration(&list, rule, blocks_loads, alignment_offset);
         }
         InstrList { operands, instrs } = list;
     }
