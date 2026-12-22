@@ -555,8 +555,15 @@ impl<'a> Sim<'a> {
             {
                 continue;
             }
-            if cfg.gpr_read_ports != 0 {
-                // (the oldest ready uop counts, also if the budget or a write-back conflict then lets a younger one or none go)
+            // gprReadPorts: the uops of a port with write-back conflicts are checked when one is chosen
+            let wb_reads: Vec<(u32, i64)> = if cfg.gpr_read_ports != 0 && s.wb_slot[port] != NONE {
+                let uops: Vec<u32> = s.ready_queue[port].iter().map(|&Reverse(u)| u).collect();
+                uops.into_iter().map(|u| (u, self.n_gpr_reads(u, clock))).collect()
+            } else {
+                Vec::new()
+            };
+            if cfg.gpr_read_ports != 0 && self.sched.wb_slot[port] == NONE {
+                let s = &self.sched;
                 let queue = if use_div_queue { &s.ready_div_uops } else { &s.ready_queue[port] };
                 let Some(&Reverse(u)) = queue.peek() else { continue };
                 let n = self.n_gpr_reads(u, clock);
@@ -612,6 +619,12 @@ impl<'a> Sim<'a> {
                         }
                     };
                     if free {
+                        if let Some(&(_, n)) = wb_reads.iter().find(|r| r.0 == u) {
+                            if n > gpr_reads_left {
+                                break;
+                            }
+                            gpr_reads_left -= n;
+                        }
                         chosen = Some(u);
                         if let Some(c) = wb_cycle {
                             *taken.entry(c).or_insert(0) |= 1u8 << cls;
