@@ -286,6 +286,7 @@ pub(crate) struct SFused {
     pub issued: i64,
     pub retired: i64,
     pub retire_idx: i64,
+    pub holds: Holds,
 }
 
 impl SFused {
@@ -293,6 +294,32 @@ impl SFused {
     pub fn unfused_uops(&self) -> std::ops::Range<u32> {
         self.first_uop..self.first_uop + self.n_uops
     }
+}
+
+/// What the issue logic asks about a laminated uop in every cycle; it depends only on the properties of its uops
+/// ([`prep::Prep::lam_counts`]).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct LamCounts {
+    /// its load uops and store-data uops
+    pub loads: u16,
+    pub stores: u16,
+    /// its uops on the load ports (`memOpsPerGroup`; the store address of a read-modify-write has ports of its own and does not count)
+    pub mem_ops: u16,
+    /// the issue slots besides those of its fused uops (`twoSlotIndexedMem`)
+    pub extra_slots: u8,
+    /// `unsplitPairs`: it needs at least two slots
+    pub pair: bool,
+}
+
+/// What a fused uop holds from issue to retirement ([`prep::Prep::fused_holds`]).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Holds {
+    /// entries of the load buffer and of the store buffer
+    pub loads: u16,
+    pub stores: u16,
+    /// registers of the vector and of the general-purpose register file (0 or 1 each)
+    pub vec: u8,
+    pub gpr: u8,
 }
 
 /// The simulation state of a laminated-domain uop (`LaminatedUop`).
@@ -305,6 +332,7 @@ pub(crate) struct SLam {
     /// UNSET or a cycle
     pub added_to_idq: i64,
     pub uop_source: Option<UopSource>,
+    pub counts: LamCounts,
 }
 
 impl SLam {
@@ -549,9 +577,11 @@ impl<'a> Sim<'a> {
     pub(crate) fn wrap_uop(&mut self, uop: u32) -> u32 {
         let lam = idx(self.lams.len());
         let fused = idx(self.fused.len());
-        self.fused.push(SFused { first_uop: uop, n_uops: 1, laminated_uop: lam, issued: UNSET, retired: UNSET, retire_idx: UNSET });
+        let holds = self.prep.fused_holds(&self.uops[uop as usize..uop as usize + 1]);
+        self.fused.push(SFused { first_uop: uop, n_uops: 1, laminated_uop: lam, issued: UNSET, retired: UNSET, retire_idx: UNSET, holds });
         self.uops[uop as usize].fused_uop = fused;
-        self.lams.push(SLam { first_fused_uop: fused, n_fused_uops: 1, first_uop: uop, n_uops: 1, added_to_idq: UNSET, uop_source: None });
+        let counts = self.prep.lam_counts(&self.uops[uop as usize..uop as usize + 1]);
+        self.lams.push(SLam { first_fused_uop: fused, n_fused_uops: 1, first_uop: uop, n_uops: 1, added_to_idq: UNSET, uop_source: None, counts });
         lam
     }
 

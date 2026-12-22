@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 use super::store_search::{CanonicalStores, StoreOrder};
 use super::prep::{inf, pf, AvKind, Key, MemAddrInfo, KEY_NONE, NONE};
 use super::idx;
-use super::{crash, FxHashMap, InitPolicy, RenamedOperand, SFused, SLam, Sim, SimError, READY_UNSET, UNSET};
+use super::{crash, FxHashMap, InitPolicy, LamCounts, RenamedOperand, SFused, SLam, Sim, SimError, READY_UNSET, UNSET};
 use crate::config::Slots;
 use crate::model::InstrList;
 
@@ -722,31 +722,13 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// the memory operations of a laminated uop: its micro-ops on the load ports (`memOpsPerGroup`; the store address of a
-    /// read-modify-write has ports of its own and does not count)
-    fn lam_mem_ops(&self, lam: u32) -> i64 {
-        if self.cfg.mem_ops_per_group == 0 {
-            return 0;
-        }
-        let l = &self.lams[lam as usize];
-        (l.first_uop..l.first_uop + l.n_uops)
-            .filter(|&u| self.prep.props[self.uops[u as usize].prop as usize].port_mask & self.sched.agu_mask != 0)
-            .count() as i64
-    }
-
     /// whether a laminated uop does not fit into an issue group that has `n_slots` slots and `n_mem_ops` memory operations taken
+    #[inline]
     fn group_is_full(&self, lam: u32, n_slots: i64, n_mem_ops: i64) -> bool {
-        let cfg = self.cfg;
-        let n = self.lam_mem_ops(lam);
-        let pair = self.first_instr_info(lam).is_some_and(|i| i.is_unsplit_pair);
-        let slots = (self.lams[lam as usize].n_fused_uops as i64 + self.extra_issue_slots(lam)).max(if pair { 2 } else { 0 });
-        n_slots + slots > cfg.issue_width || (n != 0 && n_mem_ops != 0 && n_mem_ops + n > cfg.mem_ops_per_group)
-    }
-
-    /// the information on the instruction of which the laminated uop has the first uop
-    fn first_instr_info(&self, lam: u32) -> Option<&crate::sim::prep::InstrInfo> {
-        let prop = &self.prep.props[self.uops[self.lams[lam as usize].first_uop as usize].prop as usize];
-        prop.has(pf::FIRST).then(|| &self.prep.info[prop.instr as usize])
+        let l = &self.lams[lam as usize];
+        let n = l.counts.mem_ops as i64;
+        let slots = (l.n_fused_uops as i64 + l.counts.extra_slots as i64).max(if l.counts.pair { 2 } else { 0 });
+        n_slots + slots > self.cfg.issue_width || (n != 0 && n_mem_ops != 0 && n_mem_ops + n > self.cfg.mem_ops_per_group)
     }
 
     /// whether the next issue group has more loads than the load queue has free entries (`loadQueueSize`): then the whole group
@@ -756,6 +738,11 @@ impl<'a> Sim<'a> {
         if cfg.load_queue_size == 0 {
             return false;
         }
+        // (`load_queue_used` is an upper bound as long as the freed entries are not subtracted)
+        let most = cfg.issue_width * self.prep.max_lam_loads;
+        if self.sched.load_queue_used + most <= cfg.load_queue_size {
+            return false;
+        }
         while self.sched.load_queue_free.peek().is_some_and(|&Reverse(c)| c <= clock) {
             self.sched.load_queue_free.pop();
             self.sched.load_queue_used -= 1;
@@ -763,22 +750,15 @@ impl<'a> Sim<'a> {
         let (mut n_slots, mut n_mem_ops, mut n_loads) = (0, 0, 0);
         for i in 0..self.idq.len() {
             let lam = self.idq[i];
-            let l = &self.lams[lam as usize];
-            let (first, n_uops, n_fused) = (l.first_uop, l.n_uops, l.n_fused_uops);
             if self.group_is_full(lam, n_slots, n_mem_ops) {
                 break;
             }
-            n_slots += n_fused as i64 + self.extra_issue_slots(lam);
-            n_mem_ops += self.lam_mem_ops(lam);
-            n_loads +=
-                (first..first + n_uops).filter(|&u| self.prep.props[self.uops[u as usize].prop as usize].has(pf::LOAD)).count() as i64;
+            let l = &self.lams[lam as usize];
+            n_slots += l.n_fused_uops as i64 + l.counts.extra_slots as i64;
+            n_mem_ops += l.counts.mem_ops as i64;
+            n_loads += l.counts.loads as i64;
         }
         n_loads != 0 && self.sched.load_queue_used + n_loads > cfg.load_queue_size
-    }
-
-    /// `twoSlotIndexedMem`: the issue slots of a laminated uop besides those of its fused uops
-    fn extra_issue_slots(&self, lam: u32) -> i64 {
-        self.first_instr_info(lam).map_or(0, |i| i.extra_issue_slots)
     }
 
     /// `Renamer.cycle`: writes the fused uops that are issued in this cycle to `renamer_uops` (which must be empty)
@@ -797,7 +777,7 @@ impl<'a> Sim<'a> {
         let mut n_entries: i64 = 0;
         while let Some(&lam) = self.idq.front() {
             let first_unfused_uop = self.lams[lam as usize].first_uop;
-            if !cfg.microcode_dispatch.is_empty() {
+            if self.prep.any_microcode_dispatch {
                 let inst = self.uops[first_unfused_uop as usize].instr_instance;
                 let ii = self.prep.props[self.uops[first_unfused_uop as usize].prop as usize].instr as usize;
                 let (cycles, slots) = self.prep.info[ii].microcode_dispatch;
@@ -828,7 +808,8 @@ impl<'a> Sim<'a> {
                         let u = self.new_uop(merge_prop, inst);
                         let merge_lam = idx(self.lams.len());
                         let merge_uop = idx(self.fused.len());
-                        self.fused.push(SFused { first_uop: u, n_uops: 1, laminated_uop: merge_lam, issued: UNSET, retired: UNSET, retire_idx: UNSET });
+                        let holds = self.prep.fused_holds(&self.uops[u as usize..u as usize + 1]);
+                        self.fused.push(SFused { first_uop: u, n_uops: 1, laminated_uop: merge_lam, issued: UNSET, retired: UNSET, retire_idx: UNSET, holds });
                         self.uops[u as usize].fused_uop = merge_uop;
                         renamer_uops.push(merge_uop);
                         self.lams.push(SLam {
@@ -838,6 +819,7 @@ impl<'a> Sim<'a> {
                             n_uops: 1,
                             added_to_idq: UNSET,
                             uop_source: None,
+                            counts: LamCounts::default(), // (it never waits in the IDQ)
                         });
                         self.reg_merge_uops.push((inst, merge_lam));
                     }
@@ -862,8 +844,8 @@ impl<'a> Sim<'a> {
                 }
                 n_branches += 1;
             }
-            n_extra_slots += self.extra_issue_slots(lam);
-            n_mem_ops += self.lam_mem_ops(lam);
+            n_extra_slots += self.lams[lam as usize].counts.extra_slots as i64;
+            n_mem_ops += self.lams[lam as usize].counts.mem_ops as i64;
             if fused_uops.len() > 1 {
                 if cfg.unlaminated_per_cycle != 0 && n_unlaminated >= cfg.unlaminated_per_cycle {
                     break;

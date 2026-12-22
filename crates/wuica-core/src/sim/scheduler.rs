@@ -7,7 +7,7 @@ use super::idx;
 use super::{crash, opt, FxHashMap, Sim, SimError, NO_PORT};
 use crate::config::UArchConfig;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap, VecDeque};
+use std::collections::{BinaryHeap, VecDeque};
 
 /// the rule of `addNewUops` for uops with more than one port
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -66,6 +66,8 @@ pub(crate) struct Scheduler {
     uops_dispatched_in_prev_cycle: Vec<u32>,
     /// heaps of uop indices
     ready_queue: Vec<BinaryHeap<Reverse<u32>>>,
+    /// the ports whose ready queue is not empty
+    ready_mask: u32,
     ready_div_uops: BinaryHeap<Reverse<u32>>,
     /// the uops that wait for the integer divider, and the cycle in which it is free again (`intDividerPort`)
     ready_int_div_uops: BinaryHeap<Reverse<u32>>,
@@ -126,8 +128,9 @@ pub(crate) struct Scheduler {
     queue_count: Vec<i64>,
     /// `wbTaken` (`wbConflictPorts`): port index -> index into `wb_taken`, or NONE
     wb_slot: Vec<u32>,
-    /// the result cycles taken on each port of `wbConflictPorts`: cycle -> the classes (bit c: class c) of the uops that claimed it
-    wb_taken: Vec<BTreeMap<i64, u8>>,
+    /// the result cycles taken on each port of `wbConflictPorts`: (cycle, the classes (bit c: class c) of the uops that claimed it), a ring
+    /// indexed by the cycle that is longer than every latency
+    wb_taken: Vec<Vec<(i64, u8)>>,
     /// reused buffer: the sorted ready queue of a port with write-back conflicts
     wb_sorted_buf: Vec<u32>,
     /// `vecStoreBudget`
@@ -282,6 +285,7 @@ impl Scheduler {
             names,
             uops_dispatched_in_prev_cycle: Vec::new(),
             ready_queue: (0..n_ports).map(|_| BinaryHeap::new()).collect(),
+            ready_mask: 0,
             ready_div_uops: BinaryHeap::new(),
             ready_int_div_uops: BinaryHeap::new(),
             int_div_free: i64::MIN,
@@ -332,7 +336,10 @@ impl Scheduler {
             wb_slot: (0..n_ports)
                 .map(|p| cfg.wb_conflict_ports.as_bytes().iter().position(|&c| c == prep.ports[p]).map_or(NONE, |i| i as u32))
                 .collect(),
-            wb_taken: cfg.wb_conflict_ports.chars().map(|_| BTreeMap::new()).collect(),
+            wb_taken: {
+                let longest = prep.props.iter().flat_map(|p| [p.wb_lat, p.wb_gpr_lat]).filter(|&l| l != NO_WB).max().unwrap_or(0).max(0);
+                vec![vec![(i64::MIN, 0); (longest as usize + 1).next_power_of_two()]; cfg.wb_conflict_ports.len()]
+            },
             wb_sorted_buf: Vec::new(),
             budget128: 0,
             wb_waits: FxHashMap::default(),
@@ -387,6 +394,7 @@ impl<'a> Sim<'a> {
                         return Err(crash("KeyError: None (readyQueue)"));
                     }
                     self.sched.ready_queue[port as usize].push(Reverse(u));
+                    self.sched.ready_mask |= 1 << port;
                 }
             }
         }
@@ -427,34 +435,34 @@ impl<'a> Sim<'a> {
     /// whether uops for the port (index) wait in the FP scheduler (`fpSchedulerSize`, `fpSchedulerPorts`)
     #[inline]
     fn is_fp_scheduler_port(&self, port: usize) -> bool {
-        self.cfg.fp_scheduler_size != 0 && self.cfg.fp_scheduler_ports.as_bytes().contains(&self.prep.ports[port])
+        self.prep.fp_scheduler_mask & 1 << port != 0
     }
 
-    /// `Scheduler.nGPRReads` (`gprReadPorts`): the general-purpose registers that the uop reads from the register file if it is
+    /// `Scheduler.nGPRReads` (`gprReadPorts`): the general-purpose registers that the ready uop reads from the register file if it is
     /// dispatched in this cycle
     #[inline(never)]
-    fn n_gpr_reads(&mut self, u: u32, clock: i64) -> i64 {
-        let uop = &self.uops[u as usize];
-        let ren = uop.ren as usize;
-        let prop = &self.prep.props[uop.prop as usize];
-        let (start, n) = (prop.in_keys.0 as usize, uop.n_in as usize);
+    fn n_gpr_reads(prep: &Prep, uop: &super::SUop, ren_lists: &[u32], ren_ops: &[super::RenamedOperand], clock: i64) -> i64 {
+        let prop = &prep.props[uop.prop as usize];
+        let (n, ren) = (uop.n_in as usize, uop.ren as usize);
+        let (keys, inputs) = (&prep.in_key_list[prop.in_keys.0 as usize..][..n], &ren_lists[ren..ren + n]);
         let is_store_data = prop.has(pf::STORE_DATA);
         let is_alu = !prop.has(pf::LOAD | pf::STORE_ADDR | pf::STORE_DATA);
+        // (memory and pseudo operands have KEY_NONE)
+        let is_gpr = |i: usize| prep.keys.info[keys[i].key as usize].is_gpr;
         let mut reads = 0;
         for i in 0..n {
-            // (memory and pseudo operands have KEY_NONE)
-            let is_gpr = |i: usize| self.prep.keys.info[self.prep.in_key_list[start + i].key as usize].is_gpr;
             // (the same renamed operand counts once)
-            let r = self.ren_lists[ren + i];
-            if !is_gpr(i) || (0..i).any(|j| self.ren_lists[ren + j] == r && is_gpr(j)) {
+            let r = inputs[i];
+            if !is_gpr(i) || (0..i).any(|j| inputs[j] == r && is_gpr(j)) {
                 continue;
             }
-            if self.ren_ops[r as usize].uop != NONE {
-                if let Some(ready) = self.get_ready_cycle(r) {
-                    // the value of a zero idiom, or one that becomes ready in this cycle (bypass)
-                    if (ready < 0 && !is_store_data) || (is_alu && ready >= clock) {
-                        continue;
-                    }
+            let op = &ren_ops[r as usize];
+            if op.uop != NONE {
+                // (the ready cycles of the inputs of a ready uop are known)
+                debug_assert!(op.ready != super::READY_UNSET);
+                // the value of a zero idiom, or one that becomes ready in this cycle (bypass)
+                if (op.ready < 0 && !is_store_data) || (is_alu && op.ready >= clock) {
+                    continue;
                 }
             }
             reads += 1;
@@ -465,11 +473,17 @@ impl<'a> Sim<'a> {
     /// `Scheduler.dispatchUops`
     fn dispatch_uops(&mut self, clock: i64) -> Result<(), SimError> {
         let cfg = self.cfg;
-        // the applicable ports (a mask of port indices)
-        let mut applicable = u32::MAX;
+        // the applicable ports (a mask of port indices): those for which a uop is ready
+        let mut applicable = self.sched.ready_mask;
+        let (div, int_div) = (&self.sched.ready_div_uops, &self.sched.ready_int_div_uops);
+        for (queue, port) in [(div, self.sched.names.divider), (int_div, self.sched.names.int_divider)] {
+            if port != NO_PORT && !queue.is_empty() {
+                applicable |= 1 << port;
+            }
+        }
         let (p2, p3, p4, p9) = (self.sched.names.p2, self.sched.names.p3, self.sched.names.p4, self.sched.names.p9);
 
-        if p4 != NO_PORT && p9 != NO_PORT {
+        if p4 != NO_PORT && p9 != NO_PORT && applicable >> p4 & applicable >> p9 & 1 != 0 {
             let (p4, p9) = (p4 as usize, p9 as usize);
             if let (Some(&Reverse(uop4)), Some(&Reverse(uop9))) = (self.sched.ready_queue[p4].peek(), self.sched.ready_queue[p9].peek()) {
                 // two stores can be executed in the same cycle if they access the same cache line
@@ -524,38 +538,44 @@ impl<'a> Sim<'a> {
         let port4 = p4 as usize;
         let mut uops_dispatched = std::mem::take(&mut self.sched.uops_dispatched_spare);
         uops_dispatched.clear();
-        // (in a cycle without a ready uop only the budgets change: long idle stretches are common in blocks that wait for one slow uop)
-        let idle = self.sched.ready_div_uops.is_empty()
-            && self.sched.ready_int_div_uops.is_empty()
-            && self.sched.ready_queue[..self.n_ports].iter().all(|q| q.is_empty());
         let b128 = !cfg.vec_store_budget.is_empty();
         if b128 {
             self.sched.budget128 = (self.sched.budget128 + cfg.vec_store_budget[0]).min(cfg.vec_store_budget[1]);
         }
         let mut gpr_reads_left = cfg.gpr_read_ports;
+        // gprReadPorts: the uops of a port with write-back conflicts are checked when one is chosen (not at all if the ports cannot use up
+        // the reads)
+        let count_reads = cfg.gpr_read_ports != 0 && applicable.count_ones() as i64 * self.prep.max_gpr_in > cfg.gpr_read_ports;
         // vecMemBudget: loads and stores before the operations (which wait for what is left), each by the age of the oldest ready uop
         let use_budget = self.prep.uses_budget;
         let mut budgets = self.sched.budgets;
         let mut port_order = [0u8; 32];
+        let mut n_visited = if use_budget { 0 } else { self.n_ports };
         if use_budget {
             for b in &mut budgets {
                 *b = (*b + cfg.vec_mem_budget).min(cfg.vec_mem_budget_cap);
             }
-        }
-        if use_budget && !idle {
             let key = |p: u8| (self.prep.p015 >> p & 1, self.sched.ready_queue[p as usize].peek().map_or(0, |&Reverse(u)| u));
-            for i in 0..self.n_ports {
+            for p in 0..self.n_ports as u8 {
+                if applicable & 1 << p == 0 {
+                    continue;
+                }
                 // (insertion sort of the few ports; stable)
-                let mut j = i;
-                while j > 0 && key(port_order[j - 1]) > key(i as u8) {
+                let mut j = n_visited;
+                let k = key(p);
+                while j > 0 && key(port_order[j - 1]) > k {
                     port_order[j] = port_order[j - 1];
                     j -= 1;
                 }
-                port_order[j] = i as u8;
+                port_order[j] = p;
+                n_visited += 1;
             }
         }
-        for i in 0..if idle { 0 } else { self.n_ports } {
-            let port = if use_budget { port_order[i] } else { self.sched.dispatch_order[i] } as usize;
+        if applicable == 0 {
+            n_visited = 0;
+        }
+        for i in 0..n_visited {
+            let port = if use_budget { port_order[i] as usize } else { self.sched.dispatch_order[i] as usize };
             if applicable & (1 << port) == 0 {
                 continue;
             }
@@ -585,28 +605,6 @@ impl<'a> Sim<'a> {
             {
                 continue;
             }
-            // gprReadPorts: the uops of a port with write-back conflicts are checked when one is chosen
-            let wb_reads: Vec<(u32, i64)> = if cfg.gpr_read_ports != 0 && s.wb_slot[port] != NONE {
-                let uops: Vec<u32> = s.ready_queue[port].iter().map(|&Reverse(u)| u).collect();
-                uops.into_iter().map(|u| (u, self.n_gpr_reads(u, clock))).collect()
-            } else {
-                Vec::new()
-            };
-            if cfg.gpr_read_ports != 0 && self.sched.wb_slot[port] == NONE {
-                let s = &self.sched;
-                let queue = match (use_int_div_queue, use_div_queue) {
-                    (true, _) => &s.ready_int_div_uops,
-                    (_, true) => &s.ready_div_uops,
-                    _ => &s.ready_queue[port],
-                };
-                let Some(&Reverse(u)) = queue.peek() else { continue };
-                let n = self.n_gpr_reads(u, clock);
-                if n > gpr_reads_left {
-                    continue;
-                }
-                gpr_reads_left -= n;
-            }
-            let s = &mut self.sched;
             let queue = match (use_int_div_queue, use_div_queue) {
                 (true, _) => &mut s.ready_int_div_uops,
                 (_, true) => &mut s.ready_div_uops,
@@ -618,8 +616,20 @@ impl<'a> Sim<'a> {
                 let prop = &self.prep.props[self.uops[u as usize].prop as usize];
                 (!use_budget || prop.budget.waits_for.map_or(true, |a| budgets[a as usize] > 0)) && !(b128_wait && prop.budget128.1)
             };
+            let reads = |u: u32| {
+                if count_reads {
+                    Self::n_gpr_reads(&self.prep, &self.uops[u as usize], &self.ren_lists, &self.ren_ops, clock)
+                } else {
+                    0
+                }
+            };
+            let Some(&Reverse(first)) = queue.peek() else { continue };
             let u = if wb == NONE {
-                let Some(&Reverse(first)) = queue.peek() else { continue };
+                let n = reads(first);
+                if n > gpr_reads_left {
+                    continue;
+                }
+                gpr_reads_left -= n;
                 if may(first) {
                     queue.pop();
                     first
@@ -630,69 +640,69 @@ impl<'a> Sim<'a> {
                     u
                 }
             } else {
-                if queue.is_empty() {
-                    continue;
-                }
                 // wbConflictPorts: the oldest ready uop whose result cycle is free on this port
-                let mut sorted = std::mem::take(&mut s.wb_sorted_buf);
+                let sorted = &mut s.wb_sorted_buf;
                 sorted.clear();
-                sorted.extend(queue.iter().map(|&Reverse(u)| u));
-                sorted.sort_unstable();
                 let taken = &mut s.wb_taken[wb as usize];
+                let ring = taken.len() - 1;
                 let mut chosen = None;
-                for &u in &sorted {
-                    if !may(u) {
-                        continue;
-                    }
-                    let prop = &self.prep.props[self.uops[u as usize].prop as usize];
-                    let lat = if cfg.wb_gpr_only { prop.wb_gpr_lat } else { prop.wb_lat };
-                    let wb_cycle = (lat != NO_WB).then(|| clock + lat);
-                    let mut cls = if cfg.wb_fma_only && prop.has(pf::FMA) { 1 } else { 0 };
-                    if cfg.wb_lat_classes && cls == 0 && wb_cycle.is_some_and(|c| c > clock + 1) {
-                        cls = 2;
-                    }
-                    let free = match wb_cycle {
-                        None => true,
-                        Some(c) => {
-                            let m = taken.get(&c).copied().unwrap_or(0);
-                            (if cfg.wb_fma_only { m & !(1u8 << cls) } else { m }) == 0
+                let (mut u, mut k) = (first, 0);
+                loop {
+                    if may(u) {
+                        let prop = &self.prep.props[self.uops[u as usize].prop as usize];
+                        let lat = if cfg.wb_gpr_only { prop.wb_gpr_lat } else { prop.wb_lat };
+                        let mut cls = if cfg.wb_fma_only && prop.has(pf::FMA) { 1 } else { 0 };
+                        if cfg.wb_lat_classes && cls == 0 && lat != NO_WB && lat > 1 {
+                            cls = 2;
                         }
-                    };
-                    if free {
-                        if let Some(&(_, n)) = wb_reads.iter().find(|r| r.0 == u) {
+                        let cycle = clock + if lat == NO_WB { 0 } else { lat };
+                        let entry = &mut taken[cycle as usize & ring];
+                        let m = if entry.0 == cycle { entry.1 } else { 0 };
+                        if lat == NO_WB || (if cfg.wb_fma_only { m & !(1u8 << cls) } else { m }) == 0 {
+                            // (the uops of the divider queues are not counted here)
+                            let n = if use_div_queue || use_int_div_queue { 0 } else { reads(u) };
                             if n > gpr_reads_left {
                                 break;
                             }
                             gpr_reads_left -= n;
-                        }
-                        chosen = Some(u);
-                        if let Some(c) = wb_cycle {
-                            *taken.entry(c).or_insert(0) |= 1u8 << cls;
-                        }
-                        break;
-                    }
-                    if let Some(max) = cfg.wb_max_overtakes {
-                        // no younger uop goes instead of one that has waited in more than this many cycles
-                        let n = s.wb_waits.entry(u).or_insert(0);
-                        *n += 1;
-                        if *n > max {
+                            chosen = Some(u);
+                            if lat != NO_WB {
+                                *entry = (cycle, m | 1u8 << cls);
+                            }
                             break;
                         }
+                        if let Some(max) = cfg.wb_max_overtakes {
+                            // no younger uop goes instead of one that has waited in more than this many cycles
+                            let n = s.wb_waits.entry(u).or_insert(0);
+                            *n += 1;
+                            if *n > max {
+                                break;
+                            }
+                        }
                     }
+                    if k == 0 {
+                        // (the oldest uop is taken in most cycles)
+                        sorted.extend(queue.iter().map(|&Reverse(u)| u));
+                        sorted.sort_unstable();
+                    }
+                    k += 1;
+                    let Some(&next) = sorted.get(k) else { break };
+                    u = next;
                 }
-                if clock.rem_euclid(64) == 0 {
-                    // (the entries before the current cycle are dropped every 64 cycles)
-                    let keep = taken.split_off(&clock);
-                    *taken = keep;
-                }
-                s.wb_sorted_buf = sorted;
                 let Some(u) = chosen else { continue };
-                queue.retain(|&Reverse(x)| x != u);
+                if k == 0 {
+                    queue.pop();
+                } else {
+                    queue.retain(|&Reverse(x)| x != u);
+                }
                 if !s.wb_waits.is_empty() {
                     s.wb_waits.remove(&u);
                 }
                 u
             };
+            if !use_div_queue && !use_int_div_queue && queue.is_empty() {
+                s.ready_mask &= !(1 << port);
+            }
 
             if b128 {
                 s.budget128 = (s.budget128 - self.prep.props[self.uops[u as usize].prop as usize].budget128.0).max(-cfg.vec_store_budget[7]);
@@ -716,7 +726,7 @@ impl<'a> Sim<'a> {
             if s.fp_sched_of_port[bound] != NONE {
                 s.fp_sched_count[s.fp_sched_of_port[bound] as usize] -= 1;
                 s.fp_port_count[bound] -= 1;
-            } else if cfg.fp_scheduler_size != 0 && cfg.fp_scheduler_ports.as_bytes().contains(&self.prep.ports[port]) {
+            } else if self.prep.fp_scheduler_mask & 1 << port != 0 {
                 s.n_fp_uops_in_scheduler -= 1;
             }
             // also added to pendingUops (in processPendingUops)
@@ -1357,9 +1367,8 @@ impl<'a> Sim<'a> {
 
     /// whether a uop may use port 0, and whether it is bound to port 0 or 1
     fn port0_and_01(&self, u: u32) -> (bool, bool) {
-        let is = |p: usize, name: &[u8]| name.contains(&self.prep.ports[p]);
         let (mask, port) = (self.prep.props[self.uops[u as usize].prop as usize].port_mask, self.uops[u as usize].actual_port);
-        ((0..self.prep.ports.len()).any(|p| mask & (1 << p) != 0 && is(p, b"0")), port != NO_PORT && is(port as usize, b"01"))
+        (mask & self.prep.p0_mask != 0, port != NO_PORT && self.prep.p01_mask & 1 << port != 0)
     }
 
     /// vecBypassCosts: the row ([`vr`]) of a uop
@@ -1401,6 +1410,19 @@ impl<'a> Sim<'a> {
     /// `Scheduler.getReadyForDispatchCycle`
     fn get_ready_for_dispatch_cycle(&mut self, clock: i64, u: u32) -> Result<Option<i64>, SimError> {
         let mut op_ready_cycle = -1;
+        if !self.prep.props[self.uops[u as usize].prop as usize].bypass {
+            // (most uops: no bypass delay can apply)
+            let (folded_in, ren_start) = (self.uops[u as usize].folded_in, self.uops[u as usize].ren);
+            for j in self.uops[u as usize].ren_in() {
+                let r = self.ren_lists[j as usize];
+                let Some(mut c) = self.get_ready_cycle(r) else { return Ok(None) };
+                if folded_in != 0 && folded_in & (1u32.checked_shl(j - ren_start).unwrap_or(0)) != 0 {
+                    c += self.cfg.folded_shift_delay;
+                }
+                op_ready_cycle = op_ready_cycle.max(c);
+            }
+            return self.after_issue(clock, u, op_ready_cycle);
+        }
         // vecBypassCosts: the row of the uop, the largest cost so far, and the last value from memory
         let costs = self.cfg.vec_bypass_costs.as_ref().map(|c| (c, self.vec_row(u))).filter(|c| c.1 != vr::NONE).map(|(c, row)| c[row as usize]);
         let (mut bypass_cost, mut load_cycle) = (0, -1);
@@ -1540,6 +1562,12 @@ impl<'a> Sim<'a> {
         let fast_add_delay = if fast_add_input { self.cfg.fast_add_bypass_delay.unwrap_or(0) } else { 0 };
         // (the larger of the two delays; fastAddBypassDelay may be negative)
         op_ready_cycle += if cluster_input != 0 { cluster_input.max(fast_add_delay) } else { fast_add_delay };
+        self.after_issue(clock, u, op_ready_cycle)
+    }
+
+    /// the end of `Scheduler.getReadyForDispatchCycle`: the issue-to-dispatch delay
+    #[inline]
+    fn after_issue(&self, clock: i64, u: u32, op_ready_cycle: i64) -> Result<Option<i64>, SimError> {
         // unreachable: uops reach checkUopReady only after addNewUops, which gets the uops issued in this cycle
         let issued = opt(self.fused[self.uops[u as usize].fused_uop as usize].issued).ok_or_else(|| crash("TypeError: issued is None"))?;
         let d = issued + self.cfg.issue_dispatch_delay;

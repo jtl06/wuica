@@ -5,7 +5,7 @@
 //! The simulation loop reads only this compact form (one small struct of plain integers per uop property and per instruction,
 //! with the boolean attributes as bits), never the [`Instr`] objects, which are only used to build it and for the outputs.
 
-use super::{FxHashMap, SFused, SLam, SUop, SimError, NO_PORT, UNSET};
+use super::{FxHashMap, Holds, LamCounts, SFused, SLam, SUop, SimError, NO_PORT, UNSET};
 use super::idx;
 use crate::config::{UArch, UArchConfig};
 use crate::decoded::MemAddr;
@@ -214,6 +214,8 @@ pub(crate) struct PropInfo {
     pub wb_gpr_lat: i64,
     /// `vecStoreBudget`: the weight, and whether the uop waits
     pub budget128: (i64, bool),
+    /// whether an input can have a bypass delay (`getReadyForDispatchCycle`: the parameters with "Bypass" in their names)
+    pub bypass: bool,
     /// see `vecMemBudget`
     pub budget: BudgetCost,
 }
@@ -627,6 +629,23 @@ pub(crate) struct Prep {
     pub p015: u32,
     /// the accounts and the order of the ports of `vecMemBudget` are needed
     pub uses_budget: bool,
+    /// `memOpsPerGroup`: the mask of the load ports (0 without that rule)
+    pub mem_ops_mask: u32,
+    /// `splitLoadAllocatesReg`, `internalUopAllocatesReg`
+    split_load_allocates_reg: bool,
+    internal_uop_allocates_reg: bool,
+    /// the most load uops and store-data uops of a laminated uop
+    pub max_lam_loads: i64,
+    pub max_lam_stores: i64,
+    /// the most general-purpose registers that a uop reads
+    pub max_gpr_in: i64,
+    /// whether an instruction has `microcodeDispatch`
+    pub any_microcode_dispatch: bool,
+    /// the masks of port 0 and of ports 0 and 1
+    pub p0_mask: u32,
+    pub p01_mask: u32,
+    /// the ports of the FP scheduler (`fpSchedulerSize`, `fpSchedulerPorts`)
+    pub fp_scheduler_mask: u32,
     /// see `InstrInfo::grouping`
     pub group_lams: Vec<u32>,
     pub group_fused: Vec<u32>,
@@ -851,6 +870,30 @@ fn is_folded_shift(s: &str) -> bool {
     ["SHL", "SHR", "SAR", "SAL", "ROL", "ROR", "SHLX", "SHRX", "SARX", "RORX"].iter().any(|m| mnemonic_is(s, m))
 }
 
+/// sets `PropInfo::bypass`: false only if no bypass delay can apply to the uop, whatever wrote its inputs
+fn set_bypass(props: &mut [PropInfo], info: &[InstrInfo], in_key_list: &[InKey], keys: &Keys, cfg: &UArchConfig) {
+    let fast_add = cfg.fast_add_bypass_delay.is_some_and(|d| d != 0);
+    for p in props {
+        let i = &info[p.instr as usize];
+        let store_data = p.has(pf::STORE_DATA);
+        let reads_vec = || {
+            in_key_list[p.in_keys.0 as usize..(p.in_keys.0 + p.in_keys.1) as usize]
+                .iter()
+                .any(|k| k.key == KEY_NONE || keys.info[k.key as usize].has_mm)
+        };
+        p.bypass = cfg.sha_src_bypass_delay != 0 && i.has(inf::SHA1RNDS4)
+            || cfg.vec_bypass_costs.is_some() && i.vec_class.1 != vr::NONE
+            || !store_data
+                && (cfg.domain_bypass_delay != 0 && i.flags & inf::DOMAINS != 0
+                    || !cfg.domain_bypass_delay_map.is_empty() && i.map_domain != 0
+                    || cfg.cluster_bypass_delay != 0
+                        && !p.has(pf::LOAD)
+                        && matches!(i.cluster, CL_IMUL | CL_FMUL | CL_INT | CL_FLOGIC | CL_AES)
+                    || cfg.aes_bypass_delay != 0 && i.has(inf::VEC_OP)
+                    || fast_add && !i.has(inf::FAST_ADD) && reads_vec());
+    }
+}
+
 impl Prep {
     /// a new `Uop(prop, instrI)` (without `instr_instance`)
     pub fn new_uop(&self, prop: u32) -> SUop {
@@ -878,6 +921,48 @@ impl Prep {
         }
     }
 
+    /// [`LamCounts`] of a laminated uop with the uops `uops`
+    pub fn lam_counts(&self, uops: &[SUop]) -> LamCounts {
+        let mut c = LamCounts::default();
+        for u in uops {
+            let prop = &self.props[u.prop as usize];
+            c.loads += prop.has(pf::LOAD) as u16;
+            c.stores += prop.has(pf::STORE_DATA) as u16;
+            c.mem_ops += (prop.port_mask & self.mem_ops_mask != 0) as u16;
+        }
+        if let Some(prop) = uops.first().map(|u| &self.props[u.prop as usize]).filter(|p| p.has(pf::FIRST)) {
+            let info = &self.info[prop.instr as usize];
+            c.extra_slots = info.extra_issue_slots as u8;
+            c.pair = info.is_unsplit_pair;
+        }
+        c
+    }
+
+    /// [`Holds`] of a fused uop with the uops `uops`: a register of each kind that one of its uops that is not eliminated writes
+    pub fn fused_holds(&self, uops: &[SUop]) -> Holds {
+        let mut h = Holds::default();
+        let mut n = 0;
+        let mut load_part = false;
+        let mut internal = false;
+        for u in uops {
+            let prop = &self.props[u.prop as usize];
+            h.loads += prop.has(pf::LOAD) as u16;
+            h.stores += prop.has(pf::STORE_DATA) as u16;
+            if u.eliminated {
+                continue;
+            }
+            n += 1;
+            load_part |= prop.has(pf::VEC_LOAD_PART);
+            internal |= prop.has(pf::VEC_INTERNAL);
+            h.vec |= prop.has(pf::WRITES_VEC) as u8;
+            h.gpr |= prop.has(pf::WRITES_GPR) as u8;
+        }
+        if load_part && n == 1 && self.split_load_allocates_reg || internal && self.internal_uop_allocates_reg {
+            h.vec = 1;
+        }
+        h
+    }
+
     /// the templates of the uops of an instance (the structure that `InstrInstance.__init__` creates)
     fn build_templates(&mut self) {
         for ii in 0..self.info.len() {
@@ -901,13 +986,17 @@ impl Prep {
                 let lam_first_uop = uop;
                 for &n in lam_group {
                     let fused = n_fused_total;
-                    self.tmpl_fused.push(SFused { first_uop: uop, n_uops: n, laminated_uop: lam, issued: UNSET, retired: UNSET, retire_idx: UNSET });
+                    let holds = self.fused_holds(&self.tmpl_uops[(u0 + uop) as usize..(u0 + uop + n) as usize]);
+                    self.tmpl_fused.push(SFused { first_uop: uop, n_uops: n, laminated_uop: lam, issued: UNSET, retired: UNSET, retire_idx: UNSET, holds });
                     for u in uop..uop + n {
                         self.tmpl_uops[(u0 + u) as usize].fused_uop = fused;
                     }
                     uop += n;
                     n_fused_total += 1;
                 }
+                let counts = self.lam_counts(&self.tmpl_uops[(u0 + lam_first_uop) as usize..(u0 + uop) as usize]);
+                self.max_lam_loads = self.max_lam_loads.max(counts.loads as i64);
+                self.max_lam_stores = self.max_lam_stores.max(counts.stores as i64);
                 self.tmpl_lams.push(SLam {
                     first_fused_uop: first_fused,
                     n_fused_uops: idx(lam_group.len()),
@@ -915,6 +1004,7 @@ impl Prep {
                     n_uops: uop - lam_first_uop,
                     added_to_idq: UNSET,
                     uop_source: None,
+                    counts,
                 });
                 n_lams += 1;
             }
@@ -1149,6 +1239,7 @@ impl Prep {
                 wb_lat,
                 wb_gpr_lat,
                 budget128: if has_store { budget128(config, instr, p) } else { (0, false) },
+                bypass: false,
                 budget: budget_cost(config, &instr.instr_str, flags, p.div_cycles, wb_lat, only_p015),
             })
         };
@@ -1233,6 +1324,7 @@ impl Prep {
                 wb_lat: 1,
                 wb_gpr_lat: 1,
                 budget128: (0, false),
+                bypass: false,
                 budget: budget_cost(config, &instr.instr_str, ss_flags, 0, 1, alu_mask != 0 && alu_mask & !p015 == 0),
             });
 
@@ -1432,6 +1524,13 @@ impl Prep {
                 map_delay,
             });
         }
+        let mask_of = |names: &[u8]| (0..ports.len()).filter(|&p| names.contains(&ports[p])).fold(0u32, |m, p| m | 1 << p);
+        set_bypass(&mut props, &info, &in_key_list, &keys, config);
+        let n_gpr_in = |p: &PropInfo| {
+            let inputs = &in_key_list[p.in_keys.0 as usize..(p.in_keys.0 + p.in_keys.1) as usize];
+            inputs.iter().filter(|k| keys.info[k.key as usize].is_gpr).count() as i64
+        };
+        let max_gpr_in = props.iter().map(n_gpr_in).max().unwrap_or(0);
         let mut prep = Prep {
             p015,
             // (if no uop waits for an account, the budget changes nothing, except with gprReadPorts: the budget's order of the ports then
@@ -1442,6 +1541,16 @@ impl Prep {
             port_lists,
             in_key_list,
             n_operands: list.operands.len(),
+            mem_ops_mask: if config.mem_ops_per_group != 0 { mask_of(config.load_ports.as_bytes()) } else { 0 },
+            split_load_allocates_reg: config.split_load_allocates_reg,
+            internal_uop_allocates_reg: config.internal_uop_allocates_reg,
+            max_lam_loads: 0,
+            max_lam_stores: 0,
+            max_gpr_in,
+            any_microcode_dispatch: info.iter().any(|i| i.microcode_dispatch.0 > 0),
+            p0_mask: mask_of(b"0"),
+            p01_mask: mask_of(b"01"),
+            fp_scheduler_mask: if config.fp_scheduler_size != 0 { mask_of(config.fp_scheduler_ports.as_bytes()) } else { 0 },
             out_key_list,
             out_reg_list,
             in_reg_list,

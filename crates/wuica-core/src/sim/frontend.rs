@@ -1315,15 +1315,18 @@ impl<'a> Sim<'a> {
         }
         if self.cfg.load_buffer_size.is_some() || self.cfg.store_buffer_size.is_some() {
             let (mut l, mut s) = (self.regs.n_loads, self.regs.n_stores);
-            for &lam in self.idq.iter().take(w as usize) {
-                for u in self.lams[lam as usize].unfused_uops() {
-                    let prop = &self.prep.props[self.uops[u as usize].prop as usize];
-                    l += prop.has(pf::LOAD) as i64;
-                    s += prop.has(pf::STORE_DATA) as i64;
+            let cfg = self.cfg;
+            let fits = |l: i64, s: i64| cfg.load_buffer_size.map_or(true, |n| l <= n) && cfg.store_buffer_size.map_or(true, |n| s <= n);
+            // (most cycles are far from the limits)
+            if !fits(l + w * self.prep.max_lam_loads, s + w * self.prep.max_lam_stores) {
+                for &lam in self.idq.iter().take(w as usize) {
+                    let c = &self.lams[lam as usize].counts;
+                    l += c.loads as i64;
+                    s += c.stores as i64;
                 }
-            }
-            if self.cfg.load_buffer_size.is_some_and(|n| l > n) || self.cfg.store_buffer_size.is_some_and(|n| s > n) {
-                return true;
+                if !fits(l, s) {
+                    return true;
+                }
             }
         }
         if self.regs.enabled {
@@ -1341,50 +1344,9 @@ impl<'a> Sim<'a> {
         false
     }
 
-    /// the registers that a fused uop allocates (`ReorderBuffer.addUops`): (vector, general-purpose), each 0 or 1: whether one of its
-    /// uops that is not eliminated writes a register of that kind
-    fn reg_kinds(&self, fused: u32) -> (i64, i64) {
-        let (mut v, mut g) = (0, 0);
-        let mut n = 0;
-        let mut load_part = false;
-        let mut internal = false;
-        for u in self.fused[fused as usize].unfused_uops() {
-            let uop = &self.uops[u as usize];
-            if uop.eliminated {
-                continue;
-            }
-            let prop = &self.prep.props[uop.prop as usize];
-            n += 1;
-            load_part |= prop.has(pf::VEC_LOAD_PART);
-            internal |= prop.has(pf::VEC_INTERNAL);
-            if prop.has(pf::WRITES_VEC) {
-                v = 1;
-            }
-            if prop.has(pf::WRITES_GPR) {
-                g = 1;
-            }
-        }
-        if load_part && n == 1 && self.cfg.split_load_allocates_reg || internal && self.cfg.internal_uop_allocates_reg {
-            v = 1;
-        }
-        (v, g)
-    }
-
-    /// the entries that a fused uop holds in the load buffer and in the store buffer
-    fn buffer_entries(&self, fused: u32) -> (i64, i64) {
-        let (mut l, mut s) = (0, 0);
-        for u in self.fused[fused as usize].unfused_uops() {
-            let prop = &self.prep.props[self.uops[u as usize].prop as usize];
-            l += prop.has(pf::LOAD) as i64;
-            s += prop.has(pf::STORE_DATA) as i64;
-        }
-        (l, s)
-    }
-
     /// `ReorderBuffer.cycle`
     fn rob_cycle(&mut self, clock: i64, new_uops: &[u32]) {
         self.regs.clock = clock;
-        let buffers = self.cfg.load_buffer_size.is_some() || self.cfg.store_buffer_size.is_some();
         // retireUops
         let mut n_retired_in_same_cycle = 0;
         for _ in 0..self.cfg.retire_width {
@@ -1393,16 +1355,14 @@ impl<'a> Sim<'a> {
                 self.fused[fused as usize].unfused_uops().all(|u| self.uops[u as usize].executed < clock as f64);
             if all_executed {
                 self.rob.pop_front();
-                if buffers {
-                    let (l, s) = self.buffer_entries(fused);
-                    self.regs.n_loads -= l;
-                    self.regs.n_stores -= s;
-                }
+                let holds = self.fused[fused as usize].holds;
+                self.regs.n_loads -= holds.loads as i64;
+                self.regs.n_stores -= holds.stores as i64;
                 self.retire_queue.push_back(fused);
                 self.fused[fused as usize].retired = clock;
                 self.fused[fused as usize].retire_idx = n_retired_in_same_cycle;
                 n_retired_in_same_cycle += 1;
-                if self.cfg.store_forward_fail_commit.is_some() {
+                if holds.stores != 0 && self.cfg.store_forward_fail_commit.is_some() {
                     for u in self.fused[fused as usize].unfused_uops() {
                         let uop = &self.uops[u as usize];
                         let store_data = self.prep.props[uop.prop as usize].has(pf::STORE_DATA);
@@ -1414,12 +1374,11 @@ impl<'a> Sim<'a> {
                 }
                 if self.regs.enabled {
                     // (the kinds counted when the uop was issued: eliminated and the properties do not change after that)
-                    let (v, g) = self.reg_kinds(fused);
-                    if v != 0 {
-                        RegFiles::schedule(&mut self.regs.vec_frees, clock + 1 + self.cfg.vec_reg_free_delay, v);
+                    if holds.vec != 0 {
+                        RegFiles::schedule(&mut self.regs.vec_frees, clock + 1 + self.cfg.vec_reg_free_delay, 1);
                     }
-                    if g != 0 {
-                        RegFiles::schedule(&mut self.regs.gpr_frees, clock + 1 + self.cfg.gpr_reg_free_delay, g);
+                    if holds.gpr != 0 {
+                        RegFiles::schedule(&mut self.regs.gpr_frees, clock + 1 + self.cfg.gpr_reg_free_delay, 1);
                     }
                 }
             } else {
@@ -1429,22 +1388,23 @@ impl<'a> Sim<'a> {
         // addUops
         for &fused in new_uops {
             self.rob.push_back(fused);
-            if buffers {
-                let (l, s) = self.buffer_entries(fused);
-                self.regs.n_loads += l;
-                self.regs.n_stores += s;
-            }
-            if self.regs.enabled {
-                let (v, g) = self.reg_kinds(fused);
-                self.regs.n_vec += v;
-                self.regs.n_gpr += g;
-            }
-            for u in self.fused[fused as usize].unfused_uops() {
+            let range = self.fused[fused as usize].unfused_uops();
+            let mut any_eliminated = false;
+            for u in range.clone() {
                 let uop = &mut self.uops[u as usize];
+                any_eliminated |= uop.eliminated;
                 if !self.prep.props[uop.prop as usize].has(pf::HAS_PORTS) || uop.eliminated {
                     uop.executed = clock as f64;
                 }
             }
+            if any_eliminated {
+                self.fused[fused as usize].holds = self.prep.fused_holds(&self.uops[range.start as usize..range.end as usize]);
+            }
+            let holds = self.fused[fused as usize].holds;
+            self.regs.n_loads += holds.loads as i64;
+            self.regs.n_stores += holds.stores as i64;
+            self.regs.n_vec += holds.vec as i64;
+            self.regs.n_gpr += holds.gpr as i64;
         }
     }
 }
