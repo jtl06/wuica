@@ -236,6 +236,9 @@ pub struct UArchConfig {
     /// (`foldedFlagDelay`; 0: the flags are those of the instruction before)
     #[serde(rename = "foldedFlagDelay", default)]
     pub folded_flag_delay: i64,
+    /// a store has a value computed by the renamer ready this many cycles later (`foldedStoreDataDelay`)
+    #[serde(rename = "foldedStoreDataDelay", default)]
+    pub folded_store_data_delay: i64,
     /// the L1 data cache has 16 banks of 4 bytes (address bits 2 to 5) with two reads per cycle each (`loadBanks`; replaces the static
     /// rule of `loadLineSlots`, see bank_limited_loads). 1: the start addresses of all streams have the same alignment (mod 64); 2: loads
     /// with different address registers never share a bank

@@ -1484,6 +1484,8 @@ impl<'a> Sim<'a> {
         let key = self.prep.in_key_list[(prop.in_keys.0 + i) as usize].key;
         if !self.prep.keys.info[key as usize].is_gpr {
             self.cfg.folded_flag_delay
+        } else if prop.has(pf::STORE_DATA) {
+            self.cfg.folded_store_data_delay
         } else {
             self.cfg.folded_shift_delay
         }
