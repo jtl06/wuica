@@ -174,6 +174,9 @@ pub struct UArchConfig {
     /// (`microcodeNextEntryOps`; 0 in data exported before the field existed)
     #[serde(rename = "microcodeNextEntryOps", default)]
     pub microcode_next_entry_ops: i64,
+    /// the second issue slot of `twoSlotIndexedMem` and `twoSlotFusedMem` is also one in the op-cache entry (`twoSlotOpCache`)
+    #[serde(rename = "twoSlotOpCache", default)]
+    pub two_slot_op_cache: bool,
     /// `renameImmediateFolding`: additional latency for a shift or rotate that reads a register whose value was computed by the
     /// renamer (`foldedShiftDelay`; 0 in data exported before the field existed)
     #[serde(rename = "foldedShiftDelay", default)]

@@ -676,7 +676,9 @@ impl<'a> Sim<'a> {
                     }
                     let inst = self.fe.op_cache_round.0;
                     let ii = self.inst_instr(inst);
-                    let slots = self.insts[inst as usize].n_uops as i64 + self.prep.info[ii].has(inf::I64) as i64;
+                    let slots = self.insts[inst as usize].n_uops as i64
+                        + if cfg.two_slot_op_cache { self.prep.info[ii].extra_issue_slots } else { 0 }
+                        + self.prep.info[ii].has(inf::I64) as i64;
                     let window = (self.inst_addr(inst) + self.inst_len(inst) - 1).div_euclid(64);
                     let fields = self.prep.info[ii].op_cache_fields;
                     if let Some(w) = entry_window {
