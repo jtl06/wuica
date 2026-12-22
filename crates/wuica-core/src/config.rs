@@ -406,6 +406,10 @@ pub struct UArchConfig {
     /// with `wbGprOnly`: a uop that writes only flags (CMP, TEST) takes part too, with the latency of the flags (`wbFlags`)
     #[serde(rename = "wbFlags", default)]
     pub wb_flags: bool,
+    /// with `wbGprOnly`: a uop with two general-purpose results (MUL, MULX, one-operand IMUL) claims the cycle of the earlier one,
+    /// not of the later one (`wbFirstResult`)
+    #[serde(rename = "wbFirstResult", default)]
+    pub wb_first_result: bool,
     /// (instruction string, latency): the latencies between a general-purpose register operand and a vector register operand of
     /// these forms (`gprVecLatencyOverrides`)
     #[serde(rename = "gprVecLatencyOverrides", default)]

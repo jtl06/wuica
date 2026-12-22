@@ -204,7 +204,7 @@ pub(crate) struct PropInfo {
     /// `max(prop.latencies.values())`, or NO_WB if the dict is empty (`wbConflictPorts`)
     pub wb_lat: i64,
     /// the largest latency of the general-purpose register outputs in `prop.latencies`, or NO_WB if there is none (`wbGprOnly`)
-    /// (`wbFlags` changes it)
+    /// (`wbFlags` and `wbFirstResult` change it)
     pub wb_gpr_lat: i64,
     /// see `vecMemBudget`
     pub budget: BudgetCost,
@@ -888,7 +888,7 @@ impl Prep {
                 .iter()
                 .filter(|&&(o, _)| matches!(list.operands.get(o as usize), Some(Operand::Reg { reg, .. }) if is_gp_reg(&canonical_reg(reg))))
                 .map(|&(_, l)| l)
-                .max()
+                .reduce(|a, b| if config.wb_first_result { a.min(b) } else { a.max(b) })
                 .or_else(|| {
                     // wbFlags: a uop that writes only flags
                     let flag = |o: OpId| matches!(list.operands.get(o as usize), Some(Operand::Flag { .. }));
