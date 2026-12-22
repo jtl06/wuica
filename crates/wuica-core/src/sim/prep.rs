@@ -1578,8 +1578,106 @@ impl Prep {
 
 #[cfg(test)]
 mod tests {
-    use super::{inf, is_aes, is_fma, is_scalar_vec_move, is_vec_op, vector_domain};
+    use super::{bare_mnemonic, cluster, int_div, is_narrow_load, partial_forward_kind, vec_class, MemAddrInfo};
+    use super::{inf, is_aes, is_fma, is_scalar_vec_move, is_vec_op, pf, vc, vector_domain, vr, Key};
+    use super::{CL_AES, CL_FLOGIC, CL_FMUL, CL_IMUL, CL_INT};
+    use crate::config::tests::config_with;
     use std::io::{BufRead, BufReader};
+
+    /// `vecBypassCosts`: the column of the result and the row of the uop
+    #[test]
+    fn classes_of_vector_uops() {
+        for (s, class) in [
+            ("VPADDD (YMM, YMM, YMM)", (vc::INT, vr::PORT5)),
+            ("PSHUFB (XMM, XMM)", (vc::OTHER, vr::PORT5)),
+            ("PSRLDQ (XMM, I8)", (vc::OTHER, vr::PORT5)),
+            ("PCMPGTQ (XMM, XMM)", (vc::OTHER, vr::PORT5)),
+            ("VANDPS (YMM, YMM, YMM)", (vc::OTHER, vr::PORT5)),
+            ("MOVQ (XMM, XMM)", (vc::INT, vr::PORT5)),
+            ("MOVQ (XMM, R64)", (vc::OTHER, vr::PORT5)),
+            ("VFMADD231PS (YMM, YMM, YMM)", (vc::FMA, vr::FP_ADD_MUL)),
+            ("ADDSD (XMM, XMM)", (vc::FMA, vr::FP_ADD_MUL)),
+            ("CVTDQ2PS (XMM, XMM)", (vc::FMA, vr::FP_OTHER)),
+            ("MINPS (XMM, XMM)", (vc::FMA, vr::FP_OTHER)),
+            ("PMULLW (XMM, XMM)", (vc::FMA, vr::INT_MUL)),
+            ("AESENC (XMM, XMM)", (vc::AES, vr::AES)),
+            ("ADD (R64, R64)", (vc::LOAD, vr::NONE)),
+        ] {
+            assert_eq!(vec_class(s), class, "{s}");
+        }
+        assert_eq!(bare_mnemonic("VPUNPCKLBW (XMM, XMM, XMM)"), "PUNPCKLBW");
+        assert_eq!(bare_mnemonic("MOV_89 (R64, R64)"), "MOV");
+    }
+
+    /// `clusterBypassDelay`
+    #[test]
+    fn units_of_the_cluster_bypass() {
+        for (s, unit) in [
+            ("PMULLW (XMM, XMM)", CL_IMUL),
+            ("VPMADDWD (YMM, YMM, YMM)", CL_IMUL),
+            ("VFNMADD213PD (YMM, YMM, YMM)", CL_FMUL),
+            ("ROUNDSD (XMM, XMM, I8)", CL_FMUL),
+            ("ADDPS (XMM, XMM)", 0),
+            ("VPADDD (YMM, YMM, YMM)", CL_INT),
+            ("VBLENDVPS (XMM, XMM, XMM, XMM)", CL_INT),
+            ("PBLENDVB (XMM, XMM)", CL_FLOGIC),
+            ("XORPS (XMM, XMM)", CL_FLOGIC),
+            ("PSLLDQ (XMM, I8)", 0),
+            ("PSLLQ (XMM, I8)", CL_INT),
+            ("AESDEC (XMM, XMM)", CL_AES),
+            ("IMUL (R64, R64)", 0),
+        ] {
+            assert_eq!(cluster(s), unit, "{s}");
+        }
+    }
+
+    /// `intDividerPort`
+    #[test]
+    fn port_cycles_of_the_integer_divider() {
+        let on = config_with(serde_json::json!({"intDividerPort": "1", "intDividerPortCycles": 2}));
+        let off = config_with(serde_json::json!({}));
+        for (s, div_cycles, cycles) in [
+            ("DIV (R64)", 10, 2),
+            ("IDIV (M32)", 6, 2),
+            ("DIV (R16)", 6, 1),
+            ("IDIV (M8)", 6, 1),
+            ("DIV (R64)", 0, 0), // (a uop that does not use the divider)
+            ("DIVPS (XMM, XMM)", 3, 0),
+        ] {
+            assert_eq!(int_div(&on, s, div_cycles), cycles, "{s}");
+            assert_eq!(int_div(&off, s, div_cycles), 0, "{s}");
+        }
+    }
+
+    /// `storeForwardPartialDelay`
+    #[test]
+    fn loads_that_a_narrower_store_can_serve_in_part() {
+        for (s, kind) in [
+            ("MOV (R64, M64)", pf::PARTIAL_GPR),
+            ("MOVZX (R32, M16)", pf::PARTIAL_GPR),
+            ("ADD (R32, M32)", pf::PARTIAL_GPR),
+            ("MOVSX (R32, M16)", 0),
+            ("MOVZX (R32, M8)", 0),
+            ("MOVDQU (XMM, M128)", pf::PARTIAL_XMM),
+            ("VMOVDQU (YMM, M256)", 0),
+            ("MOVQ (XMM, M64)", 0),
+            ("ADD (R64, R64)", 0),
+        ] {
+            assert_eq!(partial_forward_kind(s), kind, "{s}");
+        }
+    }
+
+    /// `twoSlotIndexedMem`, `loadQueueHold`
+    #[test]
+    fn forms_of_loads() {
+        assert!(is_narrow_load("MOV (R16, M16)") && is_narrow_load("MOV (R8l, M8)") && !is_narrow_load("MOV (R32, M32)"));
+        let address = |base, index, scale, disp| MemAddrInfo { base, index, scale: Some(scale), disp: Some(disp) };
+        let r: Option<Key> = Some(1);
+        assert!(!address(r, None, 1, 8).is_complex());
+        assert!(!address(r, r, 1, 0).is_complex());
+        assert!(address(r, r, 1, 8).is_complex());
+        assert!(address(None, r, 4, 0).is_complex());
+    }
 
     /// `vector_domain` against the reference's `vectorDomain` for every instruction string of every instruction table
     /// (`tests/vector_domain.txt.gz`: the domain, a tab, the string; written by `tools/export_vector_domains.py`)

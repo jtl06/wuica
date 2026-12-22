@@ -1,0 +1,98 @@
+//! The second set of round-17 parameters: each one, alone (with the parameters that it needs), changes the throughput of a short loop in
+//! the direction of its rule. No values are compared: those are in the case files and fixtures, which are made from the reference.
+//! Needs `data/` (`tools/export_data.py`); the parameters are set here, whatever the exported configurations have.
+
+use serde_json::Value;
+use wuica::{Engine, Request};
+use Change::{Faster, Slower};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Change {
+    Faster,
+    Slower,
+}
+
+/// (CPU, parameter, its value, the parameters that it needs, loop, what the parameter does to it)
+#[rustfmt::skip]
+const CASES: &[(&str, &str, &str, &str, &str, Change)] = &[
+    ("ZEN3", "memOpsPerGroup", r#"3"#, r#"{}"#, "c5fe7f5e40488b14fe5b4c8d4c98084863c35b48ffc975e8", Slower),
+    ("ZEN3", "aguGroupPort", r#""i""#, r#"{}"#, "5b5b5b5b48ffc975f7", Slower),
+    ("ZEN3", "twoSlotIndexedMem", r#"true"#, r#"{}"#, "483b043e480fc8483b043e5348ffc975ef", Slower),
+    ("ZEN3", "loadQueueSize", r#"44"#, r#"{"loadQueueHold": 9}"#, "5b5b5b48ffc975f8", Slower),
+    ("ZEN3", "twoSlotFusedMem", r#"true"#, r#"{"twoSlotIndexedMem": true}"#, "9090909090483b0675f6", Slower),
+    ("ZEN3", "twoSlotOpCache", r#"true"#, r#"{"twoSlotIndexedMem": true}"#, "480fa4d8054801043e4801043e48ffc975ee", Slower),
+    ("ZEN3", "unsplitPairs", r#"true"#, r#"{}"#, "4c8d4c9808c5f5fec24d0fbec6c5f5fec24c8d4c9808660f38dcc14801d8660f38dcc1660f38dcc14c8d4c98084d0fbec64d0fbec648ffc975c6", Slower),
+    ("ZEN3", "microcodeDispatch", r#"[[["SHLD (R", "SHRD (R"], 1, 1], [["BSF (R16, R", "BSF (R32, R", "BSF (R64, R", "CMPXCHG (R16", "CMPXCHG (R32", "CMPXCHG (R64"], 2, 0], [["BSR (R16, R", "BSR (R32, R", "BSR (R64, R"], 3, 0]]"#, r#"{}"#, "480fa4d8054d0fbdc148ffc975f2", Slower),
+    ("ZEN3", "dispatchBranches", r#"1"#, r#"{}"#, "4c8d4c9808480fc85b48ffc975f2", Slower),
+    ("ZEN3", "divCarriedRemainder", r#"[[["DIV (R64", "DIV (M64"], 9, 12], [["DIV (R32", "DIV (M32"], 3, 6]]"#, r#"{}"#, "41f7f348ffc975f8", Slower),
+    ("ZEN3", "fpSchedulers", r#"[["kmo", 32], ["lnp", 32]]"#, r#"{}"#, "c4e27900d3c5f1fec2c4e27900d348ffc975ed", Slower),
+    ("ZEN3", "storeForwardAppend", r#"true"#, r#"{}"#, "0fb6064809d04889064803b7000a000048ffc975eb", Slower),
+    ("ADL-P", "storeForwardAppend", r#"true"#, r#"{}"#, "0fb6064809d04889064803b7000a000048ffc975eb", Slower),
+    ("ADL-P", "portRankWindow", r#"2"#, r#"{}"#, "0f92c048ffc975f8", Slower),
+    ("ADL-P", "portRankEliminated", r#"true"#, r#"{"portRankWindow": 2}"#, "4893430314a831c0430314a848f7dbc4e37538c20166480f7ec04893488b06f30f70e0b1430314a8c5a5c2c9115b48f7dbc4e37d39c8014883da0053488b06c5fe6f5e20430314a85b8914be66480f7ec0c4e2f5aad348ffc975a5", Slower),
+    ("ADL-P", "splitLoadAllocatesReg", r#"true"#, r#"{"vecRegFileSize": 24}"#, "480fafc0480fafc0480fafc0480fafc0c5e9fe0cfec5e9fe0cfec5e9fe0cfec5e9fe0cfec5e9fe0cfec5e9fe0cfec5e9fe0cfec5e9fe0cfe48ffc975c3", Slower),
+    ("ICX", "internalUopAllocatesReg", r#"true"#, r#"{}"#, "f3480fbcd8c4e27940c9f20f51e1f30f7f0ec4e27940c94c8d4c98080f107608c4e3754cc2308914bec4e3754cc2304c8d4c9808480344be105b0f1076080f107608f20f5ed9f3480fbcd8c4e37538c201c4e37538c201c4e37538c201c4e27940c9c4e3754cc23048f7d0c5ec54cbc5f5fec2f30f7f0ef20f5ed98914be66480f6ecb4c8d4c9808f20f5ed98914be4863c34c8d4c9808f3480fbcd80f107608f30f7f5610c5f5fec28914bec4e37d39c80148ffc90f8545ffffff", Slower),
+    ("ADL-P", "loadBufferSize", r#"8"#, r#"{}"#, "480fafc0480fafc0480fafc0480fafc0480fafc0480fafc0488b1e488b1e488b1e488b1e488b1e488b1e488b1e488b1e488b1e488b1e488b1e488b1e48ffc975bf", Slower),
+    ("ADL-P", "storeBufferSize", r#"8"#, r#"{}"#, "480fafc0480fafc0480fafc0480fafc0480fafc0480fafc048891e48891e48891e48891e48891e48891e48891e48891e48891e48891e48891e48891e48ffc975bf", Slower),
+    ("ICX", "wbFlags", r#"true"#, r#"{"wbConflictPorts": "01", "wbGprOnly": true}"#, "0f2ec69048ffc975f7", Slower),
+    ("ICX", "wbFirstResult", r#"true"#, r#"{"wbConflictPorts": "01", "wbGprOnly": true}"#, "4883c7014883c701c44293f6e6c44293f6e648ffc975e9", Slower),
+    ("ICX", "wbNoLoopBranch", r#"true"#, r#"{"wbConflictPorts": "01", "wbGprOnly": true, "wbFlags": true}"#, "0f50c148ffc975f8", Faster),
+    ("ICX", "vecBypassCosts", r#"[[0, 0, 0, 1, 2, 3], [0, 0, 0, 2, 2, 3], [0, 0, 0, 1, 2, 0], [0, 0, 1, 1, 2, 1], [0, 0, 1, 1, 2, 2], [0, 0, 0, 1, 1, 0], [1, 1, 1, 3, 1, 4]]"#, r#"{"aesBypassDelay": 0}"#, "660f38dcc1f20f59c148ffc975f2", Slower),
+    ("ICX", "zeroLiveInOperands", r#"["PUNPCKLBW", "PUNPCKHBW", "PUNPCKLWD", "PUNPCKHWD", "PUNPCKLDQ", "PUNPCKHDQ", "PSADBW"]"#, r#"{"aesBypassDelay": 0, "vecBypassCosts": [[0, 0, 0, 1, 2, 3], [0, 0, 0, 2, 2, 3], [0, 0, 0, 1, 2, 0], [0, 0, 1, 1, 2, 1], [0, 0, 1, 1, 2, 2], [0, 0, 0, 1, 1, 0], [1, 1, 1, 3, 1, 4]]}"#, "660f61d148ffc975f7", Slower),
+    ("ADL-P", "loadBanks", r#"1"#, r#"{}"#, "5b5b0f10760848ffc975f5", Faster),
+    ("ADL-P", "movzxLow4NotEliminated", r#"true"#, r#"{}"#, "440fb6e6410fb6f4440fb6e6410fb6f448ffc975eb", Slower),
+    ("ADL-P", "foldedNarrowMoveExecutes", r#"true"#, r#"{}"#, "4883c00189c34883c30189d84883c00189c34883c30189d848ffc975e3", Slower),
+    ("ADL-P", "fusedCompareNotUnlaminated", r#"true"#, r#"{}"#, "9090909090483b04fe75f5", Faster),
+    ("ADL-P", "renamerImmediateLimit", r#"1024"#, r#"{}"#, "48c7c00100000048c7c00100000048c7c00100000048c7c00100000048c7c00100000048c7c00100000048ffc975d1", Faster),
+    ("ADL-P", "storeForwardFailCommit", r#"[7, 14, 7]"#, r#"{}"#, "483114c148ffc975f7", Slower),
+    ("ADL-P", "firstStoreWrittenAlone", r#"true"#, r#"{"storeForwardFailCommit": [7, 14, 7]}"#, "480fb11ef30f6f06f30f7f0e48ffc975ef", Slower),
+    ("ADL-P", "storeForwardFailLoads", r#"2"#, r#"{"storeForwardFailCommit": [7, 14, 7]}"#, "f30f6f06884601f30f6f06f30f6f0648ffc975ec", Slower),
+    ("ADL-P", "storeForwardPartialDelay", r#"14"#, r#"{"storeForwardFailCommit": [7, 14, 7]}"#, "0f92c0f30f6f060f92c048890648ffc975ee", Faster),
+    ("ADL-P", "intDividerPort", r#""1""#, r#"{"intDividerPortCycles": 2}"#, "49f7fa4d0fbdc1f20f5ed9f20f5ed948ffc975ec", Faster),
+    ("ADL-P", "vecStoreBudget", r#"[1030, 20000, 229, 175, 149, 171, 183, 1000000, 90, 167]"#, r#"{}"#, "c46288f24f10c5f82e02c5915607fe486f428b442c10c5f82e024d01df0f15c2c5915607428b442c1066480f6ec8c591560748ffc975c9", Slower),
+    ("ADL-P", "clusterBypassDelay", r#"1"#, r#"{}"#, "660f38dcc1f20f59c148ffc975f2", Slower),
+    ("ADL-P", "unlaminatedPerCycle", r#"2"#, r#"{}"#, "48f7d0483b043e483b043e483b043e48ffc975ec", Slower),
+    ("ZEN3", "storeCommitBlocksLoads", r#"true"#, r#"{}"#, "483114c148ffc975f7", Slower),
+];
+
+fn root() -> &'static str {
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
+}
+
+fn json(s: &str) -> Value {
+    serde_json::from_str(s).unwrap()
+}
+
+/// the throughput of a loop with the parameters `set`; all others of `CASES` are absent, which turns them off
+fn throughput(uarch: &Value, table: &str, cpu: &str, set: &Value, hex: &str) -> f64 {
+    let mut uarch = uarch.clone();
+    let config = uarch["configs"][cpu].as_object_mut().unwrap();
+    for (_, name, ..) in CASES {
+        config.remove(*name);
+    }
+    config.extend(set.as_object().unwrap().clone());
+    let mut engine = Engine::new();
+    engine.load_uarch(&uarch.to_string()).unwrap();
+    engine.load_arch(cpu, table).unwrap();
+    let mut request = Request::new(cpu);
+    request.hex = hex.to_string();
+    engine.analyze(&request).unwrap().tp
+}
+
+#[test]
+fn each_parameter_alone_changes_a_loop_in_the_direction_of_its_rule() {
+    let read = |file: &str| std::fs::read_to_string(format!("{}/data/{file}", root())).expect("run tools/export_data.py");
+    let uarch = json(&read("uarch.json"));
+    let mut wrong = Vec::new();
+    for &(cpu, name, value, needs, hex, change) in CASES {
+        let table = read(&format!("arch/{cpu}.json"));
+        let mut set = json(needs);
+        let off = throughput(&uarch, &table, cpu, &set, hex);
+        set[name] = json(value);
+        let on = throughput(&uarch, &table, cpu, &set, hex);
+        if !(if change == Slower { on > off } else { on < off }) {
+            wrong.push(format!("{cpu} {name}: {off} -> {on}, not {change:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

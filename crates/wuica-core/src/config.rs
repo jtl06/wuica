@@ -624,3 +624,72 @@ impl UArch {
         serde_json::from_str(json)
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::UArchConfig;
+    use serde_json::json;
+
+    /// SKL with only the parameters that all exported data have
+    const SKL: &str = r#"{
+        "name": "SKL", "XEDName": "SKYLAKE", "IQWidth": 25, "DSBWidth": 6, "IDQWidth": 64, "issueWidth": 4, "RBWidth": 224,
+        "RSWidth": 97, "retireWidth": 4, "pop5CRequiresComplexDecoder": true, "macroFusibleInstrCanBeDecodedAsLastInstr": true,
+        "branchCanBeLastInstrInCachedBlock": false, "both32ByteBlocksMustBeCacheable": true, "nDecoders": 4, "preDecodeWidth": 5,
+        "preDecodeBlockSize": 16, "predecodeDecodeDelay": 3, "issueDispatchDelay": 5, "DSB_MS_Stall": 2, "pop5CEndsDecodeGroup": false,
+        "high8RenamedSeparately": true, "movzxHigh8AliasCanBeEliminated": false, "moveEliminationPipelineLength": 2,
+        "moveEliminationGPRSlots": 4, "moveEliminationSIMDSlots": 4, "moveEliminationGPRAllAliasesMustBeOverwritten": true,
+        "LSDEnabled": false, "LSDUnrolling": {}, "fastPointerChasing": true, "slow256BitMemAcc": false, "DSBBlockSize": 32,
+        "simplePortAssignment": false, "isAMD": false, "loadPorts": "23", "storeAddrPorts": "78", "storeDataPorts": "49",
+        "fusiblePorts": "237", "dividerPort": "0", "loadLatency": 5, "portNames": {}, "experimental": false, "portAssignment": null,
+        "renameImmediateFolding": false, "takenBranchPort": null, "memoryRenaming": null, "memRenamingWidths": null,
+        "memRenamingExcluded": [], "memRenamingFoldedCheck": false, "storeForwardFailDelay": 0, "loadValueNumbering": false,
+        "loadLineSlots": null, "rmwForwardDelayOverride": null, "simpleRMWForwardDelay": 0, "storeForwardDelay": 4,
+        "storeLineRestrictedPorts": "", "vectorStoreDataPorts": "", "narrowStorePenalty": 0, "opCacheEntryOps": 0,
+        "opCacheMaxFields": 0, "opCacheEntryFields": 0, "dataFrom": null, "sameRegMoveEliminated": false, "rmwForwardDelay": 4
+    }"#;
+
+    /// a configuration with the parameters `set` besides those that all exported data have
+    pub(crate) fn config_with(set: serde_json::Value) -> UArchConfig {
+        let mut config: serde_json::Value = serde_json::from_str(SKL).unwrap();
+        config.as_object_mut().unwrap().extend(set.as_object().unwrap().clone());
+        serde_json::from_value(config).unwrap()
+    }
+
+    #[test]
+    fn a_parameter_that_the_data_do_not_have_is_off() {
+        let config = serde_json::to_value(config_with(json!({}))).unwrap();
+        let off = json!({
+            "memOpsPerGroup": 0, "aguGroupPort": "", "twoSlotIndexedMem": false, "twoSlotFusedMem": false, "twoSlotOpCache": false,
+            "unsplitPairs": false, "loadQueueSize": 0, "loadQueueHold": 0, "microcodeDispatch": [], "dispatchBranches": 0,
+            "divCarriedRemainder": [], "storeForwardAppend": false, "portRankWindow": 0, "portRankEliminated": false,
+            "splitLoadAllocatesReg": false, "internalUopAllocatesReg": false, "loadBufferSize": null, "storeBufferSize": null,
+            "gprReadPorts": 0, "wbFlags": false, "wbFirstResult": false, "wbNoLoopBranch": false, "loadBanks": 0,
+            "movzxLow4NotEliminated": false, "foldedNarrowMoveExecutes": false, "fusedCompareNotUnlaminated": false,
+            "renamerImmediateLimit": 0, "storeForwardFailCommit": null, "firstStoreWrittenAlone": false,
+            "storeForwardFailLoads": null, "storeForwardPartialDelay": null, "intDividerPort": "", "intDividerPortCycles": 0,
+            "vecStoreBudget": [], "clusterBypassDelay": 0, "unlaminatedPerCycle": 0, "storeCommitBlocksLoads": false
+        });
+        for (name, value) in off.as_object().unwrap() {
+            assert_eq!(&config[name], value, "{name}");
+        }
+        // (left out if they are off)
+        for name in ["fpSchedulers", "vecBypassCosts", "zeroLiveInOperands"] {
+            assert!(config.get(name).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_compound_parameters_are_read() {
+        let costs = json!([[0, 0, 0, 1, 2, 3], [0, 0, 0, 2, 2, 3], [0, 0, 0, 1, 2, 0], [0, 0, 1, 1, 2, 1], [0, 0, 1, 1, 2, 2], [0, 0, 0, 1, 1, 0], [1, 1, 1, 3, 1, 4]]);
+        let config = config_with(json!({
+            "fpSchedulers": [["kmo", 32], ["lnp", 32]], "microcodeDispatch": [[["SHLD (R", "SHRD (R"], 1, 1]], "storeForwardFailCommit": [7, 14, 7],
+            "divCarriedRemainder": [[["DIV (R64"], 9, 12]], "vecBypassCosts": costs, "zeroLiveInOperands": ["PSADBW"],
+        }));
+        assert_eq!(config.fp_schedulers, [("kmo".to_string(), 32), ("lnp".to_string(), 32)]);
+        assert_eq!(config.microcode_dispatch, [(vec!["SHLD (R".to_string(), "SHRD (R".to_string()], 1, 1)]);
+        assert_eq!(config.div_carried_remainder, [(vec!["DIV (R64".to_string()], 9, 12)]);
+        assert_eq!(config.store_forward_fail_commit, Some((7, 14, 7)));
+        assert_eq!(config.vec_bypass_costs.unwrap()[6], [1, 1, 1, 3, 1, 4]);
+        assert_eq!(config.zero_live_in_operands, ["PSADBW"]);
+    }
+}
