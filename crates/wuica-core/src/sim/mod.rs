@@ -240,6 +240,8 @@ pub(crate) struct SUop {
     pub forward_fails: bool,
     /// `storeForwardPartialDelay`: with `forward_fails`, the load gets its first bytes from the store and the others from the cache
     pub partial_forward: bool,
+    /// `storeForwardEarly`: a load that gets the value of its store one cycle earlier
+    pub early_forward: bool,
     pub lat_reduced_due_to_fast_ptr_chasing: bool,
     /// `foldedInputs`: bit i is set if renamed input operand i holds a value computed by the renamer (`renameImmediateFolding`) and the
     /// instruction gets it later (`foldedShiftDelay`)
@@ -702,6 +704,9 @@ impl<'a> Sim<'a> {
             let mut mem_ready = a.max(d) + forward_delay;
             if sb.width == Some(256) {
                 mem_ready += self.cfg.wide_store_forward_delay;
+            }
+            if self.uops[u].early_forward {
+                mem_ready -= 1;
             }
             if self.uops[u].forward_fails {
                 mem_ready += forward_fail_delay;

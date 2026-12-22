@@ -172,6 +172,10 @@ pub(crate) mod pf {
     pub const FIRST_STORE_COMMIT: u32 = 1 << 28;
     /// `instr.isTakenBranchUopInstr` (see `secondTakenBranchPort`)
     pub const TAKEN_BRANCH: u32 = 1 << 29;
+    /// `storeForwardEarly`: a load for general-purpose registers without sign extension
+    pub const EARLY_FORWARD: u32 = 1 << 30;
+    /// `storeForwardEarly`: a plain load of an XMM register: early if the store did not write a vector register
+    pub const EARLY_FROM_GPR: u32 = 1 << 31;
     pub const STORE: u32 = STORE_ADDR | STORE_DATA;
 }
 
@@ -1036,6 +1040,7 @@ impl Prep {
             renamed_from: NONE,
             forward_fails: false,
             partial_forward: false,
+            early_forward: false,
             older_store: NONE,
             queue: super::queue_binding::NO_QUEUE,
             lat_reduced_due_to_fast_ptr_chasing: false,
@@ -1327,6 +1332,7 @@ impl Prep {
                 && n_ports > 0
                 && !(p.is_store_address_uop || p.is_store_data_uop)
                 && (instr.output_reg_operands.iter().any(is_vec) || instr.input_reg_operands.iter().any(is_vec));
+            let early = config.store_forward_early && p.is_load_uop && instr.output_mem_operands.is_empty();
             let vec_load_part = vec_part && p.is_load_uop;
             let vec_internal = vec_part
                 && !p.is_load_uop
@@ -1334,6 +1340,8 @@ impl Prep {
             let mut flags = 0;
             for (b, f) in [
                 (vec_load_part, pf::VEC_LOAD_PART),
+                (early && !is_vec_op(&instr.instr_str) && !instr.instr_str.starts_with("MOVSX"), pf::EARLY_FORWARD),
+                (early && instr.uops == 1 && is_vec_op(&instr.instr_str) && !instr.instr_str.contains("YMM"), pf::EARLY_FROM_GPR),
                 (vec_internal, pf::VEC_INTERNAL),
                 (p.is_load_uop, pf::LOAD),
                 (p.is_store_address_uop, pf::STORE_ADDR),

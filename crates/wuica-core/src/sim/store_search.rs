@@ -25,6 +25,8 @@ pub(crate) struct CanonicalStores {
     cursors: Vec<Cursors>,
     /// `storeForwardAppend` (None also if no load and store of the loop can append)
     append: Option<Append>,
+    /// the last `find` found its store by `storeForwardAppend`
+    pub appended: bool,
 }
 
 /// `storeForwardAppend`: a loop that appends bits or bytes to a stream reads the last, partly filled bytes, merges the new ones and writes
@@ -260,7 +262,8 @@ impl CanonicalStores {
         } else {
             None
         };
-        Some(CanonicalStores { addresses, stores: LineMap::default(), max_bytes: max_bytes as u64, operands, cursors, append })
+        let (stores, max_bytes) = (LineMap::default(), max_bytes as u64);
+        Some(CanonicalStores { addresses, stores, max_bytes, operands, cursors, append, appended: false })
     }
 
     /// a store-address uop (with an address) that writes to the store buffer entry `sbe`
@@ -282,6 +285,7 @@ impl CanonicalStores {
         let mut address = self.addresses.address(operand);
         let load_address = address;
         let mut found = (NONE, 0);
+        self.appended = false;
         let last = self.max_bytes - 1;
         address.offset = address.offset.wrapping_sub(last);
         self.stores.for_range(address, self.max_bytes, &mut self.cursors[operand], |from_start, &mut sbe| {
@@ -295,6 +299,7 @@ impl CanonicalStores {
             if let (NONE, Some(sbe)) = (found.0, append.find(operand, load_address)) {
                 // (a distance that is not 0: never memory renaming)
                 found = (sbe, 1);
+                self.appended = true;
             }
         }
         found

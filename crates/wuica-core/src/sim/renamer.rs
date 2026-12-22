@@ -1276,6 +1276,12 @@ impl<'a> Sim<'a> {
                         self.uops[u as usize].older_store = older;
                     }
                 }
+                if prop_flags & (pf::EARLY_FORWARD | pf::EARLY_FROM_GPR) != 0 && sbe != NONE && !self.uops[u as usize].forward_fails {
+                    // storeForwardEarly
+                    let appended = prop_flags & pf::TRACKED != 0 && self.rn.canonical.as_ref().is_some_and(|c| c.appended);
+                    let early = prop_flags & pf::EARLY_FORWARD != 0 || !self.rn.sbes[sbe as usize].vector;
+                    self.uops[u as usize].early_forward = early && !appended;
+                }
                 if self.uops[u as usize].forward_fails && cfg.store_write_buffer.is_some() {
                     let stores = self.find_fail_stores(prop_id, mem_addr_id, &mem_addr, instr_mem_width.unwrap_or(0) / 8);
                     self.uops[u as usize].older_store = stores;

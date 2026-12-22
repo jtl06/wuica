@@ -250,6 +250,9 @@ pub(crate) fn build_result(mut sim: Sim, tp: f64, first_relevant_round: i64, las
         }
         let renamed = p.has(pf::MEM_RENAMING) && !u.mem_renaming_blocked;
         let mut delay = p.forward_delay + if u.forward_fails { p.forward_fail_delay } else { 0 };
+        if u.early_forward {
+            delay -= 1;
+        }
         // the value waited for the store: the store's data and address plus the delay are not before the load's own latency
         let out = u.ren_out().next().map(|j| sim.ren_ops[sim.ren_lists[j as usize] as usize]);
         let waits_for_write = u.forward_fails && (sim.cfg.store_forward_fail_commit.is_some() || sim.cfg.store_write_buffer.is_some());

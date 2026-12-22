@@ -204,6 +204,10 @@ pub struct UArchConfig {
     /// `memRenamingNotFromVector`: a load does not get its value at rename from a store that writes (a part of) a vector register
     #[serde(rename = "memRenamingNotFromVector", default)]
     pub mem_renaming_not_from_vector: bool,
+    /// `storeForwardEarly`: a forwarded value is ready one cycle before `storeForwardDelay`, unless it goes from a vector store into a
+    /// vector register or into a vector operation (a load that is a part of another instruction, or a load of 32 bytes)
+    #[serde(rename = "storeForwardEarly", default)]
+    pub store_forward_early: bool,
     /// microcoded instructions that hold the front end longer than their uops need: (prefix of the instruction string, extra cycles after
     /// the uop cache, extra cycles after the decoders) (`microcodeExtraCycles`)
     #[serde(rename = "microcodeExtraCycles", default)]
