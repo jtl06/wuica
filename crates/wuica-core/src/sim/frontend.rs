@@ -1235,14 +1235,16 @@ impl<'a> Sim<'a> {
     fn ms_add_uops(&mut self, uops: (u32, u32), prev_uop_source: UopSource) {
         self.fe.ms_uop_queue.extend(uops.0..uops.0 + uops.1);
         self.fe.dsb_after_ms = true;
+        let first = &self.uops[self.lams[uops.0 as usize].first_uop as usize];
+        let extra = self.prep.info[self.prep.props[first.prop as usize].instr as usize].microcode_extra_cycles;
         for lam in uops.0..uops.0 + uops.1 {
             self.lams[lam as usize].uop_source = Some(UopSource::Ms);
         }
         if prev_uop_source == UopSource::Mite {
-            self.fe.ms_stalled = 1;
+            self.fe.ms_stalled = 1 + extra.1;
             self.fe.ms_post_stall = 1;
         } else if prev_uop_source == UopSource::Dsb {
-            self.fe.ms_stalled = self.cfg.dsb_ms_stall;
+            self.fe.ms_stalled = self.cfg.dsb_ms_stall + extra.0;
             self.fe.ms_post_stall = 0;
         }
     }

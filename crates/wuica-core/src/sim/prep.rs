@@ -623,6 +623,9 @@ pub(crate) struct InstrInfo {
     pub extra_issue_slots: i64,
     /// `microcodeDispatch`: (cycles, slots of the next cycle); (0, 0): not dispatched alone
     pub microcode_dispatch: (i64, i64),
+    /// cycles that the front end is held longer than the microcode uops need, after the uop cache and after the decoders
+    /// (`microcodeExtraCycles`)
+    pub microcode_extra_cycles: (i64, i64),
     /// `unsplitPairs`: the instruction has two issue slots, which are taken in the same cycle
     pub is_unsplit_pair: bool,
     /// XCHG of two registers without a uop: they swap their renamed operands
@@ -1645,6 +1648,7 @@ impl Prep {
                         let (n, width) = (instr.retire_slots, config.microcode_width);
                         if config.microcode_alone && n > config.microcode_ops { ((n + width - 1).div_euclid(width), 0) } else { (0, 0) }
                     }),
+                microcode_extra_cycles: config.microcode_extra_cycles.iter().find(|e| s.starts_with(e.0.as_str())).map_or((0, 0), |e| (e.1, e.2)),
                 gpr_to_vec: (config.gpr_to_vec_one_per_cycle || config.gpr_to_vec_no_fp_entry) && moves_gpr_to_vec(list, instr),
                 has_unqueued_uops: !config.queue_binding.is_empty() && has_unqueued_uops(config, list, instr),
                 is_unsplit_pair: config.unsplit_pairs && instr.retire_slots == 2 && instr.uops_ms == 0,

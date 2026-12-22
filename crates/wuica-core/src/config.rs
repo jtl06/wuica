@@ -197,6 +197,10 @@ pub struct UArchConfig {
     /// the next cycle, never as the second block of the same cycle (`dsbTakenBranchEndsCycle`)
     #[serde(rename = "dsbTakenBranchEndsCycle", default)]
     pub dsb_taken_branch_ends_cycle: bool,
+    /// microcoded instructions that hold the front end longer than their uops need: (prefix of the instruction string, extra cycles after
+    /// the uop cache, extra cycles after the decoders) (`microcodeExtraCycles`)
+    #[serde(rename = "microcodeExtraCycles", default)]
+    pub microcode_extra_cycles: Vec<(String, i64, i64)>,
     /// (beginnings of the instruction string, latency, divider cycles): a DIV of these forms whose RDX is the remainder of a DIV of the
     /// same entry, also through register copies (division of a multiword number), has a full-size quotient: its latencies grow by the
     /// second value and it keeps the divider busy for the third (`divCarriedRemainder`)
