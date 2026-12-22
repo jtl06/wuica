@@ -212,6 +212,8 @@ pub(crate) struct PropInfo {
     /// the largest latency of the general-purpose register outputs in `prop.latencies`, or NO_WB if there is none (`wbGprOnly`)
     /// (`wbFlags`, `wbFirstResult` and `wbNoLoopBranch` change it)
     pub wb_gpr_lat: i64,
+    /// `vecStoreBudget`: the weight, and whether the uop waits
+    pub budget128: (i64, bool),
     /// see `vecMemBudget`
     pub budget: BudgetCost,
 }
@@ -752,6 +754,36 @@ fn int_div(cfg: &UArchConfig, instr_str: &str, div_cycles: i64) -> i64 {
     }
 }
 
+/// `vecStoreBudget`: the weight of a uop, and whether it waits for the account
+fn budget128(cfg: &UArchConfig, instr: &Instr, p: &crate::model::UopProperties) -> (i64, bool) {
+    let &[_, _, load, store, op1, op3, op4, _, op3_256, op4_256] = &cfg.vec_store_budget[..] else { return (0, false) };
+    if p.is_load_uop {
+        return (load, false);
+    }
+    if p.is_store_data_uop {
+        return (store, false);
+    }
+    let s = &instr.instr_str;
+    let ports = p.possible_ports.as_deref().unwrap_or(&[]);
+    // (the 16-bit multipliers do not take part)
+    if p.is_store_address_uop || p.div_cycles != 0 || !(s.contains("XMM") || s.contains("YMM")) || ports.is_empty()
+        || ports.iter().any(|q| !["0", "1", "5"].contains(&q.to_string().as_str()))
+        || ["PMULL", "PMULH", "PMADD"].iter().any(|m| s.strip_prefix('V').unwrap_or(s).starts_with(m))
+    {
+        return (0, false);
+    }
+    let lat = p.latencies.iter().map(|&(_, l)| l).max().unwrap_or(1);
+    // (256-bit operations with latency 1 use the accounts of vecMemBudget)
+    match (s.contains("YMM"), lat) {
+        (true, ..=1) => (0, false),
+        (true, 2..=3) => (op3_256, op3_256 != 0),
+        (true, _) => (op4_256, op4_256 != 0),
+        (false, ..=1) => (op1, true),
+        (false, 2..=3) => (op3, true),
+        (false, _) => (op4, true),
+    }
+}
+
 /// whether a load of the instruction can get some bytes from a store and the others from the cache (`storeForwardPartialDelay`):
 /// [`pf::PARTIAL_GPR`], [`pf::PARTIAL_XMM`] or 0
 fn partial_forward_kind(s: &str) -> u32 {
@@ -883,6 +915,7 @@ impl Prep {
     }
 
     pub fn new(list: &InstrList, config: &UArchConfig, uarch: &UArch) -> Result<Prep, SimError> {
+        let has_store = list.instrs.iter().any(|i| i.uop_properties_list.iter().any(|p| p.is_store_data_uop));
         let all_ports = uarch.all_ports.get(&config.name).ok_or_else(|| invalid("no ports for this configuration"))?;
         let alu_ports = uarch.alu_ports.get(&config.name).ok_or_else(|| invalid("no ALU ports for this configuration"))?;
         let mut ports = Vec::new();
@@ -1069,6 +1102,7 @@ impl Prep {
                 mem_addr,
                 wb_lat,
                 wb_gpr_lat,
+                budget128: if has_store { budget128(config, instr, p) } else { (0, false) },
                 budget: budget_cost(config, &instr.instr_str, flags, p.div_cycles, wb_lat, only_p015),
             })
         };
@@ -1152,6 +1186,7 @@ impl Prep {
                 // {RSP: 1}
                 wb_lat: 1,
                 wb_gpr_lat: 1,
+                budget128: (0, false),
                 budget: budget_cost(config, &instr.instr_str, ss_flags, 0, 1, alu_mask != 0 && alu_mask & !p015 == 0),
             });
 

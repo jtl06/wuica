@@ -129,6 +129,8 @@ pub(crate) struct Scheduler {
     wb_taken: Vec<BTreeMap<i64, u8>>,
     /// reused buffer: the sorted ready queue of a port with write-back conflicts
     wb_sorted_buf: Vec<u32>,
+    /// `vecStoreBudget`
+    budget128: i64,
     /// `wbWaits` (`wbMaxOvertakes`): ready uop -> the number of cycles in which its result cycle was taken
     wb_waits: FxHashMap<u32, i64>,
     /// `budgets` (`vecMemBudget`): the two accounts
@@ -331,6 +333,7 @@ impl Scheduler {
                 .collect(),
             wb_taken: cfg.wb_conflict_ports.chars().map(|_| BTreeMap::new()).collect(),
             wb_sorted_buf: Vec::new(),
+            budget128: 0,
             wb_waits: FxHashMap::default(),
             budgets: [0, 0],
         }
@@ -524,6 +527,11 @@ impl<'a> Sim<'a> {
         let idle = self.sched.ready_div_uops.is_empty()
             && self.sched.ready_int_div_uops.is_empty()
             && self.sched.ready_queue[..self.n_ports].iter().all(|q| q.is_empty());
+        let b128 = !cfg.vec_store_budget.is_empty();
+        if b128 {
+            self.sched.budget128 = (self.sched.budget128 + cfg.vec_store_budget[0]).min(cfg.vec_store_budget[1]);
+        }
+        let mut gpr_reads_left = cfg.gpr_read_ports;
         // vecMemBudget: loads and stores before the operations (which wait for what is left), each by the age of the oldest ready uop
         let use_budget = self.prep.uses_budget;
         let mut budgets = self.sched.budgets;
@@ -545,11 +553,6 @@ impl<'a> Sim<'a> {
                 port_order[j] = i as u8;
             }
         }
-        let may_dispatch = |prep: &Prep, sim_uops: &[super::SUop], budgets: &[i64; 2], u: u32| {
-            let waits_for = prep.props[sim_uops[u as usize].prop as usize].budget.waits_for;
-            waits_for.map_or(true, |a| budgets[a as usize] > 0)
-        };
-        let mut gpr_reads_left = cfg.gpr_read_ports;
         for i in 0..if idle { 0 } else { self.n_ports } {
             let port = if use_budget { port_order[i] } else { self.sched.dispatch_order[i] } as usize;
             if applicable & (1 << port) == 0 {
@@ -609,17 +612,19 @@ impl<'a> Sim<'a> {
                 _ => &mut s.ready_queue[port],
             };
             let wb = s.wb_slot[port];
-            let u = if wb == NONE && !use_budget {
-                let Some(Reverse(u)) = queue.pop() else { continue };
-                u
-            } else if wb == NONE {
+            let b128_wait = b128 && s.budget128 <= 0;
+            let may = |u: u32| {
+                let prop = &self.prep.props[self.uops[u as usize].prop as usize];
+                (!use_budget || prop.budget.waits_for.map_or(true, |a| budgets[a as usize] > 0)) && !(b128_wait && prop.budget128.1)
+            };
+            let u = if wb == NONE {
                 let Some(&Reverse(first)) = queue.peek() else { continue };
-                if may_dispatch(&self.prep, &self.uops, &budgets, first) {
+                if may(first) {
                     queue.pop();
                     first
                 } else {
                     // the oldest ready uop that does not wait for its account
-                    let Some(u) = queue.iter().map(|&Reverse(u)| u).filter(|&u| may_dispatch(&self.prep, &self.uops, &budgets, u)).min() else { continue };
+                    let Some(u) = queue.iter().map(|&Reverse(u)| u).filter(|&u| may(u)).min() else { continue };
                     queue.retain(|&Reverse(x)| x != u);
                     u
                 }
@@ -635,7 +640,7 @@ impl<'a> Sim<'a> {
                 let taken = &mut s.wb_taken[wb as usize];
                 let mut chosen = None;
                 for &u in &sorted {
-                    if use_budget && !may_dispatch(&self.prep, &self.uops, &budgets, u) {
+                    if !may(u) {
                         continue;
                     }
                     let prop = &self.prep.props[self.uops[u as usize].prop as usize];
@@ -688,6 +693,9 @@ impl<'a> Sim<'a> {
                 u
             };
 
+            if b128 {
+                s.budget128 = (s.budget128 - self.prep.props[self.uops[u as usize].prop as usize].budget128.0).max(-cfg.vec_store_budget[7]);
+            }
             if use_budget {
                 let cost = self.prep.props[self.uops[u as usize].prop as usize].budget.cost;
                 budgets[0] -= cost[0];

@@ -470,6 +470,13 @@ pub struct UArchConfig {
     /// with `wbGprOnly`: the uop of the taken branch that closes the loop does not take part (`wbNoLoopBranch`)
     #[serde(rename = "wbNoLoopBranch", default)]
     pub wb_no_loop_branch: bool,
+    /// if not empty: [budget, cap, load, store, operation with latency 1, with latency 2 or 3, with a higher latency, largest debt,
+    /// 256-bit operation with latency 2 or 3, with a higher latency]. In a loop with a store, vector operations share a budget with
+    /// loads and stores: each cycle adds `budget` to an account (at most `cap`); a load, store-data or operation uop subtracts its
+    /// weight when it is dispatched, and an operation is only dispatched while the account is above 0. 256-bit operations with
+    /// latency 1 use `vecMemBudget` instead (`vecStoreBudget`)
+    #[serde(rename = "vecStoreBudget", default)]
+    pub vec_store_budget: Vec<i64>,
     /// (instruction string, latency): the latencies between a general-purpose register operand and a vector register operand of
     /// these forms (`gprVecLatencyOverrides`)
     #[serde(rename = "gprVecLatencyOverrides", default)]
