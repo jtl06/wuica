@@ -57,6 +57,19 @@ const is = (m, ports, c, want, what) => { const got = idleText(m, [].concat(port
   is(hand([[0, 1, 1, 1, 6, 9, 13]], { holds: { split: 0, slow256: false, wb: '1', divider: '0' } }), 1, 7, '1 ready, not dispatched: its result would collide with another on this port', 'ready, on a port with write-back conflicts');
 }
 {
+  // ADL-P: the budget of 256-bit operations and a shift that takes two cycles, alone and with the older reasons
+  const BUDGET = '256-bit operations share a limit with loads and stores';
+  const holds = { split: 3, slow256: false, wb: '1', divider: '0', wbGpr: true, budget: true, shift: 2 };
+  is(hand([[0, 1, 0, 1, 6, 9, 13]], { holds }), 0, 7, `1 ready, not dispatched: ${BUDGET}`, 'a 256-bit operation on the divider\'s port');
+  is(hand([[0, 1, 1, 1, 6, 9, 13]], { holds }), 1, 7, `1 ready, not dispatched: ${BUDGET}`, 'a 256-bit operation on a port with write-back conflicts');
+  is(hand([[0, 0, 1, 1, 6, 9, 13]], { holds }), 1, 7, '1 ready, not dispatched: its result would collide with another on this port', 'not a 256-bit operation: the older reason');
+  is(hand([[0, 1, 1, 1, 6, 9, 13], [0, 0, 1, 1, 6, 10, 13]], { holds }), 1, 7, `2 ready, not dispatched: its result would collide with another on this port, or ${BUDGET}`, 'one of each: both reasons');
+  const shift = (label, k) => { const m = hand([[0, 0, 0, 1, 5, 6, 7], [0, 1, 0, 1, 6, 9, 13], [0, 2, 0, 1, 6, 10, 13]], { holds }); m.labels = [label, 'add rax, rbx', 'mov rcx, rdx']; return [m, 0, 6 + k]; };
+  is(...shift('shr rax, 3', 1), '2 ready, not dispatched: the shift before takes 2 cycles', 'behind a shift');
+  is(...shift('shr rax, 3', 2), '2 ready, not dispatched: the divider is busy', 'two cycles behind a shift: the older reason');
+  is(...shift('imul rax, rbx', 1), '2 ready, not dispatched: the divider is busy', 'behind another operation');
+}
+{
   // the add runs on both ports in other iterations; now two are ready on Port 1, one is dispatched, Port 0 has none
   const both = Array.from({ length: 4 }, (_, k) => [k, 1, k % 2, 1, 6, 6 + k, 10]);
   is(hand([...both, [5, 1, 1, 20, 25, 25, 29], [6, 1, 1, 20, 25, 26, 30]]), 0, 25, 'nothing waiting for it · 1 ready, assigned to Port 1', 'ready uops assigned to a busy sibling');
@@ -72,7 +85,7 @@ const is = (m, ports, c, want, what) => { const got = idleText(m, [].concat(port
   is(m, [0, 1], 45, null, 'a group with such a port: nothing');
   is(hand([[0, 1, 0, 1, 6, 6, 10], [9, 1, null, 40, null, null, null]]), 1, 45, null, 'seen too rarely to rule the port out: nothing');
 }
-check(portHolds(null) === null && JSON.stringify(portHolds({ dividerPort: '0', splitLoadCycles: 3, wbConflictPorts: '1' })) === '{"split":3,"slow256":false,"wb":"1","divider":"0"}', 'portHolds: from the configuration');
+check(portHolds(null) === null && JSON.stringify(portHolds({ dividerPort: '0', splitLoadCycles: 3, wbConflictPorts: '1' })) === '{"split":3,"slow256":false,"wb":"1","divider":"0","wbGpr":false,"budget":false,"shift":0}', 'portHolds: from the configuration');
 
 // ---- 2: real traces -----------------------------------------------------------------------------------------------------
 const root = new URL('../', import.meta.url), dist = new URL('web/dist/', root);
@@ -135,13 +148,18 @@ for (const arch of ['SKL', 'ICX', 'ZEN3', 'ADL-P', 'ADL-E', 'SNB']) {
 
 // ---- 3: what holds a ready uop ----------------------------------------------------------------------------------------------
 const DIVIDE = 'c5f45ec2c5dc5eddc5dc5ef5c5dc58fd49ffcf75eb', STORES = '48890648898600020000488986000400004889860008000049ffcf75e3';
-const SPLIT = 'c5fc1006c5fc104e08c5fc105610c5fc105e18c5fc106620c5fc106e28c5fc107630c5fc107e384883c64049ffcf75d0', WB = '480fafc34c0fafc34c0fafcbf34d0fb8d3c5f458c2c5f5fedac4e275b8e249ffcf75dd';
+const SPLIT = 'c5fc1006c5fc104e08c5fc105610c5fc105e18c5fc106620c5fc106e28c5fc107630c5fc107e384883c64049ffcf75d0', WB = '4d01c84d01d0f34d0fb8c649ffcf75f0';
+// twelve 256-bit adds and eight 256-bit loads; six shifts of values that the renamer computed (ADL-P)
+const WIDE = 'c4c115fec6c57e6f07c4c115fecec57e6f4f20c4c115fed6c4c115fedec57e6f5740c4c115fee6c57e6f4760c4c115feeec4c115fef6c57e6f8f80000000c4c115fefec57e6f97a0000000c4c115fec6c4c115fecec57e6f87c0000000c4c115fed6c57e6f8fe0000000c4c115fede49ffcf758c';
+const FOLDED = '4d8d450549c1e8034d8d4d0549c1e9034d8d550549c1ea034d8d5d0549c1eb034d8d650549c1ec03498d550548c1ea0349ffcf75cb';
 for (const [arch, hex, re, what] of /** @type {[string, string, RegExp, string][]} */ ([
   ['SKL', DIVIDE, /^Port 0: the divider is busy$/, 'three divides'], ['ADL-P', DIVIDE, /^Port 0: the divider is busy$/, 'three divides'],
   ['ICX', STORES, /^Port ([49]): the store on Port (?!\1)[49] is to another cache line$/, 'stores to other lines'],
   ['ZEN3', SPLIT, /^AGU\d: the load before crosses a cache line$/, 'loads across lines'], ['ICX', SPLIT, /^Port [23]: the load before crosses a cache line$/, 'loads across lines'],
   ['SNB', SPLIT, /^Port [23]: a 256-bit load takes both load ports$/, '256-bit loads'],
-  ['ADL-P', WB, /^Port 1: its result would collide with another on this port$/, 'multiplies of other latencies']])) {
+  ['ADL-P', WIDE, /^Port \w+: (.*, or )?256-bit operations share a limit with loads and stores$/, '256-bit operations and loads'],
+  ['ADL-P', FOLDED, /^Port [06]: the shift before takes 2 cycles$/, 'shifts of folded values'],
+  ['ADL-P', WB, /^Port 1: its result would collide with another on this port$/, 'additions and POPCNT']])) {
   const m = await modelOf(hex, arch), got = new Map();
   for (let c = 100; c < m.nCycles - 100; c++) for (let p = 0; p < m.ports.length; p++) {
     if (!idleWhy(m, p, c)?.ready.length) continue;

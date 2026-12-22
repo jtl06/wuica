@@ -95,6 +95,31 @@ of forwarding (the blocks `spill_wrong_operands` and `spill_wrong_operands2` of 
 wuica's own part: an edge of the critical path over two or more iterations names the number (`CriticalEdge.iterations`; "2 iterations
 before"), and the memory-chain line of the report (`memchain.rs`) names the chains that the canonical addresses add.
 
+**ADL-P and ADL-E in round 17** (branch `model-r17-adlp`): the reference is `d93f763`, a merge of the fork's `761a4b3` (ZEN3) and
+`55cce5a` (branch `r17-adlp`; both not pushed). New parameters, off by default and set only in ADL-P; ADL-E has the first one:
+
+| Parameter | ADL-P | Meaning | Fork |
+|---|---|---|---|
+| `zeroLatencyDestNotRead` | on | a register that an instruction only writes, with a latency of 0 to all outputs in the tables, is not an input (POPCNT, LZCNT, TZCNT). ZEN3 has the same fix in its table (`50f0b9c`) | `b92b243` |
+| `wbMaxOvertakes` | 16 | at a write-back conflict, younger uops overtake a ready one in at most this many cycles | `b92b243` |
+| `fastAddDelaysAllInputs` | on | the delay behind a fast FP add applies to all inputs of the consumer | `c61a1bf` |
+| `foldedShiftPortCycles` | 2 | a shift of a value that the renamer computed occupies its port this long | `ad4bf2b` |
+| `unlaminatedStartEntries` | 3 | an unlaminated uop is one of the first three queue entries of its issue group | `7336e67` |
+| `vecMemBudget`, `vecMemBudgetCap`, `vecMemWeights`, `memBudgetWeights` | 327, 500, (100, 50, 65, 40), (100, 120) | 256-bit operations share a budget with loads and stores | `42cb679` |
+| `secondTakenBranchPort` | `'0'` | the 2nd, 4th, ... loop branch issued in a cycle can use this port | `d16ac81` |
+| `storePairFoldedOffsets` | on | two stores of a cycle are paired by their distance, with the offsets that the renamer folded | `98aff42` |
+
+Values of older parameters, which needed no code: `aesBypassDelay` 1 (`41ccf96`), `LSDUnrolling` 9 for up to 8 uops (`d16ac81`),
+`DSBSets` 64, `DSBSetWays` 7, `DSBSetRetain` 1, `IQWidth` 70, `preDecodeWidth` 8. `preDecodeBlockSize` 32 (`a8fa5b5`) did need code: the
+front end hands the predecoder blocks of the predecoder's size, and "crosses the block" and the place of the opcode are relative to it.
+
+**The budget** (`sim/prep.rs`, `budget_cost`; `sim/scheduler.rs`): two accounts get `vecMemBudget` per cycle, up to the cap. Loads and
+store-data uops take their weight from the first without waiting; a 256-bit operation of the class (ports 0, 1, 5 only, latency 1 or one of
+17 mnemonics) takes 100 and waits while the account is not above 0. 256-bit loads and stores wait for the second account in the same way. A
+waiting uop lets younger ones of its port pass. The memory ports are served before 0, 1 and 5, each group by the age of the oldest ready
+uop. The port computes the cost of a uop once per block, and leaves all of this out if no uop of the block waits for an account: the
+accounts then decide nothing, and the order of the ports has no effect. The page names the new holds for an idle port (`web/js/trace-idle.js`).
+
 Every instruction table is byte-identical to round 15's, and `uarch.json` differs only in the six new keys (in every configuration).
 No configuration other than the four above changes its result.
 

@@ -176,6 +176,8 @@ fn instr_details(instrs: &InstrList, config: &UArchConfig, index: usize, offset:
     let length = instr.opcode.len() as i64 / 2;
     let crosses = [16, 32, 64].into_iter().filter(|&b| length > 0 && offset.div_euclid(b) != (offset + length - 1).div_euclid(b)).collect();
     let name = |op: OpId| operand_name(instrs, instr, op);
+    // the uop of the loop branch can also use this port (the scheduler's rule: a uop with one port)
+    let second_port = config.second_taken_branch_port.as_deref().filter(|_| instr.is_taken_branch_uop_instr);
     InstrDetails {
         index,
         port_data: instr.port_data.iter().map(|(p, n)| PortUops { ports: ports_of(config, p), uops: *n }).collect(),
@@ -183,7 +185,13 @@ fn instr_details(instrs: &InstrList, config: &UArchConfig, index: usize, offset:
             .uop_properties_list
             .iter()
             .map(|u| UopDetails {
-                ports: u.possible_ports.as_ref().map(|ps| ps.iter().flat_map(|p| ports_of(config, p)).collect()),
+                ports: u.possible_ports.as_ref().map(|ps| {
+                    let mut ports: Vec<String> = ps.iter().flat_map(|p| ports_of(config, p)).collect();
+                    if let (1, Some(p)) = (ports.len(), second_port) {
+                        ports.extend(ports_of(config, p).into_iter().filter(|p| *p != ports[0]).collect::<Vec<_>>());
+                    }
+                    ports
+                }),
                 inputs: u.input_operands.iter().map(|&o| name(o)).collect(),
                 outputs: u.output_operands.iter().map(|&o| (name(o), u.latencies.iter().find(|(x, _)| *x == o).map_or(1, |(_, l)| *l))).collect(),
                 div_cycles: u.div_cycles,

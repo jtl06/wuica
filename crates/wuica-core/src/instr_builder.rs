@@ -519,6 +519,7 @@ fn unknown_instr(d: &DecodedInstr) -> Instr {
         op_cache_fields: 0,
         split_load_pattern: None,
         store_commit_cycles: 0.0,
+        is_taken_branch_uop_instr: false,
         is_next_to_last_instr: false,
         is_last_instr: false,
         uop_properties_list: Vec::new(),
@@ -814,6 +815,11 @@ fn get_instructions(
 
     if let Some(last) = instructions.len().checked_sub(1) {
         instructions[last].is_last_instr = true;
+        if instructions[last].is_branch_instr && config.second_taken_branch_port.as_deref().is_some_and(|p| !p.is_empty()) {
+            // the uop of a macro-fused branch belongs to the previous instruction
+            let branch_uop_instr = if instructions[last].macro_fused_with_prev_instr && instructions.len() > 1 { last - 1 } else { last };
+            instructions[branch_uop_instr].is_taken_branch_uop_instr = true;
+        }
         if let Some(taken_branch_port) = config.taken_branch_port.as_deref().filter(|p| !p.is_empty()) {
             if instructions[last].is_branch_instr {
                 // the uop of a macro-fused branch belongs to the previous instruction
@@ -1167,12 +1173,18 @@ fn known_instr(
     for &(inp_n, inp_r) in &instr_input_reg_operands {
         // e.g., zero idioms; for the experimental configurations, only for instructions whose operands are the same register
         // (with different registers, a latency of 0 means that the output is available as soon as the input is)
-        // (or, with unreadDestNoDep, an operand that is only written)
         if !may_be_eliminated
-            && (same_reg
-                || !config.experimental
-                || (config.unread_dest_no_dep && !rw(d, inp_n).contains('R') && !merges_under_mask(&entry.string)))
+            && (same_reg || !config.experimental)
             && outs.iter().all(|&(o, _)| lat_data.get(inp_n, o, None).unwrap_or(1) == 0)
+        {
+            continue;
+        }
+        // POPCNT, the mask blends etc. do not read their destination (zeroLatencyDestNotRead)
+        if config.zero_latency_dest_not_read
+            && !rw(d, inp_n).contains('R')
+            && !outs.is_empty()
+            && outs.iter().all(|&(o, _)| lat_data.get(inp_n, o, None).unwrap_or(1) == 0)
+            && !merges_under_mask(&entry.string)
         {
             continue;
         }
@@ -1408,6 +1420,7 @@ fn known_instr(
         op_cache_fields: 0,
         split_load_pattern: None,
         store_commit_cycles: 0.0,
+        is_taken_branch_uop_instr: false,
         is_next_to_last_instr: false,
         is_last_instr: false,
         uop_properties_list: Vec::new(),

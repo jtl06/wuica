@@ -268,7 +268,8 @@ pub(crate) struct FrontEnd {
     /// its instruction (no uop of its own, uops for the MS, or the last uop of the instruction)
     dsb_last_entry: (u32, bool),
     // PreDecoder
-    /// `B16BlockQueue`: the instances of all blocks, and the number of instances of each block
+    /// `B16BlockQueue`: the instances of all blocks of 16 bytes (32 with a `preDecodeBlockSize` of 32), and the number of instances of
+    /// each block
     b16_entries: VecDeque<u32>,
     b16_block_lens: VecDeque<u32>,
     cur_block: VecDeque<u32>,
@@ -933,17 +934,25 @@ impl<'a> Sim<'a> {
                 for &inst in &block {
                     self.insts[inst as usize].source = Some(UopSource::Mite);
                 }
-                // split32ByteBlockTo16ByteBlocks or split64ByteBlockTo16ByteBlocks
-                let (modulus, n_b16) = if bs == 32 { (32, 2) } else { (64, 4) };
+                // split32ByteBlockTo16ByteBlocks, split64ByteBlockTo32ByteBlocks (the predecoder gets 32-byte blocks) or
+                // split64ByteBlockTo16ByteBlocks
+                let predec_bs = self.cfg.pre_decode_block_size;
+                let (modulus, size, n_b16) = if bs == 32 {
+                    (32, 16, 2)
+                } else if predec_bs == 32 {
+                    (64, 32, 2)
+                } else {
+                    (64, 16, 4)
+                };
                 for b16 in 0..n_b16 {
-                    self.split_part(&block, modulus, 16, b16, &mut b16_block);
+                    self.split_part(&block, modulus, size, b16, &mut b16_block);
                     if b16_block.is_empty() {
                         continue;
                     }
                     let last = *b16_block.last().unwrap();
                     self.fe.b16_entries.extend(b16_block.iter().copied());
                     self.fe.b16_block_lens.push_back(idx(b16_block.len()));
-                    if self.prep.info[self.inst_instr(last)].has(inf::BRANCH) && self.inst_addr(last).rem_euclid(16) + self.inst_len(last) > 16 {
+                    if self.prep.info[self.inst_instr(last)].has(inf::BRANCH) && self.crosses_predec_block_boundary(last, predec_bs) {
                         // branch instr. ends in next block
                         self.fe.b16_block_lens.push_back(0);
                     }
@@ -1238,16 +1247,8 @@ impl<'a> Sim<'a> {
                 }
 
                 if self.fe.cur_block.is_empty() {
-                    if (self.fe.b16_block_lens.len() as i64) < block_size / 16 {
-                        return;
-                    }
-                    for _ in 0..block_size / 16 {
-                        let n = self.fe.b16_block_lens.pop_front().unwrap();
-                        for _ in 0..n {
-                            let ii = self.fe.b16_entries.pop_front().unwrap();
-                            self.fe.cur_block.push_back(ii);
-                        }
-                    }
+                    let Some(n) = self.fe.b16_block_lens.pop_front() else { return };
+                    self.fe.cur_block.extend(self.fe.b16_entries.drain(..n as usize));
                     let lcp: i64 = self.fe.cur_block.iter().filter(|&&ii| self.prep.info[self.inst_instr(ii)].has(inf::LCP_STALL)).count() as i64 * 3;
                     self.fe.predec_stalled = (lcp - (self.fe.non_stalled_predec_cycles_for_cur_block - 1).max(0)).max(0);
                     self.fe.non_stalled_predec_cycles_for_cur_block = 0;
@@ -1264,8 +1265,8 @@ impl<'a> Sim<'a> {
                 if self.fe.cur_block.len() == 1 {
                     let inst = self.fe.cur_block[0];
                     if self.crosses_predec_block_boundary(inst, block_size) {
-                        let offset_of_nominal_opcode = self.inst_addr(inst).rem_euclid(16) + self.prep.info[self.inst_instr(inst)].pos_nominal_opcode;
-                        if (self.fe.pre_dec_queue.len() as i64) < cfg.pre_decode_width || offset_of_nominal_opcode >= 16 {
+                        let offset_of_nominal_opcode = py_mod(self.inst_addr(inst), block_size) + self.prep.info[self.inst_instr(inst)].pos_nominal_opcode;
+                        if (self.fe.pre_dec_queue.len() as i64) < cfg.pre_decode_width || offset_of_nominal_opcode >= block_size {
                             self.fe.partial_instr_i = inst;
                             self.fe.cur_block.pop_front();
                         }

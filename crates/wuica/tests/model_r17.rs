@@ -7,6 +7,10 @@
 //!   case would not test them), among them four loops that do not fit in the op cache of ZEN3 as it is.
 //! - `model_r17_boundary.jsonl.gz`: the blocks of each mechanism with many values of its parameters.
 //!
+//! `model_r17_adlp.jsonl.gz` and `model_r17_adlp_boundary.jsonl.gz` are the same two sets for the parameters of ADL-P and ADL-E (`zeroLatencyDestNotRead`,
+//! `wbMaxOvertakes`, `aesBypassDelay`, `fastAddDelaysAllInputs`, `foldedShiftPortCycles`, `unlaminatedStartEntries`, `vecMemBudget`,
+//! `secondTakenBranchPort`, `storePairFoldedOffsets`, `preDecodeBlockSize` 32), made by `tools/gen_model_r17_adlp_cases.py`.
+//!
 //! wuica must give the same throughput, text and (where the case has it) `-json` trace.
 //!
 //! Fields of a case: `variant` (a name), `base` (the configuration), `set` and `against` (parameters with their JSON values), `file`,
@@ -23,7 +27,7 @@ struct Case {
     variant: String,
     base: String,
     set: serde_json::Map<String, serde_json::Value>,
-    /// (only in `model_r17.jsonl.gz`)
+    /// (only in `model_r17.jsonl.gz` and `model_r17_adlp.jsonl.gz`)
     against: Option<serde_json::Map<String, serde_json::Value>>,
     file: String,
     options: serde_json::Value,
@@ -128,7 +132,16 @@ fn report(what: &str, n: usize, failures: &[String]) {
 
 #[test]
 fn each_round_17_parameter_matches_the_reference() {
-    let (cases, engine, keys) = load("model_r17.jsonl.gz");
+    one_parameter_at_a_time("model_r17.jsonl.gz");
+}
+
+#[test]
+fn each_round_17_parameter_of_adl_matches_the_reference() {
+    one_parameter_at_a_time("model_r17_adlp.jsonl.gz");
+}
+
+fn one_parameter_at_a_time(file: &str) {
+    let (cases, engine, keys) = load(file);
     let mut failures = Vec::new();
     for (c, key) in cases.iter().zip(&keys) {
         if let Some(d) = check(&engine, key, c) {
@@ -145,7 +158,16 @@ fn each_round_17_parameter_matches_the_reference() {
 
 #[test]
 fn the_boundaries_of_each_round_17_mechanism_match_the_reference() {
-    let (cases, engine, keys) = load("model_r17_boundary.jsonl.gz");
+    boundaries("model_r17_boundary.jsonl.gz");
+}
+
+#[test]
+fn the_boundaries_of_each_round_17_mechanism_of_adl_match_the_reference() {
+    boundaries("model_r17_adlp_boundary.jsonl.gz");
+}
+
+fn boundaries(file: &str) {
+    let (cases, engine, keys) = load(file);
     let mut failures = Vec::new();
     for (c, key) in cases.iter().zip(&keys) {
         if let Some(d) = check(&engine, key, c) {

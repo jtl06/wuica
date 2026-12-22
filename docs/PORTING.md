@@ -908,6 +908,20 @@ Making the case files of round 11 again showed a bug of the generators that run 
 its chunk. `gen_model_r11_cases.py` and `gen_model_r15_cases.py` pass `chunksize=1` now; with it, the round-11 file made by round
 15's reference is byte-identical to the repository's, and its boundary file differs in one ADL-P case (the write-back rule).
 
+**Model round 17, ADL-P and ADL-E** (`wuica:model_r17`; `model_r17_adlp.jsonl.gz` and `model_r17_adlp_boundary.jsonl.gz`, made by
+`tools/gen_model_r17_adlp_cases.py UICA_DIR OUT_DIR`, in the form of `model_r17.jsonl.gz`). Kept apart from ZEN3's cases so that either set can be
+made again alone. The first file has 82 cases, each with parameters `against`
+that must give another result. The boundary file has 5,051: 30 to 87 small blocks per mechanism with several values of its parameters, with
+options and on other CPUs, and 220 random blocks. A loop for the predecoder needs `LSDEnabled` off, or it runs from the loop buffer. `LSDUnrolling`
+is set with integer keys, as in the reference; with strings the reference unrolls nothing and the case tests nothing. With each of the 48 deliberate changes of
+the port in `tools/r17_breaks/breaks_adlp.py` the tests fail.
+The reference `d93f763` is a merge of `761a4b3` and `55cce5a`; its 16 tables are those of `761a4b3`. The fixtures were exported from it in
+`/data/projects/wuica-r17-adlp` on diomedea, with the scripts of ZEN3's port (`tools/export17.sh`, step `adlp` added). Against
+`761a4b3` only cases of ADL-P and ADL-E differ: 363 + 2 of the 8,480 instruction-object cases and 278 + 2 of the 10,420 simulation cases of the main set, 380 + 10 of 7,700 and
+186 + 18 of 13,860 of the extra set, 177 (ADL-P) of 3,419 of the set `more`. `x_zmm_first.o` must keep the bytes it has in the fixtures: another version of `as` swaps two operands.
+The development loops of round 17 (725 + 874 for ADL-P, 2,090 for ADL-E, at their own alignment, 500 and 1,000 cycles) are the same in
+throughput and text, with the trace of every 20th.
+
 **Exactness on the development loops.** `crates/wuica/examples/batch_tp.rs` takes the simulation window as an optional third
 argument (`DATA_DIR ARCH [MIN_CYCLES]`; the default is wuica's, 1,000 cycles, as in the command-line tool; the reference's is
 500). The fork scored ADL-E and ADL-P with `-minCycles 3000` in round 15; the library, the CLI (`-minCycles`), the server and
@@ -1007,6 +1021,14 @@ run it under `perfq ssh aethia --mode shared --resumable`. A rerun with the same
   16209): `canonicalAddresses` ZEN3 4,213, ICX 3,488, ADL-P 4,118, ADL-E 3,894; `memRenamingLatestStore` ZEN3 42, ADL-P 133, ADL-E 106;
   `memRenamingAddressForms` ADL-P 626, ADL-E 237; `memRenamingMaxStores` ZEN3 264; `memRenamingRulesForAll` ZEN3 212.
   `canonicalMatchRenamed` has its default on every CPU, so only `wuica:model_r16` tests it.
+- Model round 17, ADL-P and ADL-E (`model-r17-adlp`, reference `d93f763`): 16,000 cases, each `same`, no finding:
+  ADL-P 9,000 (seeds 17101, 17104), ADL-P with a uop cache of 2 sets and 2 ways and no loop buffer, on both sides, 5,000
+  (17102, 17105; most blocks then use the predecoder), ADL-E 1,000 (17103), ICX 1,000 (17106).
+  Cases that reach each parameter (seed 17101, 3,000 cases): `zeroLatencyDestNotRead` 238, `wbMaxOvertakes` 2, `aesBypassDelay` 93, `fastAddDelaysAllInputs` 230,
+  `foldedShiftPortCycles` 103, `unlaminatedStartEntries` 262, `vecMemBudget` 1, `secondTakenBranchPort` 81, `storePairFoldedOffsets` 27, `preDecodeBlockSize` 369, `DSBSets` 0
+  (367 of 1,000 with the small uop cache, seed 17102).
+  Random blocks rarely reach the budget and the write-back limit, so 2,100 more were drawn for them (many 256-bit loads, stores and operations; many POPCNT, IMUL and additions):
+  every case `same` in throughput, text and trace; the budget changes 1,033 of them and the write-back limit 64.
 
 - Model round 17 (`model-r17`): `--reach` also resets `opCacheSets`, `opCacheFillEntries` and `storeCommitRule`. The blocks are too small for ZEN3's
   op cache, so some of the runs use a copy of the reference and of the data in which ZEN3 has 2 sets, 2 ways and 5 filled entries. All

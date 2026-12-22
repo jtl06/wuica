@@ -1,6 +1,6 @@
 """The deliberate breaks of the later round-17 changes: name -> (file, old, new, what it changes)."""
 CORE = 'crates/wuica-core/src/'
-SCHED, BUILD = CORE + 'sim/scheduler.rs', CORE + 'instr_builder.rs'
+SCHED, BUILD, PREP = CORE + 'sim/scheduler.rs', CORE + 'instr_builder.rs', CORE + 'sim/prep.rs'
 BREAKS = {
  # extraUops 'imul'
  'I1-eliminated': (BUILD, '!i.may_be_eliminated && !i.macro_fused_with_prev_instr', '!i.macro_fused_with_prev_instr', 'eliminated moves count'),
@@ -34,12 +34,17 @@ BREAKS = {
  'R11-zero': (SCHED, '(ready < 0 && !is_store_data)', '(false && !is_store_data)', 'zero idioms are read from the register file'),
  'R12-zero-data': (SCHED, '(ready < 0 && !is_store_data)', '(ready < 0)', 'a stored zero needs no read'),
  'R13-gpr': (SCHED, 'self.prep.keys.info[self.prep.in_key_list[start + i].key as usize].is_gpr;', 'self.prep.in_key_list[start + i].key != 0;', 'vector registers and flags count'),
- # unreadDestNoDep
- 'U1-read': (BUILD, "config.unread_dest_no_dep && !rw(d, inp_n).contains('R')", 'config.unread_dest_no_dep', 'operands that are read too'),
- 'U2-mask': (BUILD, "&& !merges_under_mask(&entry.string)))", '))', 'forms that merge under a mask too'),
+ # gprReadPorts and vecMemBudget together
+ 'G1-order': (SCHED, 'if use_budget { port_order[i] }', 'if use_budget && cfg.gpr_read_ports == 0 { port_order[i] }', 'the ports keep the order of the register reads'),
+ 'G2-no-waiter': (PREP, ' || (config.vec_mem_budget != 0 && config.gpr_read_ports != 0)', '', "without a uop that waits for an account, the budget's order is left out"),
+ 'G3-kind': (SCHED, 'port_order[j] = i as u8;', 'port_order[j] = self.sched.dispatch_order[i];', 'the kinds of the ports are mixed up'),
+ 'G4-chosen': (SCHED, 'let n = self.n_gpr_reads(u, clock);', 'let n = if use_budget && !may_dispatch(&self.prep, &self.uops, &budgets, u) { 0 } else { self.n_gpr_reads(u, clock) };', 'a uop that waits for its account is not counted'),
+ # zeroLatencyDestNotRead (the parameter of ADL-P and ADL-E, with the forms that only ICX has)
+ 'U1-read': (BUILD, "            && !rw(d, inp_n).contains('R')\n            && !outs", '            && !outs', 'operands that are read too'),
+ 'U2-mask': (BUILD, "            && !merges_under_mask(&entry.string)\n", '', 'forms that merge under a mask too'),
  'U3-blend': (BUILD, '!mnemonic.is_empty() && !blend &&', '!mnemonic.is_empty() &&', 'the mask blends merge'),
  'U4-pblend': (BUILD, ' || mnemonic.starts_with("VPBLENDM")', '', 'the integer mask blends merge'),
- 'U5-off': (BUILD, '(config.unread_dest_no_dep &&', '(false && config.unread_dest_no_dep &&', 'the parameter does nothing'),
+ 'U5-off': (BUILD, 'if config.zero_latency_dest_not_read\n', 'if false && config.zero_latency_dest_not_read\n', 'the parameter does nothing'),
 }
 
 if __name__ == '__main__':

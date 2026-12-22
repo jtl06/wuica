@@ -45,6 +45,7 @@ pub struct UArchConfig {
     pub n_decoders: i64,
     #[serde(rename = "preDecodeWidth")]
     pub pre_decode_width: i64,
+    /// 16, or 32: the predecoder gets 32-byte blocks (only with a `DSBBlockSize` of 64)
     #[serde(rename = "preDecodeBlockSize")]
     pub pre_decode_block_size: i64,
     #[serde(rename = "predecodeDecodeDelay")]
@@ -191,13 +192,9 @@ pub struct UArchConfig {
     pub split_load_cycles: i64,
     /// if != 0: the uops dispatched in one cycle read at most this many general-purpose registers from the register file; ports are
     /// served in the order ALU, load, store data, store address, and one whose oldest ready uop does not fit stays idle in this cycle
-    /// (`gprReadPorts`; no configuration sets it)
+    /// (`gprReadPorts`; no configuration sets it). With `vecMemBudget`, the ports are served in the order of the budget
     #[serde(rename = "gprReadPorts", default)]
     pub gpr_read_ports: i64,
-    /// a register operand that the instruction only writes is not an input if all its latencies in the data are 0, except in the forms
-    /// that merge under a mask (`unreadDestNoDep`; no configuration sets it)
-    #[serde(rename = "unreadDestNoDep", default)]
-    pub unread_dest_no_dep: bool,
     /// AMD: if > 0, at most this many uops for the ports `fpSchedulerPorts` wait in the FP scheduler; younger ones wait in order in the
     /// non-scheduling queue and are not dispatched before they enter it (`fpSchedulerSize`; 0 in data exported before the field existed)
     #[serde(rename = "fpSchedulerSize", default)]
@@ -355,6 +352,50 @@ pub struct UArchConfig {
     /// (`memRenamingRulesForAll`)
     #[serde(rename = "memRenamingRulesForAll", default)]
     pub mem_renaming_rules_for_all: bool,
+    /// a register operand that an instruction only writes (according to XED) is not an input if uops.info measured a latency of 0 from
+    /// its old value to all outputs, unless the form merges under a mask: POPCNT, LZCNT and TZCNT of 32 and 64 bits, the mask blends
+    /// (`zeroLatencyDestNotRead`; ZEN3's table has no such latencies)
+    #[serde(rename = "zeroLatencyDestNotRead", default)]
+    pub zero_latency_dest_not_read: bool,
+    /// `wbConflictPorts`: if set, younger uops of the port overtake a ready uop whose result cycle is taken in at most this many
+    /// cycles; after that, the port waits for it (None: no limit; `wbMaxOvertakes`)
+    #[serde(rename = "wbMaxOvertakes", default)]
+    pub wb_max_overtakes: Option<i64>,
+    /// `fastAddBypassDelay`: if true, a consumer that is not a fast FP add/sub gets all of its inputs that much later when any of its
+    /// register inputs was written by one; if false, only the input that the add/sub wrote is late (`fastAddDelaysAllInputs`)
+    #[serde(rename = "fastAddDelaysAllInputs", default)]
+    pub fast_add_delays_all_inputs: bool,
+    /// if > 0: a shift or rotate that reads a register whose value was computed by the renamer (`foldedShiftDelay`) occupies its port
+    /// for this many cycles (`foldedShiftPortCycles`)
+    #[serde(rename = "foldedShiftPortCycles", default)]
+    pub folded_shift_port_cycles: i64,
+    /// if > 0: a laminated uop of several fused-domain uops is only issued as one of the first this many entries of the instruction
+    /// queue that are issued in a cycle; otherwise it starts the next issue group (`unlaminatedStartEntries`)
+    #[serde(rename = "unlaminatedStartEntries", default)]
+    pub unlaminated_start_entries: i64,
+    /// if > 0: 256-bit operations share a budget with loads and stores. Each cycle adds this to each of two accounts, which hold at
+    /// most `vecMemBudgetCap`; a uop that waits for an account is only dispatched while it is above 0, and takes its weight (the
+    /// account may become negative; see `Prep`'s `budget_cost`; `vecMemBudget`)
+    #[serde(rename = "vecMemBudget", default)]
+    pub vec_mem_budget: i64,
+    #[serde(rename = "vecMemBudgetCap", default)]
+    pub vec_mem_budget_cap: i64,
+    /// what a uop takes from the first account without waiting for it: a 256-bit load, a narrower load, a 256-bit store, a narrower
+    /// store (their store-data uops; `vecMemWeights`)
+    #[serde(rename = "vecMemWeights", default)]
+    pub vec_mem_weights: (i64, i64, i64, i64),
+    /// what a 256-bit load and a 256-bit store take from the second account, for which they wait (`memBudgetWeights`)
+    #[serde(rename = "memBudgetWeights", default)]
+    pub mem_budget_weights: (i64, i64),
+    /// if set (with `takenBranchPort`): of the loop branches issued in one cycle, the 2nd, 4th, ... use this port if fewer uops wait for
+    /// it than for their own (`secondTakenBranchPort`)
+    #[serde(rename = "secondTakenBranchPort", default)]
+    pub second_taken_branch_port: Option<String>,
+    /// if true: two stores at the heads of ports 4 and 9 write to the same line if their addresses, with the offsets that the renamer
+    /// knows, are less than 64 bytes apart (e.g. through an index that a folded add advances); if false, only the displacements
+    /// are compared, for equal registers (`storePairFoldedOffsets`)
+    #[serde(rename = "storePairFoldedOffsets", default)]
+    pub store_pair_folded_offsets: bool,
     /// read only by the reference's `convertXML.py`, which synthesizes the ports of the instruction table from these rules (ADL-E;
     /// kept so that a configuration is written back as it was read; `gmPortTable`)
     #[serde(rename = "gmPortTable", default, skip_serializing_if = "Option::is_none")]

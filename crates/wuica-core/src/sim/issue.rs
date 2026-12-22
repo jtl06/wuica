@@ -6,7 +6,7 @@
 //! - `R`: the reorder buffer was full (`ReorderBuffer.isFull`: nothing is issued);
 //! - `S`: the scheduler (reservation station) was full (`Scheduler.isFull`: nothing is issued);
 //! - `F`: the front end did not deliver enough: the IDQ ran empty;
-//! - `O`: other: the next uop did not fit into the cycle (its fused uops), a serializing instruction waited for the reorder
+//! - `O`: other: the next uop did not fit into the cycle (its fused uops, or `unlaminatedStartEntries`), a serializing instruction waited for the reorder
 //!   buffer to drain, or register merge uops were inserted.
 
 use super::Sim;

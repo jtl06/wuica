@@ -1,5 +1,5 @@
 #!/bin/bash
-# applies each break of breaks.py to the worktree, runs wuica:model_r17, restores the file; one line per break.
+# applies each break of breaks.py (with those of breaks_adlp.py) to the worktree, runs wuica:model_r17, restores the file; one line per break.
 # The files must have no other changes (it stops otherwise).
 B=$(cd "$(dirname "$0")" && pwd)
 cd "$B/../.."

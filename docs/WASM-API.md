@@ -201,7 +201,7 @@ nothing is computed or recorded.
   instruction's data as the model uses it (uops.info's tables, after uiCA's adjustments). `portData`: the sets of allowed ports
   and the number of uops for each set (uops.info writes `1*p0156+1*p23`), with ports named as in the columns of the uop table.
   `uopList`: the unfused-domain uops, each with its allowed ports (`null`: no port), its inputs and its outputs with the latency
-  to each. `latencies`: the instruction's latency for each (input, output) pair. `uops`: unfused-domain uops; `retireSlots`:
+  to each. On `ADL-P` the uop of the loop branch lists Port 0 too, which only every second branch of a cycle can use. `latencies`: the instruction's latency for each (input, output) pair. `uops`: unfused-domain uops; `retireSlots`:
   fused-domain uops (issue slots). Operands are registers (`"RAX"`), address registers (`"[RSI]"`), `"flags (C)"` /
   `"flags (SPAZO)"`, `"mem"`, and `"pseudo"` (a value passed between the uops of one instruction). `tpTable`: the reciprocal
   throughput from the tables, if it limits the instruction. Front end: `length` in bytes; `offset`, the distance of the first

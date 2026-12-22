@@ -17,6 +17,19 @@ pub(crate) struct AbstractValue {
 /// (base, index, scale, disp)
 pub(crate) type AbstractAddress = (Option<AbstractValue>, Option<AbstractValue>, Option<i64>, Option<i64>);
 
+/// `sameLineFoldedOffsets` (`storePairFoldedOffsets`): the registers of both addresses have the same base values and the addresses
+/// are less than 64 bytes apart
+pub(crate) fn same_line_folded_offsets(a: &AbstractAddress, b: &AbstractAddress) -> bool {
+    let base = |v: Option<AbstractValue>| v.map(|v| v.base);
+    if base(a.0) != base(b.0) || base(a.1) != base(b.1) || a.2 != b.2 {
+        return false;
+    }
+    let offset = |v: Option<AbstractValue>| v.map_or(0, |v| v.offset as i128);
+    // (a scale of None or 0 counts as 1)
+    let eff = |a: &AbstractAddress| a.3.unwrap_or(0) as i128 + offset(a.0) + offset(a.1) * a.2.filter(|&s| s != 0).unwrap_or(1) as i128;
+    (eff(a) - eff(b)).abs() < 64
+}
+
 /// The abstract addresses (the keys of `storeBufferEntryDict` and `memValueDict`), interned: each distinct key (including
 /// `None`) gets a number, and the two dicts become arrays indexed by it. They are only looked up, never iterated.
 #[derive(Default)]
@@ -591,6 +604,8 @@ impl<'a> Sim<'a> {
         let active_cycle = self.rn.renamer_active_cycle;
 
         debug_assert!(renamer_uops.is_empty());
+        // the entries of the IDQ that are issued in this cycle (without merge uops)
+        let mut n_entries: i64 = 0;
         while let Some(&lam) = self.idq.front() {
             let first_unfused_uop = self.lams[lam as usize].first_uop;
             let prop = &self.prep.props[self.uops[first_unfused_uop as usize].prop as usize];
@@ -631,6 +646,10 @@ impl<'a> Sim<'a> {
             if renamer_uops.len() as i64 + fused_uops.len() as i64 > cfg.issue_width {
                 break;
             }
+            if cfg.unlaminated_start_entries != 0 && fused_uops.len() > 1 && n_entries >= cfg.unlaminated_start_entries {
+                break; // unlaminatedStartEntries
+            }
+            n_entries += 1;
             renamer_uops.extend(fused_uops);
             self.idq.pop_front();
         }

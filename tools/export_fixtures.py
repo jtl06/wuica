@@ -126,6 +126,9 @@ def instrToDict(instr, index, ops, instrIndex):
    # AMD instructions with uops that only occupy ports (round 17; only when set, as above)
    if getattr(instr, 'extraUops', None):
       d['extraUops'] = instr.extraUops
+   # the instruction with the uop of the loop branch, with secondTakenBranchPort (round 17; only when set, as above)
+   if getattr(instr, 'isTakenBranchUopInstr', False):
+      d['isTakenBranchUopInstr'] = True
    d['isNextToLastInstr'] = bool(instr.isNextToLastInstr)
    d['isLastInstr'] = bool(instr.isLastInstr)
    d['UopPropertiesList'] = [uopProps(p, ops) for p in instr.UopPropertiesList]

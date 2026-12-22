@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cases for crates/wuica/tests/model_r17_rest.rs: the later ZEN3 changes of model round 17 (uops that only occupy ports) and the ICX
-changes (loops from the uop cache, ADC and SBB to memory, `gprReadPorts`, `unreadDestNoDep`), each case in a new process.
+changes (loops from the uop cache, ADC and SBB to memory, `gprReadPorts`, `zeroLatencyDestNotRead`), and `gprReadPorts` with ADL-P's `vecMemBudget`, each case in a new process.
 
 Usage: gen_model_r17_rest_cases.py UICA_DIR OUT_DIR
 Writes OUT_DIR/model_r17_rest.jsonl.gz (CASES: each must give another result than with the parameters `against`, or without that
@@ -230,9 +230,9 @@ BOUNDARY += [('reads-writeback', c, {'gprReadPorts': 6, 'wbConflictPorts': p, 'w
              for b in ('r_mul', 'r_lat', 'r_alu_store', 'r_shld', 'r_copy33', 'r_adds2')]
 
 # ---------------------------------------------------------------------------------------------------------------------------
-# unreadDestNoDep (off in every configuration): an operand that is only written is not an input
+# zeroLatencyDestNotRead (on in ADL-P and ADL-E, off in ICX): an operand that is only written is not an input, except where the form merges under a mask
 
-UNREAD = {'unreadDestNoDep': True}
+UNREAD = {'zeroLatencyDestNotRead': True}
 AFTER = {'x': '; '.join(['vmulps xmm0, xmm0, xmm7'] * 3), 'y': '; '.join(['vmulps ymm0, ymm0, ymm7'] * 3), 'z': '; '.join(['vmulps zmm0, zmm0, zmm7'] * 3), 'g': '; '.join(['imul rax, r14'] * 2), 'k': 'kmovd eax, k2; add eax, 1; kmovd k2, eax'}
 blocks({'u_%s' % n: b + '; ' + AFTER[a] for n, b, a in [
    ('blendmps', 'vblendmps zmm0{k1}, zmm1, zmm2', 'z'), ('blendmps_z', 'vblendmps zmm0{k1}{z}, zmm1, zmm2', 'z'), ('blendmpd_y', 'vblendmpd ymm0{k1}, ymm1, [rsi]', 'y'), ('blendmps_none', 'vblendmps xmm0, xmm1, xmm2', 'x'),
@@ -247,17 +247,41 @@ blocks({'u_%s' % n: b + '; ' + AFTER[a] for n, b, a in [
    ('andn', 'andn rax, rbx, rcx', 'g'), ('pdep', 'pdep rax, rbx, rcx', 'g'), ('mulx', 'mulx rax, rbx, rcx', 'g'), ('cmp_mask', 'vpcmpeqd k2{k1}, zmm1, zmm2', 'k'), ('cmp_mask_none', 'vpcmpeqd k2, zmm1, zmm2', 'k'), ('kshift', 'kshiftld k2, k3, 5', 'k'),
    ('fpclass', 'vfpclassps k2{k1}, zmm1, 5', 'k'), ('zero', 'xor eax, eax', 'g'), ('zero_v', 'vpxor xmm0, xmm0, xmm0', 'x'), ('movq', 'movq rax, xmm1', 'g'), ('pinsr', 'pinsrd xmm0, eax, 1', 'x'), ('insert', 'vinserti128 ymm0, ymm1, xmm2, 1', 'y')]})
 UNREAD_BLOCKS = [b for b in CODE if b.startswith('u_')]
-CASES += [('unread', 'ICX', UNREAD, {'unreadDestNoDep': False}, 'u_' + b, {}) for b in ('blendmps', 'blendmpd_y', 'pblendmb', 'pblendmd', 'pblendmq', 'popcnt', 'popcnt32', 'lzcnt', 'tzcnt', 'tzcnt_mem')]
-CASES += [('unread', c, UNREAD, {'unreadDestNoDep': False}, 'u_popcnt', {}) for c in ('ADL-P',)]
+CASES += [('unread', 'ICX', UNREAD, {'zeroLatencyDestNotRead': False}, 'u_' + b, {}) for b in ('blendmps', 'blendmpd_y', 'pblendmb', 'pblendmd', 'pblendmq', 'popcnt', 'popcnt32', 'lzcnt', 'tzcnt', 'tzcnt_mem')]
+CASES += [('unread', c, UNREAD, {'zeroLatencyDestNotRead': False}, 'u_popcnt', {}) for c in ('ADL-P',)]
 BOUNDARY += [('unread', c, UNREAD, b, {}) for b in UNREAD_BLOCKS for c in ('ICX', 'ADL-P')]
 VEX = [b for b in UNREAD_BLOCKS if not any('{' in l or 'zmm' in l or 'k2' in l or 'vblendmps' in l or l.startswith(('kmov', 'vpcompress', 'vpexpand')) for l in CODE[b])]
 BOUNDARY += [('unread-other-cpu', c, UNREAD, b, {}) for b in VEX for c in ('SKL', 'ADL-E', 'ZEN3')]
 BOUNDARY += [('unread-options', 'ICX', UNREAD, b, o) for b in UNREAD_BLOCKS[::3] for o in R.sample(OPTIONS, 2)]
 BOUNDARY += [('unread-reads', 'ICX', {**UNREAD, **READS(8)}, b, {}) for b in UNREAD_BLOCKS[1::3] + READ_BLOCKS[::2]]
 
+# ---------------------------------------------------------------------------------------------------------------------------
+# gprReadPorts and vecMemBudget (ADL-P) together: the ports in the order of the budget, also without a 256-bit operation or access
+
+yo = lambda n, k=0: '; '.join('vpaddd ymm%d, ymm%d, ymm13' % ((i + k) % 12, (i + k) % 12) for i in range(n))
+yl = lambda n, i='+r12': '; '.join('vmovdqu ymm%d, [rsi%s+%d]' % (k % 12, i, 32 * k) for k in range(n))
+ys = lambda n, i='+r12': '; '.join('vmovdqu [rdi%s+%d], ymm%d' % (i, 32 * k, k % 12) for k in range(n))
+al = lambda n: '; '.join('add %s, r14' % r for r in ['rax', 'rbx', 'rcx', 'rdx', 'rbp', 'r10', 'r11'][:n])
+blocks({
+   'g_ops_loads': yo(6) + '; ' + ld(3) + '; ' + st(2), 'g_ops_yloads': yo(6) + '; ' + yl(6), 'g_ops_ystores': yo(9) + '; ' + yl(3) + '; ' + ys(3), 'g_ops_alu': yo(9) + '; ' + al(5) + '; ' + ld(3),
+   'g_ymem': yl(6) + '; ' + ys(3) + '; ' + al(4), 'g_scalar': ld(4) + '; ' + al(6) + '; ' + st(2), 'g_scalar_stores': al(5) + '; ' + st(4), 'g_xmm': '; '.join('vpaddd xmm%d, xmm%d, [rsi+r12+%d]' % (i, i, 16 * i) for i in range(8)) + '; ' + al(4),
+   'g_popcnt': 'popcnt r8, r14; popcnt r9, r10; lzcnt rax, rbx; ' + yo(4) + '; ' + ld(2) + '; ' + al(3), 'g_masks': 'vpcmpeqb ymm1, ymm2, [rsi+r12]; vpmovmskb eax, ymm1; vptest ymm2, ymm3; adc rbx, rax; ' + yo(4, 4) + '; ' + st(2),
+   'g_rmw': 'add [rsi+r12], rax; add [rsi+r12+8], rbx; ' + yo(6) + '; ' + yl(2), 'g_alu_only': '; '.join([al(7)] * 3), 'g_mixed': '; '.join('%s; %s; %s; %s' % (yo(2, 2 * k), yl(1), al(2 + k % 3), st(1)) for k in range(6)),
+   'g_div': 'vdivps ymm12, ymm12, ymm13; ' + yo(5) + '; ' + ld(3) + '; ' + al(2), 'g_wide_loadop': '; '.join('vpaddd ymm%d, ymm%d, [rsi+r12+%d]' % (i, i, 32 * i) for i in range(9)) + '; ' + al(5) + '; ' + st(1),
+})
+BOTH = [b for b in CODE if b.startswith('g_')]
+BUDGET = lambda b: {'vecMemBudget': b, 'vecMemBudgetCap': 500, 'vecMemWeights': [100, 50, 65, 40], 'memBudgetWeights': [100, 120]}
+CASES += [('both', 'ADL-P', READS(6), READS(0), b, {}) for b in ('g_ops_loads', 'g_ops_alu', 'g_scalar', 'g_ymem')]
+CASES += [('both', 'ADL-P', READS(6), {**READS(6), 'vecMemBudget': 0}, b, {}) for b in ('g_ops_loads', 'g_ops_yloads', 'g_scalar', 'g_scalar_stores')]
+BOUNDARY += [('both-%d' % n, 'ADL-P', READS(n), b, {}) for b in BOTH for n in (4, 5, 6, 7, 8, 10)]
+BOUNDARY += [('both-reads', 'ADL-P', READS(n), b, {}) for b in READ_BLOCKS for n in (5, 6, 7)]
+BOUNDARY += [('both-options', 'ADL-P', READS(6), b, o) for b in BOTH for o in R.sample(OPTIONS, 3)]
+BOUNDARY += [('both-writeback', 'ADL-P', {**READS(6), 'wbConflictPorts': p, 'wbMaxOvertakes': n}, b, {}) for b in BOTH for p, n in (('', None), ('1', 0), ('015', 3), ('015', None))]
+BOUNDARY += [('both-budget', c, {**READS(6), **BUDGET(n)}, b, {}) for b in BOTH for c, n in (('ADL-P', 150), ('ADL-P', 600), ('ICX', 327), ('ADL-E', 327), ('SKL', 250))]
+
 # each rule at 1,000 cycles too
 BOUNDARY += [(v + '-1000', c, p, b, {'minCycles': 1000}) for v, c, p, b, o in BOUNDARY
-             if not o and v in ('i', 'n', 'unrolling', 'carry', 'reads-6', 'reads-8', 'unread', 'unread-reads', 'extra-parameters', 'i-unfused')]
+             if not o and v in ('i', 'n', 'unrolling', 'carry', 'reads-6', 'reads-8', 'unread', 'unread-reads', 'extra-parameters', 'i-unfused', 'both-6')]
 
 JSON_EVERY = 53      # the -json output for every 53rd boundary case whose block is at most 90 bytes
 JSON_BYTES = 90

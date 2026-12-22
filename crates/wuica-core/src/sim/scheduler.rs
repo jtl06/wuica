@@ -1,8 +1,9 @@
 //! `Scheduler`: port assignment, dispatch, and the tracking of when uops become ready and finish.
 
+use super::renamer::same_line_folded_offsets;
 use super::prep::{domain_index, inf, pf, PortList, Prep, NONE, NO_WB, RES_DIV};
 use super::idx;
-use super::{crash, opt, Sim, SimError, NO_PORT};
+use super::{crash, opt, FxHashMap, Sim, SimError, NO_PORT};
 use crate::config::UArchConfig;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, VecDeque};
@@ -31,6 +32,8 @@ struct PortNames {
     p9: u8,
     /// `dividerPort`
     divider: u8,
+    /// `secondTakenBranchPort`
+    second_taken_branch: u8,
     /// '0', '1', '5'
     p0: u8,
     p1: u8,
@@ -61,7 +64,8 @@ pub(crate) struct Scheduler {
     /// heaps of uop indices
     ready_queue: Vec<BinaryHeap<Reverse<u32>>>,
     ready_div_uops: BinaryHeap<Reverse<u32>>,
-    /// the port indices in the order in which `dispatchUops` visits them: of the ports, or with `gprReadPorts` by their kind
+    /// the port indices in the order in which `dispatchUops` visits them: of the ports, or with `gprReadPorts` by their kind (not used
+    /// with the budget, which has its own order)
     dispatch_order: Vec<u8>,
     /// used as a tie-breaker on AMD CPUs
     port_last_assigned: Vec<i64>,
@@ -105,6 +109,10 @@ pub(crate) struct Scheduler {
     wb_taken: Vec<BTreeMap<i64, u8>>,
     /// reused buffer: the sorted ready queue of a port with write-back conflicts
     wb_sorted_buf: Vec<u32>,
+    /// `wbWaits` (`wbMaxOvertakes`): ready uop -> the number of cycles in which its result cycle was taken
+    wb_waits: FxHashMap<u32, i64>,
+    /// `budgets` (`vecMemBudget`): the two accounts
+    budgets: [i64; 2],
 }
 
 /// `uopsReadyInCycle`: cycle -> uops, for the cycles after the current one. A ring of buckets indexed by `cycle & mask`; it
@@ -205,6 +213,10 @@ impl Scheduler {
             p8: idx(b'8'),
             p9: idx(b'9'),
             divider: if cfg.divider_port.len() == 1 { idx(cfg.divider_port.as_bytes()[0]) } else { NO_PORT },
+            second_taken_branch: match cfg.second_taken_branch_port.as_deref().map(str::as_bytes) {
+                Some(&[c]) => idx(c),
+                _ => NO_PORT,
+            },
             p0: idx(b'0'),
             p1: idx(b'1'),
             p5: idx(b'5'),
@@ -281,6 +293,8 @@ impl Scheduler {
                 .collect(),
             wb_taken: cfg.wb_conflict_ports.chars().map(|_| BTreeMap::new()).collect(),
             wb_sorted_buf: Vec::new(),
+            wb_waits: FxHashMap::default(),
+            budgets: [0, 0],
         }
     }
 }
@@ -420,7 +434,9 @@ impl<'a> Sim<'a> {
                 if let (Some(addr4), Some(addr9)) =
                     (addrs[self.rn.sbes[sbe4 as usize].abstract_address as usize], addrs[self.rn.sbes[sbe9 as usize].abstract_address as usize])
                 {
-                    let different = if addr4.0 != addr9.0 || addr4.1 != addr9.1 || addr4.2 != addr9.2 {
+                    let different = if cfg.store_pair_folded_offsets {
+                        !same_line_folded_offsets(&addr4, &addr9)
+                    } else if addr4.0 != addr9.0 || addr4.1 != addr9.1 || addr4.2 != addr9.2 {
                         true
                     } else {
                         // an address without a displacement (e.g. the stack slot of PUSH m) has displacement 0 (fork fix; upstream:
@@ -457,9 +473,32 @@ impl<'a> Sim<'a> {
         let port4 = p4 as usize;
         let mut uops_dispatched = std::mem::take(&mut self.sched.uops_dispatched_spare);
         uops_dispatched.clear();
+        // vecMemBudget: loads and stores before the operations (which wait for what is left), each by the age of the oldest ready uop
+        let use_budget = self.prep.uses_budget;
+        let mut budgets = self.sched.budgets;
+        let mut port_order = [0u8; 32];
+        if use_budget {
+            for b in &mut budgets {
+                *b = (*b + cfg.vec_mem_budget).min(cfg.vec_mem_budget_cap);
+            }
+            let key = |p: u8| (self.prep.p015 >> p & 1, self.sched.ready_queue[p as usize].peek().map_or(0, |&Reverse(u)| u));
+            for i in 0..self.n_ports {
+                // (insertion sort of the few ports; stable)
+                let mut j = i;
+                while j > 0 && key(port_order[j - 1]) > key(i as u8) {
+                    port_order[j] = port_order[j - 1];
+                    j -= 1;
+                }
+                port_order[j] = i as u8;
+            }
+        }
+        let may_dispatch = |prep: &Prep, sim_uops: &[super::SUop], budgets: &[i64; 2], u: u32| {
+            let waits_for = prep.props[sim_uops[u as usize].prop as usize].budget.waits_for;
+            waits_for.map_or(true, |a| budgets[a as usize] > 0)
+        };
         let mut gpr_reads_left = cfg.gpr_read_ports;
         for i in 0..self.n_ports {
-            let port = self.sched.dispatch_order[i] as usize;
+            let port = if use_budget { port_order[i] } else { self.sched.dispatch_order[i] } as usize;
             if applicable & (1 << port) == 0 {
                 continue;
             }
@@ -472,13 +511,14 @@ impl<'a> Sim<'a> {
                     }
                 }
             }
-            // (a port is only blocked with slow256BitMemAcc, splitLoadCycles or a TP key named after it)
-            if (cfg.slow_256bit_mem_acc || cfg.split_load_cycles != 0 || self.prep.tp_key_blocks_port)
+            // (a port is only blocked with slow256BitMemAcc, splitLoadCycles, foldedShiftPortCycles or a TP key named after it)
+            if (cfg.slow_256bit_mem_acc || cfg.split_load_cycles != 0 || cfg.folded_shift_port_cycles != 0 || self.prep.tp_key_blocks_port)
                 && s.blocked_resources[1 + port] != 0.0
             {
                 continue;
             }
             if cfg.gpr_read_ports != 0 {
+                // (the oldest ready uop counts, also if the budget or a write-back conflict then lets a younger one or none go)
                 let queue = if use_div_queue { &s.ready_div_uops } else { &s.ready_queue[port] };
                 let Some(&Reverse(u)) = queue.peek() else { continue };
                 let n = self.n_gpr_reads(u, clock);
@@ -490,9 +530,20 @@ impl<'a> Sim<'a> {
             let s = &mut self.sched;
             let queue = if use_div_queue { &mut s.ready_div_uops } else { &mut s.ready_queue[port] };
             let wb = s.wb_slot[port];
-            let u = if wb == NONE {
+            let u = if wb == NONE && !use_budget {
                 let Some(Reverse(u)) = queue.pop() else { continue };
                 u
+            } else if wb == NONE {
+                let Some(&Reverse(first)) = queue.peek() else { continue };
+                if may_dispatch(&self.prep, &self.uops, &budgets, first) {
+                    queue.pop();
+                    first
+                } else {
+                    // the oldest ready uop that does not wait for its account
+                    let Some(u) = queue.iter().map(|&Reverse(u)| u).filter(|&u| may_dispatch(&self.prep, &self.uops, &budgets, u)).min() else { continue };
+                    queue.retain(|&Reverse(x)| x != u);
+                    u
+                }
             } else {
                 if queue.is_empty() {
                     continue;
@@ -505,6 +556,9 @@ impl<'a> Sim<'a> {
                 let taken = &mut s.wb_taken[wb as usize];
                 let mut chosen = None;
                 for &u in &sorted {
+                    if use_budget && !may_dispatch(&self.prep, &self.uops, &budgets, u) {
+                        continue;
+                    }
                     let prop = &self.prep.props[self.uops[u as usize].prop as usize];
                     let lat = if cfg.wb_gpr_only { prop.wb_gpr_lat } else { prop.wb_lat };
                     let wb_cycle = (lat != NO_WB).then(|| clock + lat);
@@ -526,6 +580,14 @@ impl<'a> Sim<'a> {
                         }
                         break;
                     }
+                    if let Some(max) = cfg.wb_max_overtakes {
+                        // no younger uop goes instead of one that has waited in more than this many cycles
+                        let n = s.wb_waits.entry(u).or_insert(0);
+                        *n += 1;
+                        if *n > max {
+                            break;
+                        }
+                    }
                 }
                 if clock.rem_euclid(64) == 0 {
                     // (the entries before the current cycle are dropped every 64 cycles)
@@ -535,8 +597,17 @@ impl<'a> Sim<'a> {
                 s.wb_sorted_buf = sorted;
                 let Some(u) = chosen else { continue };
                 queue.retain(|&Reverse(x)| x != u);
+                if !s.wb_waits.is_empty() {
+                    s.wb_waits.remove(&u);
+                }
                 u
             };
+
+            if use_budget {
+                let cost = self.prep.props[self.uops[u as usize].prop as usize].budget.cost;
+                budgets[0] -= cost[0];
+                budgets[1] -= cost[1];
+            }
 
             self.uops[u as usize].dispatched = clock;
             s.n_uops -= 1;
@@ -571,6 +642,10 @@ impl<'a> Sim<'a> {
                     }
                 }
             }
+            if cfg.folded_shift_port_cycles != 0 && self.uops[u as usize].folded_in != 0 {
+                s.blocked_resources[1 + port] = cfg.folded_shift_port_cycles as f64;
+                s.mark_blocked(1 + port);
+            }
             if cfg.slow_256bit_mem_acc
                 && port == port4
                 && self.prep.props[self.uops[u as usize].prop as usize].has(pf::M256)
@@ -579,6 +654,8 @@ impl<'a> Sim<'a> {
                 s.mark_blocked(1 + port);
             }
         }
+
+        self.sched.budgets = budgets;
 
         for i in 0..self.sched.uops_dispatched_in_prev_cycle.len() {
             let u = self.sched.uops_dispatched_in_prev_cycle[i];
@@ -812,6 +889,8 @@ impl<'a> Sim<'a> {
         // frozenset(possiblePorts) -> count
         let mut port_combinations_in_cur_cycle = std::mem::take(&mut self.sched.port_combinations_buf);
         port_combinations_in_cur_cycle.clear();
+        // the loop branches issued in this cycle (secondTakenBranchPort)
+        let mut n_taken_branches = 0;
 
         for (issue_slot, &fused) in new_uops.iter().enumerate() {
             for u in self.fused[fused as usize].unfused_uops() {
@@ -820,7 +899,20 @@ impl<'a> Sim<'a> {
                     continue;
                 }
                 let port = if prop.n_ports == 1 {
-                    prop.port0 as usize
+                    let mut port = prop.port0 as usize;
+                    if prop.has(pf::TAKEN_BRANCH) {
+                        if n_taken_branches % 2 == 1 {
+                            let second = self.sched.names.second_taken_branch as usize;
+                            let Some(&usage) = self.sched.port_usage.get(second) else {
+                                return Err(crash("KeyError: secondTakenBranchPort (portUsage)"));
+                            };
+                            if usage < self.sched.port_usage[port] {
+                                port = second;
+                            }
+                        }
+                        n_taken_branches += 1;
+                    }
+                    port
                 } else {
                     let (mask, port_list, ports_start, n) = (prop.port_mask, prop.port_list, prop.ports_start as usize, prop.n_ports as usize);
                     self.assign_port(issue_slot, mask, port_list, ports_start, n, &mut port_combinations_in_cur_cycle)?
@@ -1054,6 +1146,8 @@ impl<'a> Sim<'a> {
     /// `Scheduler.getReadyForDispatchCycle`
     fn get_ready_for_dispatch_cycle(&mut self, clock: i64, u: u32) -> Result<Option<i64>, SimError> {
         let mut op_ready_cycle = -1;
+        // fastAddDelaysAllInputs: an input was written by a fast FP add/sub
+        let mut fast_add_input = false;
         let folded_in = self.uops[u as usize].folded_in;
         // (only shifts and rotates have folded inputs)
         let fold_delay = self.cfg.folded_shift_delay;
@@ -1130,7 +1224,11 @@ impl<'a> Sim<'a> {
                                 && self.prep.info[prod.instr as usize].has(inf::FAST_ADD)
                                 && !self.prep.info[cons.instr as usize].has(inf::FAST_ADD)
                             {
-                                c += delay;
+                                if self.cfg.fast_add_delays_all_inputs {
+                                    fast_add_input = true;
+                                } else {
+                                    c += delay;
+                                }
                             }
                         }
                     }
@@ -1139,6 +1237,9 @@ impl<'a> Sim<'a> {
                     }
                 }
             }
+        }
+        if fast_add_input {
+            op_ready_cycle += self.cfg.fast_add_bypass_delay.unwrap_or(0);
         }
         // unreachable: uops reach checkUopReady only after addNewUops, which gets the uops issued in this cycle
         let issued = opt(self.fused[self.uops[u as usize].fused_uop as usize].issued).ok_or_else(|| crash("TypeError: issued is None"))?;
