@@ -28,7 +28,7 @@ use crate::fasthash::LookupMap;
 
 pub const MAGIC: &[u8; 8] = b"WUICATBL";
 /// The format version: increase it with any change of the layout (or of the fields of the structs).
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 const HEADER: usize = 8 + 2 + 2 + 5 * 4;
 const CTL: usize = 0;
 const INT: usize = 1;
@@ -58,17 +58,17 @@ fn attr_fields(a: &mut AttrData) -> [Field<'_>; 11] {
     [S(agen), S(bcast), S(eosz), S(high8), S(iform), S(immzero), S(mask), S(rep), S(sae), S(zeroing), S(rm)]
 }
 
-fn perf_fields(p: &mut PerfData) -> [Field<'_>; 31] {
-    use Field::{F, I, L, P};
+fn perf_fields(p: &mut PerfData) -> [Field<'_>; 32] {
+    use Field::{F, I, L, P, S};
     let PerfData {
         uops, ret_slots, uops_mite, uops_ms, ports, lat, compl_dec, s_dec, tp, tp_ms, div_c, mem_rename,
         uops_sr, ret_slots_sr, uops_mite_sr, uops_ms_sr, ports_sr, lat_sr, compl_dec_sr, s_dec_sr, tp_sr, div_c_sr,
-        uops_i, ret_slots_i, uops_mite_i, uops_ms_i, ports_i, compl_dec_i, s_dec_i, tp_i, div_c_i,
+        uops_i, ret_slots_i, uops_mite_i, uops_ms_i, ports_i, compl_dec_i, s_dec_i, tp_i, div_c_i, extra_uops,
     } = p;
     [
         I(uops), I(ret_slots), I(uops_mite), I(uops_ms), P(ports), L(lat), I(compl_dec), I(s_dec), F(tp), F(tp_ms), I(div_c), I(mem_rename),
         I(uops_sr), I(ret_slots_sr), I(uops_mite_sr), I(uops_ms_sr), P(ports_sr), L(lat_sr), I(compl_dec_sr), I(s_dec_sr), F(tp_sr), I(div_c_sr),
-        I(uops_i), I(ret_slots_i), I(uops_mite_i), I(uops_ms_i), P(ports_i), I(compl_dec_i), I(s_dec_i), F(tp_i), I(div_c_i),
+        I(uops_i), I(ret_slots_i), I(uops_mite_i), I(uops_ms_i), P(ports_i), I(compl_dec_i), I(s_dec_i), F(tp_i), I(div_c_i), S(extra_uops),
     ]
 }
 

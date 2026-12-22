@@ -292,6 +292,10 @@ pub struct PerfData {
     pub tp_i: Option<f64>,
     #[serde(rename = "divC_I", default)]
     pub div_c_i: Option<i64>,
+
+    /// AMD: the kind of instruction whose port data contains uops that only occupy ports (see [`crate::model::ExtraUops`])
+    #[serde(rename = "extraUops", default)]
+    pub extra_uops: Option<String>,
 }
 
 #[cfg(test)]

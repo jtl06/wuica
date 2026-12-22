@@ -13,7 +13,7 @@
 use crate::config::{UArch, UArchConfig};
 use crate::data::{ArchData, AttrData, InstrEntry, LatData, LatKind, PerfData, PortData};
 use crate::decoded::{DecodedInstr, MemAddr};
-use crate::model::{Instr, InstrList, OpId, Operand, TpKey, UopProperties};
+use crate::model::{ExtraUops, Instr, InstrList, OpId, Operand, TpKey, UopProperties};
 use crate::fasthash::FastMap;
 use crate::substr::has;
 use crate::x64::{canonical_reg, canonical_reg_cow, gp_reg_index, is_gp_reg, is_high8_reg, mem_width, reg_size};
@@ -507,6 +507,7 @@ fn unknown_instr(d: &DecodedInstr) -> Instr {
         folded_input_reg: None,
         mem_renaming: false,
         tp_key: TpKey::InstrStr(String::new()),
+        extra_uops: None,
         op_cache_fields: 0,
         split_load_pattern: None,
         store_commit_cycles: 0.0,
@@ -772,6 +773,10 @@ fn get_instructions(
         }
     }
 
+    if config.is_amd {
+        remove_extra_uops(&instructions, &mut port_data);
+    }
+
     if config.split_load_cycles != 0 {
         let (before, end) = register_versions(&instructions, operands);
         let before = reg_before.get_or_insert(before);
@@ -830,6 +835,22 @@ fn get_instructions(
         instr.port_data = dict;
     }
     instructions
+}
+
+/// The uops that only occupy ports (`extraUops`) and that this loop does not lose: removes them from the port data.
+fn remove_extra_uops(instructions: &[Instr], port_data: &mut [Dict]) {
+    // the ALU slots that a move from a vector to a general-purpose register loses coincide with those of a widening multiply: the first
+    // moves, one for each multiply, keep no integer uop
+    let n_muls = instructions.iter().filter(|i| i.extra_uops == Some(ExtraUops::Mul)).count();
+    let moves = instructions.iter().zip(port_data).filter(|(i, _)| i.extra_uops == Some(ExtraUops::Move));
+    for (_, dict) in moves.take(n_muls) {
+        dict.retain(|(pc, _)| !within(pc, "abcd"));
+    }
+}
+
+/// `set(pc) <= set(ports)`
+fn within(pc: &str, ports: &str) -> bool {
+    pc.chars().all(|p| ports.contains(p))
 }
 
 /// The body of the loop over the table entries in `getInstructions`, for the entry that matches: returns the instruction and
@@ -1348,6 +1369,7 @@ fn known_instr(
         folded_input_reg: None,
         mem_renaming: false,
         tp_key: TpKey::InstrStr(entry.string.clone()),
+        extra_uops: perf.extra_uops.as_deref().and_then(ExtraUops::from_data),
         op_cache_fields: 0,
         split_load_pattern: None,
         store_commit_cycles: 0.0,
@@ -1770,7 +1792,8 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
                         props.latencies = vec![(pseudo_op, lat_level - min_lat_level)];
                         before.push(props);
                     } else {
-                        after.push(uop_properties(ports(pc), non_mem_input_operands.clone(), Vec::new()));
+                        let inputs = if instr.extra_uops == Some(ExtraUops::Mul) { Vec::new() } else { non_mem_input_operands.clone() };
+                        after.push(uop_properties(ports(pc), inputs, Vec::new()));
                     }
                 }
 
