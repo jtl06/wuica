@@ -8,6 +8,7 @@
 
 use super::prep::{inf, pf, NONE};
 use super::idx;
+use super::op_cache::OpCacheMiss;
 use super::{crash, FxHashSet, Sim, SimError, UopSource};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -234,10 +235,12 @@ pub(crate) struct FrontEnd {
     pub alignment_offset: i64,
     instruction_queue: VecDeque<u32>,
     /// the instances of the current round of the op cache that have not been delivered yet: `.0 .. .1`
-    op_cache_round: Block,
-    op_cache_rnd: i64,
+    pub op_cache_round: Block,
+    pub op_cache_rnd: i64,
+    /// loops that do not fit in the op cache (`opCacheSets`)
+    pub op_cache_miss: OpCacheMiss,
     /// remaining cycles in which the microcode sequencer delivers an instruction (`microcodeBusyCycles`)
-    microcode_busy_cycles: i64,
+    pub microcode_busy_cycles: i64,
     /// the next op-cache entry is the first after a microcoded instruction (`afterMicrocode`, see `microcodeNextEntryOps`)
     after_microcode: bool,
     rsp_offset: i64,
@@ -295,6 +298,7 @@ impl FrontEnd {
             instruction_queue: VecDeque::new(),
             op_cache_round: (0, 0),
             op_cache_rnd: 0,
+            op_cache_miss: OpCacheMiss::default(),
             microcode_busy_cycles: 0,
             after_microcode: false,
             rsp_offset: 0,
@@ -334,15 +338,15 @@ impl FrontEnd {
 impl<'a> Sim<'a> {
     // ---- helpers ----
 
-    fn inst_instr(&self, inst: u32) -> usize {
+    pub(crate) fn inst_instr(&self, inst: u32) -> usize {
         self.insts[inst as usize].instr as usize
     }
 
-    fn inst_addr(&self, inst: u32) -> i64 {
+    pub(crate) fn inst_addr(&self, inst: u32) -> i64 {
         self.insts[inst as usize].address
     }
 
-    fn inst_len(&self, inst: u32) -> i64 {
+    pub(crate) fn inst_len(&self, inst: u32) -> i64 {
         self.prep.info[self.inst_instr(inst)].len
     }
 
@@ -524,6 +528,7 @@ impl<'a> Sim<'a> {
 
     /// `FrontEnd.__init__`
     pub(crate) fn front_end_init(&mut self, simple_front_end: bool) -> Result<(), SimError> {
+        self.init_op_cache_miss();
         self.fe.uop_source = if simple_front_end { None } else { Some(UopSource::Mite) };
         if self.fe.unroll || simple_front_end {
             self.fe.cbg.unroll = true;
@@ -653,7 +658,9 @@ impl<'a> Sim<'a> {
             self.fe.microcode_busy_cycles -= 1;
         } else if self.fe.uop_source.is_none() && cfg.op_cache_entry_ops != 0 {
             // one op cache entry per cycle; an instruction's macro-ops are not split between entries
-            if self.idq.len() as i64 + cfg.op_cache_entry_ops <= cfg.idq_width {
+            if self.op_cache_misses_now() {
+                self.decode_op_cache_miss(clock);
+            } else if self.idq.len() as i64 + cfg.op_cache_entry_ops <= cfg.idq_width {
                 let mut n_ops = 0;
                 let mut n_fields = 0;
                 let mut entry_window: Option<i64> = None;
@@ -681,14 +688,8 @@ impl<'a> Sim<'a> {
                     } else {
                         entry_window = Some(window);
                     }
-                    self.fe.op_cache_round.0 += 1;
-                    self.fe.all_generated_instr_instances.push(inst);
-                    for lam in self.insts[inst as usize].uops() {
-                        let first = self.lams[lam as usize].first_uop;
-                        self.add_stack_sync_uop(clock, first);
-                        self.idq.push_back(lam);
-                        self.lams[lam as usize].added_to_idq = clock;
-                    }
+                    self.fe.op_cache_miss.count_hit(clock);
+                    self.deliver_macro_ops(clock, inst);
                     n_ops += slots;
                     n_fields += fields;
                     let n_uops = self.insts[inst as usize].n_uops as i64;
@@ -698,8 +699,8 @@ impl<'a> Sim<'a> {
                         self.fe.after_microcode = cfg.microcode_next_entry_ops != 0;
                         break;
                     }
-                    if self.fe.op_cache_round.0 == self.fe.op_cache_round.1 {
-                        break; // the entry ends at the end of the loop
+                    if self.fe.op_cache_round.0 == self.fe.op_cache_round.1 || self.fe.op_cache_miss.hits == Some(0) {
+                        break; // the entry ends at the end of the loop and where the front end switches to the decoders
                     }
                 }
             }
@@ -838,7 +839,7 @@ impl<'a> Sim<'a> {
     }
 
     /// `FrontEnd.newRound`
-    fn new_round(&mut self) -> Block {
+    pub(crate) fn new_round(&mut self) -> Block {
         let first = idx(self.insts.len());
         let mut addr = self.fe.alignment_offset;
         for instr in 0..self.instrs.len() {
@@ -848,6 +849,18 @@ impl<'a> Sim<'a> {
         }
         self.fe.op_cache_rnd += 1;
         (first, idx(self.insts.len()))
+    }
+
+    /// adds the next instruction of the round, `inst`, to the IDQ (op cache and AMD's decoders)
+    pub(crate) fn deliver_macro_ops(&mut self, clock: i64, inst: u32) {
+        self.fe.op_cache_round.0 += 1;
+        self.fe.all_generated_instr_instances.push(inst);
+        for lam in self.insts[inst as usize].uops() {
+            let first = self.lams[lam as usize].first_uop;
+            self.add_stack_sync_uop(clock, first);
+            self.idq.push_back(lam);
+            self.lams[lam as usize].added_to_idq = clock;
+        }
     }
 
     /// `FrontEnd.findCacheableAddresses`

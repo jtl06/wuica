@@ -135,6 +135,23 @@ pub struct UArchConfig {
     pub op_cache_max_fields: i64,
     #[serde(rename = "opCacheEntryFields")]
     pub op_cache_entry_fields: i64,
+    /// AMD: the number of sets of the op cache (None or 0: every loop fits; `opCacheSets`, see [`crate::sim`]'s `op_cache`)
+    #[serde(rename = "opCacheSets", default)]
+    pub op_cache_sets: Option<i64>,
+    /// entries per set of the op cache (`opCacheWays`)
+    #[serde(rename = "opCacheWays", default = "default_op_cache_ways")]
+    pub op_cache_ways: i64,
+    /// the number of op-cache entries that are written in an iteration after its first miss (`opCacheFillEntries`)
+    #[serde(rename = "opCacheFillEntries", default)]
+    pub op_cache_fill_entries: i64,
+    /// code that misses the op cache: the instructions (`decodeInstrs`) and the bytes (`decodeBytes`) that are decoded per cycle; an
+    /// instruction of more than `decodeLongInstrBytes` bytes is only decoded as the first one of a cycle
+    #[serde(rename = "decodeInstrs", default = "default_decode_instrs")]
+    pub decode_instrs: i64,
+    #[serde(rename = "decodeBytes", default = "default_decode_bytes")]
+    pub decode_bytes: i64,
+    #[serde(rename = "decodeLongInstrBytes", default = "default_decode_long_instr_bytes")]
+    pub decode_long_instr_bytes: i64,
     #[serde(rename = "dataFrom")]
     pub data_from: Option<String>,
     #[serde(rename = "sameRegMoveEliminated")]
@@ -336,6 +353,22 @@ pub struct UArchConfig {
 
 fn default_dsb_set_ways() -> i64 {
     6
+}
+
+fn default_op_cache_ways() -> i64 {
+    8
+}
+
+fn default_decode_instrs() -> i64 {
+    4
+}
+
+fn default_decode_bytes() -> i64 {
+    16
+}
+
+fn default_decode_long_instr_bytes() -> i64 {
+    8
 }
 
 fn default_true() -> bool {

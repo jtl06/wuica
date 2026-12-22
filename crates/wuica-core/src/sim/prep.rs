@@ -350,6 +350,9 @@ pub(crate) struct InstrInfo {
     pub uops_ms: i64,
     pub pos_nominal_opcode: i64,
     pub op_cache_fields: i64,
+    /// takes two op slots in an op-cache entry whatever its number of macro-ops, and its 32-bit fields there (`opCacheSets`)
+    pub op_cache_two_slots: bool,
+    pub op_cache_miss_fields: i64,
     pub n_available_simple_decoders: Option<i64>,
     pub implicit_rsp_change: i64,
     pub first_prop: u32,
@@ -1047,6 +1050,8 @@ impl Prep {
                 uops_ms: instr.uops_ms,
                 pos_nominal_opcode: instr.pos_nominal_opcode,
                 op_cache_fields: instr.op_cache_fields,
+                op_cache_two_slots: super::op_cache::takes_two_slots(list, instr),
+                op_cache_miss_fields: super::op_cache::fields(instr),
                 n_available_simple_decoders: instr.n_available_simple_decoders,
                 implicit_rsp_change: instr.implicit_rsp_change,
                 first_prop,

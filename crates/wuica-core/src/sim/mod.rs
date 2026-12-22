@@ -7,6 +7,7 @@
 
 mod frontend;
 pub mod issue;
+mod op_cache;
 mod output;
 mod prep;
 mod renamer;
@@ -755,6 +756,10 @@ fn simulate_impl(list: &InstrList, config: &UArchConfig, uarch: &UArch, options:
     sim.sched.reserve(cap(n_uops_per_round));
     sim.front_end_init(simple_front_end)?;
 
+    // a loop that does not fit in the op cache repeats every `op_cache_period` iterations; the throughput is measured over a multiple of it
+    let op_cache_period = sim.fe.op_cache_miss.period();
+    let min_iterations = if op_cache_period != 0 { options.min_iterations.max(2 * op_cache_period + 4) } else { options.min_iterations };
+
     // unreachable: the list is not empty (checked above) and getInstructions marks its last instruction isLastInstr
     let last_applicable_instr = instrs.iter().position(|i| i.is_last_decoded_instr()).ok_or_else(|| crash("StopIteration: no last instruction"))?;
 
@@ -786,7 +791,7 @@ fn simulate_impl(list: &InstrList, config: &UArchConfig, uarch: &UArch, options:
                 }
             }
         }
-        if rnd >= options.min_iterations && clock > options.min_cycles {
+        if rnd >= min_iterations && clock > options.min_cycles {
             break;
         }
         clock += 1;
@@ -820,6 +825,9 @@ fn simulate_impl(list: &InstrList, config: &UArchConfig, uarch: &UArch, options:
             }
             r -= 1;
         }
+    }
+    if op_cache_period != 0 && last_relevant_round - first_relevant_round >= op_cache_period {
+        last_relevant_round -= (last_relevant_round - first_relevant_round) % op_cache_period;
     }
     // unreachable: only retired fused uops are recorded (the ROB sets retired before it queues them)
     let retired = |r: i64| -> Result<i64, SimError> { opt(fused_of(r)?.retired).ok_or_else(|| crash("uop not retired")) };
