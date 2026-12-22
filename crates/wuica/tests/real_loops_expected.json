@@ -1,0 +1,32 @@
+{
+  "tolerance": {
+    "share": 0.1,
+    "mape": 0.02
+  },
+  "scores": {
+    "realloops3-dev ADL-P": {
+      "loops": 725,
+      "within5": 546,
+      "within10": 644,
+      "within20": 699,
+      "mape": 4.218078753509243,
+      "within10PerLibrary": 89.62011775392055
+    },
+    "realloops3-dev ICX": {
+      "loops": 831,
+      "within5": 544,
+      "within10": 710,
+      "within20": 806,
+      "mape": 5.523630661374603,
+      "within10PerLibrary": 85.23559388142719
+    },
+    "realloops3-dev ZEN3": {
+      "loops": 793,
+      "within5": 424,
+      "within10": 573,
+      "within20": 715,
+      "mape": 7.847134237687526,
+      "within10PerLibrary": 72.12136064248739
+    }
+  }
+}

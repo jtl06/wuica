@@ -14,6 +14,10 @@
 //!     WUICA_ACCURACY_ACCEPT=1 cargo test --release -p wuica --test accuracy_gate
 //!
 //! The dogfood loops are printed loop by loop and scored, but not gated.
+//!
+//! The second test does the same for hot loops of real libraries (`fixtures/real_loops3.jsonl.gz`, described in fixtures/real_loops3.md), at
+//! each loop's own alignment offset, with the expected values in `real_loops_expected.json`. Only the development half is predicted.
+//! The held-out half is for scoring a finished model once, never for a look at its loops: WUICA_HELDOUT=1 prints its shares, ungated.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
@@ -26,6 +30,7 @@ fn root() -> &'static str {
 
 const CPUS: [&str; 3] = ["ZEN3", "ADL-P", "ICX"];
 const EXPECTED: &str = "crates/wuica/tests/accuracy_expected.json";
+const REAL_EXPECTED: &str = "crates/wuica/tests/real_loops_expected.json";
 
 #[derive(serde::Deserialize)]
 struct Header {
@@ -48,6 +53,8 @@ struct Row {
     hex: String,
     mode: String,
     cycles: BTreeMap<String, f64>,
+    #[serde(rename = "alignmentOffset", default)]
+    alignment_offset: Option<i64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
@@ -57,6 +64,9 @@ struct Score {
     within10: usize,
     within20: usize,
     mape: f64,
+    /// real loops: the share within 10 % with every library weighing the same
+    #[serde(rename = "within10PerLibrary", default, skip_serializing_if = "Option::is_none")]
+    per_library: Option<f64>,
 }
 
 impl Score {
@@ -79,8 +89,8 @@ struct Tolerance {
     mape: f64,
 }
 
-fn read_table() -> (Header, Vec<Row>) {
-    let path = format!("{}/fixtures/generated/accuracy.jsonl.gz", root());
+fn read_table(file: &str) -> (Header, Vec<Row>) {
+    let path = format!("{}/{file}", root());
     let file = std::fs::File::open(&path).unwrap_or_else(|_| {
         panic!("{path} is missing: it is part of the CI data asset (ci/data-asset.txt), made by microbench/accuracy_export.py of the fork")
     });
@@ -93,8 +103,24 @@ fn read_table() -> (Header, Vec<Row>) {
 
 #[test]
 fn prototype_models_keep_their_accuracy() {
+    let (header, rows) = read_table("fixtures/generated/accuracy.jsonl.gz");
+    gate(&score(&header, &rows), EXPECTED);
+}
+
+#[test]
+fn prototype_models_keep_their_accuracy_on_real_loops() {
+    let (header, rows) = read_table("fixtures/real_loops3.jsonl.gz");
+    let (heldout, dev): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(|r| r.set.ends_with("-heldout"));
+    if std::env::var("WUICA_HELDOUT").is_ok_and(|v| v == "1") {
+        score(&header, &heldout);
+        return;
+    }
+    gate(&score(&header, &dev), REAL_EXPECTED);
+}
+
+/// The scores per "set CPU", printed too.
+fn score(header: &Header, rows: &[Row]) -> BTreeMap<String, Score> {
     let start = std::time::Instant::now();
-    let (header, rows) = read_table();
     // the options of the table must be the reference's defaults (those of uiCA's command line): Request::new has them, except
     // for the window (wuica's default is DEFAULT_MIN_CYCLES), which the requests below take from the table
     let defaults: BTreeMap<&str, serde_json::Value> = [
@@ -109,9 +135,9 @@ fn prototype_models_keep_their_accuracy() {
     .into_iter()
     .collect();
     for (k, v) in &header.options {
-        assert_eq!(defaults.get(k.as_str()), Some(v), "accuracy table option {k}: the scorer uses the reference's defaults");
+        // (the window may be another one: the requests below take it from the table)
+        assert!(k == "minCycles" || defaults.get(k.as_str()) == Some(v), "accuracy table option {k}: the scorer uses the reference's defaults");
     }
-    // the predictions of the table were made at the reference's window
     let window = header.options.get("minCycles").and_then(|v| v.as_i64()).unwrap_or(wuica_core::sim::REFERENCE_MIN_CYCLES);
 
     let uarch = std::fs::read_to_string(format!("{}/data/uarch.json", root())).expect("data/uarch.json");
@@ -153,6 +179,7 @@ fn prototype_models_keep_their_accuracy() {
                     let mut request = Request::new(cpu);
                     request.hex = rows[i].hex.clone();
                     request.min_cycles = window;
+                    request.alignment_offset = rows[i].alignment_offset.unwrap_or(0);
                     let r = engine.analyze(&request).unwrap_or_else(|e| panic!("{} {} on {cpu}: {e}", rows[i].set, rows[i].name));
                     results.lock().unwrap()[j] = Some((r.tp, r.mode));
                 }
@@ -163,6 +190,7 @@ fn prototype_models_keep_their_accuracy() {
 
     // errors per (set, CPU), in the order of the table
     let mut errors: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    let mut libraries: BTreeMap<String, BTreeMap<&str, (usize, usize)>> = BTreeMap::new(); // within 10 %, loops
     let mut dogfood = Vec::new();
     for (&(i, cpu), res) in jobs.iter().zip(&results) {
         let (tp, mode) = res.expect("predicted");
@@ -178,47 +206,60 @@ fn prototype_models_keep_their_accuracy() {
         if info.kind == "dogfood" {
             dogfood.push((row.name.as_str(), cpu, m, tp));
         }
-        errors.entry(format!("{} {cpu}", row.set)).or_default().push(e);
+        let key = format!("{} {cpu}", row.set);
+        if info.kind.starts_with("real loops") {
+            let l = libraries.entry(key.clone()).or_default().entry(row.name.split('.').next().unwrap()).or_default();
+            *l = (l.0 + usize::from(e <= 10.0), l.1 + 1);
+        }
+        errors.entry(key).or_default().push(e);
     }
     let scores: BTreeMap<String, Score> = errors
         .iter()
         .map(|(k, es)| {
             let n = |t: f64| es.iter().filter(|&&e| e <= t).count();
-            (k.clone(), Score { loops: es.len(), within5: n(5.0), within10: n(10.0), within20: n(20.0), mape: es.iter().sum::<f64>() / es.len() as f64 })
+            let per_library = libraries.get(k).map(|l| 100.0 * l.values().map(|&(hit, all)| hit as f64 / all as f64).sum::<f64>() / l.len() as f64);
+            (k.clone(), Score { loops: es.len(), within5: n(5.0), within10: n(10.0), within20: n(20.0), mape: es.iter().sum::<f64>() / es.len() as f64, per_library })
         })
         .collect();
 
-    println!("dogfood loops (cycles per iteration: measured, predicted, error):");
+    if !dogfood.is_empty() {
+        println!("dogfood loops (cycles per iteration: measured, predicted, error):");
+    }
     for (name, cpu, m, tp) in &dogfood {
         println!("  {name:<10} {cpu:<5} {m:>7.2} {tp:>7.2} {:>+5.0}%", (tp - m) / m * 100.0);
     }
     println!("{:<18} {:>6} {:>7} {:>7} {:>7} {:>6}", "set / CPU", "loops", "<=5%", "<=10%", "<=20%", "MAPE");
     for (k, s) in &scores {
         println!(
-            "{k:<18} {:>6} {:>6.1}% {:>6.1}% {:>6.1}% {:>5.1}%",
+            "{k:<18} {:>6} {:>6.1}% {:>6.1}% {:>6.1}% {:>5.1}%{}",
             s.loops,
             s.share(s.within5),
             s.share(s.within10),
             s.share(s.within20),
-            s.mape
+            s.mape,
+            s.per_library.map_or(String::new(), |p| format!("  within 10 % per library {p:.1}%"))
         );
     }
     println!("{} cases scored in {:.1} s", jobs.len(), start.elapsed().as_secs_f64());
 
-    // the gate (the dogfood loops are not gated)
+    scores
+}
+
+/// Compares the scores with the expected values (the dogfood loops are not gated).
+fn gate(scores: &BTreeMap<String, Score>, expected: &str) {
     let gated: BTreeMap<String, Score> = scores.iter().filter(|(k, _)| !k.starts_with("dogfood ")).map(|(k, s)| (k.clone(), *s)).collect();
-    let path = format!("{}/{EXPECTED}", root());
+    let path = format!("{}/{expected}", root());
     let accept = std::env::var("WUICA_ACCURACY_ACCEPT").is_ok_and(|v| !v.is_empty() && v != "0");
-    let old: Option<Expected> = std::fs::read_to_string(&path).ok().map(|s| serde_json::from_str(&s).expect("accuracy_expected.json"));
+    let old: Option<Expected> = std::fs::read_to_string(&path).ok().map(|s| serde_json::from_str(&s).expect("expected values"));
     let tolerance = old.as_ref().map_or(Tolerance { share: 0.1, mape: 0.02 }, |o| o.tolerance);
     if accept {
         let mut text = serde_json::to_string_pretty(&Expected { tolerance, scores: gated }).unwrap();
         text.push('\n');
         std::fs::write(&path, text).unwrap();
-        println!("wrote {EXPECTED}");
+        println!("wrote {expected}");
         return;
     }
-    let old = old.unwrap_or_else(|| panic!("{EXPECTED} is missing; write it with WUICA_ACCURACY_ACCEPT=1"));
+    let old = old.unwrap_or_else(|| panic!("{expected} is missing; write it with WUICA_ACCURACY_ACCEPT=1"));
     let mut problems = Vec::new();
     for (k, e) in &old.scores {
         let Some(s) = gated.get(k) else {
@@ -241,6 +282,11 @@ fn prototype_models_keep_their_accuracy() {
                 ));
             }
         }
+        if let (Some(new), Some(exp)) = (s.per_library, e.per_library) {
+            if (new - exp).abs() > tolerance.share {
+                problems.push(format!("{k}: within 10% per library {new:.2}% instead of {exp:.2}%"));
+            }
+        }
         let d = s.mape - e.mape;
         if d.abs() > tolerance.mape {
             problems.push(format!(
@@ -257,7 +303,7 @@ fn prototype_models_keep_their_accuracy() {
     }
     assert!(
         problems.is_empty(),
-        "the accuracy of the prototype models changed:\n  {}\nIf the change is intended, accept it with:\n  WUICA_ACCURACY_ACCEPT=1 cargo test --release -p wuica --test accuracy_gate\n(this rewrites {EXPECTED})",
+        "the accuracy of the prototype models changed:\n  {}\nIf the change is intended, accept it with:\n  WUICA_ACCURACY_ACCEPT=1 cargo test --release -p wuica --test accuracy_gate\n(this rewrites {expected})",
         problems.join("\n  ")
     );
 }
