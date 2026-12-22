@@ -1543,7 +1543,10 @@ impl Prep {
                 (instr.complex_decoder, inf::COMPLEX_DECODER),
                 (instr.is_last_decoded_instr(), inf::LAST_DECODED),
                 (!instr.macro_fusible_with.is_empty(), inf::MACRO_FUSIBLE),
-                (!(instr.uops_ms != 0 || instr.implicit_rsp_change != 0 || out_regs.iter().any(|r| r.3)), inf::CAN_BE_USED_BY_LSD),
+                (
+                    !(instr.uops_ms != 0 || !config.lsd_stack_and_high8 && (instr.implicit_rsp_change != 0 || out_regs.iter().any(|r| r.3))),
+                    inf::CAN_BE_USED_BY_LSD,
+                ),
                 (requires_extra_entry, inf::DSB_EXTRA_ENTRY),
                 (
                     ["MOV (R64, M64)", "MOV (RAX, M64)", "MOV (R32, M32)", "MOV (EAX, M32)", "MOVSXD (R64, M32)", "POP (R64)"].contains(&s),

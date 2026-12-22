@@ -197,6 +197,10 @@ pub struct UArchConfig {
     /// the next cycle, never as the second block of the same cycle (`dsbTakenBranchEndsCycle`)
     #[serde(rename = "dsbTakenBranchEndsCycle", default)]
     pub dsb_taken_branch_ends_cycle: bool,
+    /// `lsdStackAndHigh8`: if true, the loop stream detector also takes loops with instructions that change RSP implicitly (PUSH, POP)
+    /// and loops that write a high 8-bit register (AH); only microcode keeps a loop out of it
+    #[serde(rename = "lsdStackAndHigh8", default)]
+    pub lsd_stack_and_high8: bool,
     /// microcoded instructions that hold the front end longer than their uops need: (prefix of the instruction string, extra cycles after
     /// the uop cache, extra cycles after the decoders) (`microcodeExtraCycles`)
     #[serde(rename = "microcodeExtraCycles", default)]
