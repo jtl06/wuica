@@ -265,6 +265,10 @@ pub struct UArchConfig {
     /// read-modify-writes; and CMOVcc from memory (`twoSlotIndexedMem`)
     #[serde(rename = "twoSlotIndexedMem", default)]
     pub two_slot_indexed_mem: bool,
+    /// if true: `twoSlotIndexedMem` also holds for an instruction that reads memory (any address) and is fused with a branch
+    /// (`twoSlotFusedMem`)
+    #[serde(rename = "twoSlotFusedMem", default)]
+    pub two_slot_fused_mem: bool,
     /// if != 0: the entries of the load queue. A load takes one at issue and frees it `loadQueueHold` cycles after its micro-op was
     /// dispatched to a port (one more for an address that `complexAddressLoadDelay` delays); an issue group with more loads than
     /// free entries waits as a whole (`loadQueueSize`)

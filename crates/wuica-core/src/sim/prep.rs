@@ -1140,9 +1140,10 @@ impl Prep {
                     matches!(list.operands.get(op as usize), Some(Operand::Mem { mem_addr }) if given(&mem_addr.base) && given(&mem_addr.index))
                 });
                 let rmw = !instr.input_mem_operands.is_empty() && !instr.output_mem_operands.is_empty();
+                let fused = config.two_slot_fused_mem && instr.macro_fused_with_next_instr;
                 // (NOP and prefetches with an index are one slot)
                 let one_slot = is_vector || plain_load || s.starts_with("NOP") || s.starts_with("PREFETCH");
-                extra_issue_slots = i64::from(!one_slot && (base_and_index || rmw || s.starts_with("CMOV")));
+                extra_issue_slots = i64::from(!one_slot && (base_and_index || rmw || s.starts_with("CMOV") || fused));
             }
             let out_regs_start = idx(out_reg_list.len());
             out_reg_list.extend(out_regs.iter().map(|r| (r.0, r.1)));
