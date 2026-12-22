@@ -29,7 +29,7 @@ CASES = [
    # (variant, base configuration, parameters, file, options)
    ('aes', 'SKL', {'aesBypassDelay': 1}, 'x_r14_aes', [{}, {'initPolicy': 'same'}]),
    ('aes2', 'HSW', {'aesBypassDelay': 2}, 'x_r14_aes', [{}]),
-   ('aes', 'ADL-P', {'aesBypassDelay': 1}, 'x_r14_aes_vex', [{}, {'simpleFrontEnd': True}]),
+   ('aes2', 'ADL-P', {'aesBypassDelay': 2}, 'x_r14_aes_vex', [{}, {'simpleFrontEnd': True}]),   # (1 is ADL-P's own since round 17)
    ('aes', 'ZEN3', {'aesBypassDelay': 1}, 'x_r14_aes_vex', [{}]),
    ('icx-noaes', 'ICX', {'aesBypassDelay': 0}, 'x_r14_aes', [{}]),
    ('icx-noaes', 'ICX', {'aesBypassDelay': 0}, 'x_r14_aes_vex', [{}, {'noMicroFusion': True}]),
