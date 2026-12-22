@@ -14,19 +14,19 @@
     },
     "realloops3-dev ICX": {
       "loops": 831,
-      "within5": 544,
-      "within10": 710,
-      "within20": 806,
-      "mape": 5.523630661374603,
-      "within10PerLibrary": 85.23559388142719
+      "within5": 564,
+      "within10": 721,
+      "within20": 808,
+      "mape": 5.158769621961866,
+      "within10PerLibrary": 86.51038776038776
     },
     "realloops3-dev ZEN3": {
       "loops": 793,
-      "within5": 440,
-      "within10": 584,
-      "within20": 725,
-      "mape": 7.297617418762459,
-      "within10PerLibrary": 73.86093562149898
+      "within5": 456,
+      "within10": 601,
+      "within20": 737,
+      "mape": 6.763516392127029,
+      "within10PerLibrary": 76.04338931803719
     }
   }
 }
