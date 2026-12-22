@@ -190,10 +190,6 @@ pub struct UArchConfig {
     /// macro-ops that the microcode sequencer delivers per cycle (`microcodeWidth`)
     #[serde(rename = "microcodeWidth", default)]
     pub microcode_width: i64,
-    /// AMD op cache: if > 0, the first entry after a microcoded instruction holds at most this many macro-ops
-    /// (`microcodeNextEntryOps`; 0 in data exported before the field existed)
-    #[serde(rename = "microcodeNextEntryOps", default)]
-    pub microcode_next_entry_ops: i64,
     /// AMD: every instruction with more than `microcodeOps` macro-ops is dispatched alone, `microcodeWidth` macro-ops per cycle, and at
     /// least one cycle lies between two of them (`microcodeAlone`; `microcodeDispatch` has the exceptions)
     #[serde(rename = "microcodeAlone", default)]

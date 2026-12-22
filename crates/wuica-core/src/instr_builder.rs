@@ -1025,30 +1025,6 @@ fn remove_extra_uops(instructions: &[Instr], port_data: &mut [Dict], config: &UA
         }
     }
 
-    // the second slot of the 3-cycle instructions of ALU1: lost only if the integer ALUs and the branch units together get
-    // more than four times the uops of ALU1
-    let n_alu1 = instructions.iter().filter(|i| i.extra_uops == Some(ExtraUops::Imul)).count() as i64;
-    if n_alu1 != 0 {
-        let slots: i64 = instructions
-            .iter()
-            .zip(&*port_data)
-            .filter(|(i, _)| !i.may_be_eliminated && !i.macro_fused_with_prev_instr)
-            .flat_map(|(_, dict)| dict)
-            .filter(|(pc, _)| within(pc, "abcdq"))
-            .map(|(_, n)| n)
-            .sum::<i64>()
-            - n_alu1;
-        let on_alu1: i64 = port_data.iter().flatten().filter(|(pc, _)| pc == "b").map(|(_, n)| n).sum();
-        if slots <= 4 * on_alu1 {
-            for (_, dict) in instructions.iter().zip(&mut *port_data).filter(|(i, _)| i.extra_uops == Some(ExtraUops::Imul)) {
-                for (_, n) in dict.iter_mut().filter(|(pc, _)| pc == "abcd") {
-                    *n -= 1;
-                }
-                dict.retain(|&(_, n)| n > 0);
-            }
-        }
-    }
-
     // the ALU slots that a move from a vector to a general-purpose register loses coincide with those of a widening multiply: the first
     // moves, one for each multiply, keep no integer uop
     let n_muls = instructions.iter().filter(|i| i.extra_uops == Some(ExtraUops::Mul)).count();
