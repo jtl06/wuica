@@ -1686,6 +1686,11 @@ fn known_instr(
             };
         }
     }
+    if config.port_rank_eliminated && may_be_eliminated && dicts.is_empty(port_ref) {
+        // a move has its place among the uops with the same ports, whether it is eliminated or not
+        let vector = instr_output_reg_operands.iter().any(|(_, r)| r.contains("MM"));
+        instruction.slot_ports = Some(if vector { "015".to_string() } else { uarch.alu_ports[&config.name].concat() });
+    }
     match config.memory_renaming.as_deref() {
         Some("data") => instruction.mem_renaming = perf.mem_rename.unwrap_or(0) != 0,
         Some("latency") => {
