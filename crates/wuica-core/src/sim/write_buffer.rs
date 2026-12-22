@@ -187,3 +187,66 @@ pub(crate) fn sources(stores: &mut [(u32, i64, i64)], bytes: i64, to: &mut Vec<u
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RULE: Rule = (32, 4, 5, 17, 7, 2, 7, 5);
+
+    /// an address in the block `base`
+    fn at(base: u32, offset: i64) -> AbstractAddress {
+        (Some(AbstractValue { base, offset }), None, None, None)
+    }
+
+    /// the cycles in which the stores (block, position, width) enter and leave; all retire in cycle 10
+    fn times(stores: &[(u32, i64, i64)]) -> Vec<(i64, i64)> {
+        let mut b = WriteBuffer::default();
+        for &(base, offset, width) in stores {
+            b.add(RULE, 10, Some(&at(base, offset)), width);
+        }
+        b.entries.iter().map(|e| (e.enters, e.leaves)).collect()
+    }
+
+    #[test]
+    fn two_stores_enter_per_cycle_and_two_of_one_run_leave_together() {
+        // one block
+        assert_eq!(times(&[(1, 0, 8), (1, 8, 8), (1, 16, 8), (1, 24, 8)]), [(10, 10), (10, 10), (11, 11), (11, 11)]);
+        // another block each
+        assert_eq!(times(&[(1, 0, 8), (2, 0, 8), (3, 0, 8), (4, 0, 8)]), [(10, 10), (10, 11), (11, 12), (11, 13)]);
+        // whole blocks
+        assert_eq!(times(&[(1, 0, 32), (1, 32, 32), (1, 64, 32)]), [(10, 10), (11, 11), (12, 12)]);
+    }
+
+    #[test]
+    fn a_store_enters_a_full_buffer_after_the_fifth_store_before_it_has_left() {
+        let t = times(&(0..12).map(|i| (i, 0, 8)).collect::<Vec<_>>());
+        assert_eq!(t.iter().map(|x| x.1).collect::<Vec<_>>(), (10..22).collect::<Vec<_>>());
+        // (the ninth one enters when it is its turn, and the next one with it; the eleventh one has to wait, and the next one stays behind)
+        assert_eq!(t[8..].iter().map(|x| x.0).collect::<Vec<_>>(), [14, 14, 16, 17]);
+    }
+
+    #[test]
+    fn a_run_with_a_part_of_a_unit_is_in_the_cache_later() {
+        let mut b = WriteBuffer::default();
+        let mut cached = |clock, offset, width| {
+            let i = b.add(RULE, clock, Some(&at(1, offset)), width);
+            b.in_cache(RULE, b.entry(i).unwrap())
+        };
+        assert_eq!(cached(10, 0, 4), 10); // a whole unit
+        assert_eq!(cached(20, 0, 1), 22);
+        assert_eq!(cached(30, 64, 1), 32); // the first store of a run
+        assert_eq!(cached(33, 65, 3), 33); // the same run, now with the whole unit
+        assert!(b.entry(NONE).is_none());
+    }
+
+    #[test]
+    fn each_byte_comes_from_the_youngest_store() {
+        let mut to = vec![7];
+        sources(&mut [(3, 0, 4), (5, 2, 1), (1, 0, 8)], 8, &mut to);
+        assert_eq!(to, [7, 3, 5, 1]);
+        to.clear();
+        sources(&mut [(3, -4, 6)], 4, &mut to);
+        assert_eq!(to, [3, NONE]);
+    }
+}

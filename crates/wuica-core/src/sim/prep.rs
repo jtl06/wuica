@@ -1829,6 +1829,7 @@ impl Prep {
 
 #[cfg(test)]
 mod tests {
+    use super::{activity_cost, starts_with_one_of, uses_fma_unit, vec_reg_number, UopProperties, NO_VREG};
     use super::{bare_mnemonic, cluster, int_div, is_narrow_load, partial_forward_kind, vec_class, MemAddrInfo};
     use super::{inf, is_aes, is_fma, is_scalar_vec_move, is_vec_op, pf, vc, vector_domain, vr, Key};
     use super::{CL_AES, CL_FLOGIC, CL_FMUL, CL_IMUL, CL_INT};
@@ -1898,6 +1899,82 @@ mod tests {
             assert_eq!(int_div(&on, s, div_cycles), cycles, "{s}");
             assert_eq!(int_div(&off, s, div_cycles), 0, "{s}");
         }
+        let by_size = config_with(serde_json::json!({"intDividerPort": "1", "intDividerPortCyclesBySize": [0, 1, 5]}));
+        for (s, div_cycles, cycles) in [("DIV (R16)", 6, 1), ("IDIV (M32)", 6, 2), ("DIV (R64)", 10, 6), ("DIV (R64)", 0, 0)] {
+            assert_eq!(int_div(&by_size, s, div_cycles), cycles, "{s}");
+        }
+    }
+
+    /// a uop of the kind 'load', 'store' (its data) or another one, on port 0
+    fn uop(kind: &str) -> UopProperties {
+        UopProperties {
+            possible_ports: Some(vec!["0".to_string()]),
+            input_operands: Vec::new(),
+            output_operands: Vec::new(),
+            latencies: Vec::new(),
+            div_cycles: 0,
+            is_load_uop: kind == "load",
+            forward_delay: 0,
+            forward_fail_delay: 0,
+            is_store_address_uop: false,
+            mem_addr: None,
+            is_store_data_uop: kind == "store",
+            is_first_uop_of_instr: true,
+            is_last_uop_of_instr: true,
+            is_reg_merge_uop: false,
+        }
+    }
+
+    /// `fmaUnitBudget`, `accessBudget`
+    #[test]
+    fn weights_of_uops_for_the_budgets() {
+        let on = config_with(serde_json::json!({
+            "fmaUnitBudget": [10, 100, 7], "accessBudget": [10, 100], "accessWeights": [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]]
+        }));
+        let off = config_with(serde_json::json!({}));
+        for (s, kind, wide_code, cost) in [
+            ("MOV (R64, M64)", "load", false, [7, 2]),
+            ("MOVZX (R32, M16)", "load", false, [7, 1]),
+            ("VMOVUPS (YMM, M256)", "load", false, [7, 4]),
+            ("VMOVUPS (YMM, M256)", "load", true, [7, 9]),
+            ("VPBROADCASTD (YMM, M32)", "load", false, [7, 4]), // (the register counts)
+            ("PREFETCHT0 (M8)", "load", false, [7, 1]),
+            ("MOVQ (M64, XMM)", "store", false, [7, 2]), // (the bytes count)
+            ("VMOVUPS (M512, ZMM)", "store", true, [7, 10]),
+            ("VFMADD231PS (YMM, YMM, YMM)", "", false, [7, 0]),
+            ("ADD (R64, R64)", "", false, [0, 0]),
+        ] {
+            assert_eq!(activity_cost(&on, s, &uop(kind), wide_code), cost, "{s}");
+            assert_eq!(activity_cost(&off, s, &uop(kind), wide_code), [0, 0], "{s}");
+        }
+    }
+
+    /// `fmaUnitBudget`
+    #[test]
+    fn uops_of_the_multiply_add_unit() {
+        for (s, uses) in [
+            ("MULPS (XMM, XMM)", true),
+            ("VPMULLW (YMM, YMM, YMM)", true),
+            ("AESENC (XMM, XMM)", true),
+            ("PCLMULQDQ (XMM, XMM, I8)", true),
+            ("UCOMISD (XMM, XMM)", false),
+            ("PADDD (XMM, XMM)", false),
+            ("IMUL (R64, R64)", false),
+        ] {
+            assert_eq!(uses_fma_unit(s, &uop("")), uses, "{s}");
+            assert!(!uses_fma_unit(s, &uop("load")), "{s}");
+        }
+        assert!(!uses_fma_unit("DIVPS (XMM, XMM)", &UopProperties { div_cycles: 3, ..uop("") }));
+    }
+
+    #[test]
+    fn names_of_registers_and_instructions() {
+        for (reg, number) in [("XMM0", 0), ("YMM15", 15), ("ZMM31", 31), ("MM1", NO_VREG), ("RAX", NO_VREG), ("K1", NO_VREG)] {
+            assert_eq!(vec_reg_number(reg), number, "{reg}");
+        }
+        // foldedDelayInstrs, gprToVecOnePerCycle
+        assert!(starts_with_one_of("VMOVD (XMM, R32)", &["MOVQ ", "MOVD "]));
+        assert!(!starts_with_one_of("MOVDQA (XMM, XMM)", &["MOVQ ", "MOVD "]));
     }
 
     /// `storeForwardPartialDelay`

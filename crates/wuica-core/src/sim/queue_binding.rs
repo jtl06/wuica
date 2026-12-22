@@ -484,3 +484,56 @@ fn assign(possible: &[u8], set: u8, queues: &mut [u8]) -> bool {
         assign(rest, set & !(1 << q), &mut queues[1..])
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ANY: u8 = 0b1111;
+    /// the queues with the entries 5, 1, 2 and 0
+    const ORDER: [u8; 4] = [3, 1, 2, 0];
+
+    /// the queues of ALU micro-ops with these (possible queues, flags) in one cycle
+    fn place(alu: &[(u8, u8)]) -> Option<Vec<u8>> {
+        let bound = Bound { fused: 0, issue_slot: 0, dispatch_slot: 0 };
+        let item = |&(mask, flags): &(u8, u8)| Item { bound, kind: Kind { mask, flags }, open: mask, queue: NO_QUEUE };
+        let mut items: Vec<Item> = alu.iter().map(item).collect();
+        let all: Vec<u8> = (0..alu.len() as u8).collect();
+        place_round(&mut items, &all, &ORDER).then(|| items.iter().map(|i| i.queue).collect())
+    }
+
+    #[test]
+    fn queues_with_few_entries_come_first() {
+        assert_eq!(by_entries(&[5, 1, 2, 0]), ORDER);
+        assert_eq!(by_entries(&[4, 4, 4, 4]), [0, 1, 2, 3]);
+        assert_eq!(first_in(0b0101, &ORDER), Some(2));
+        assert_eq!(first_in(0, &ORDER), None);
+        // loads alone: the emptiest queues with a load port, by number
+        assert_eq!(load_queues(0b0111, &ORDER, 1).get(), [1]);
+        assert_eq!(load_queues(0b0111, &ORDER, 2).get(), [1, 2]);
+        assert_eq!(load_queues(0b0111, &ORDER, 4).get(), [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_group_takes_the_emptiest_queues_in_program_order() {
+        assert_eq!(place(&[(ANY, 0)]).unwrap(), [3]);
+        assert_eq!(place(&[(ANY, 0), (ANY, 0)]).unwrap(), [1, 3]);
+        assert_eq!(place(&[(ANY, 0); 4]).unwrap(), [0, 1, 2, 3]);
+        // the second one leaves queue 1 to the third one
+        assert_eq!(place(&[(0b1001, 0), (0b0110, 0), (0b0010, 0)]).unwrap(), [3, 2, 1]);
+        // queue 1 has fewer entries than queue 2, and the first one chooses first
+        assert_eq!(place(&[(0b0110, 0), (0b0011, 0)]).unwrap(), [1, 0]);
+    }
+
+    #[test]
+    fn limits_of_a_cycle() {
+        assert_eq!(place(&[(0b0010, 0), (0b0010, 0)]).unwrap(), [1, 1]);
+        assert!(place(&[(0b0010, 0); 3]).is_none());
+        assert!(place(&[(ANY, 0); 5]).is_none());
+        // a fifth one: a branch, or a store
+        assert_eq!(place(&[(ANY, 0), (ANY, 0), (ANY, 0), (ANY, 0), (0b1001, item::BRANCH)]).unwrap(), [0, 1, 2, 3, 3]);
+        assert_eq!(place(&[(ANY, 0), (0b0111, item::STORE), (ANY, 0), (ANY, 0), (ANY, 0)]).unwrap(), [0, 1, 1, 2, 3]);
+        // gprToVecOnePerCycle
+        assert!(place(&[(ANY, item::TO_VEC); 2]).is_none());
+    }
+}

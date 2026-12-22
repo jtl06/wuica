@@ -781,7 +781,7 @@ pub(crate) mod tests {
     #[test]
     fn a_parameter_that_the_data_do_not_have_is_off() {
         let config = serde_json::to_value(config_with(json!({}))).unwrap();
-        let off = json!({
+        let first = json!({
             "memOpsPerGroup": 0, "aguGroupPort": "", "twoSlotIndexedMem": false, "twoSlotFusedMem": false, "twoSlotOpCache": false,
             "unsplitPairs": false, "loadQueueSize": 0, "loadQueueHold": 0, "microcodeDispatch": [], "dispatchBranches": 0,
             "divCarriedRemainder": [], "storeForwardAppend": false, "portRankWindow": 0, "portRankEliminated": false,
@@ -793,7 +793,16 @@ pub(crate) mod tests {
             "vecStoreBudget": [], "clusterBypassDelay": 0, "unlaminatedPerCycle": 0, "storeCommitBlocksLoads": false,
             "fpSchedulers": [], "vecBypassCosts": null, "zeroLiveInOperands": []
         });
-        for (name, value) in off.as_object().unwrap() {
+        let second = json!({
+            "microcodeAlone": false, "vecRegMap": false, "storeWriteBuffer": null, "wideStoreForwardDelay": 0, "storeDataFinish": null,
+            "queueBinding": [], "aluSlotMicrocodeCovers": false, "gprToVecOnePerCycle": false, "gprToVecNoFpEntry": false,
+            "idiomWritesFlags": false, "storeForwardWideCross": false, "storeForwardHiddenStores": false, "dsbTakenBranchEndsCycle": false,
+            "microcodeExtraCycles": [], "lsdStackAndHigh8": false, "memRenamingNotFromVector": false, "storeForwardEarly": false,
+            "foldedDelayInstrs": [], "foldedFlagDelay": 0, "foldedStoreDataDelay": 0, "memRenamingFoldedOnlyMov": false,
+            "adcMemLateCarry": false, "fmaUnitBudget": [], "accessBudget": [], "accessWeights": [], "retireDelay": 0,
+            "microcodeAfterOddCycles": false, "intDividerPortCyclesBySize": [], "mulHighSecondUop": false
+        });
+        for (name, value) in first.as_object().unwrap().iter().chain(second.as_object().unwrap()) {
             assert_eq!(config.get(name), Some(value), "{name}");
         }
     }
@@ -804,6 +813,8 @@ pub(crate) mod tests {
         let config = config_with(json!({
             "fpSchedulers": [["kmo", 32], ["lnp", 32]], "microcodeDispatch": [[["SHLD (R", "SHRD (R"], 1, 1]], "storeForwardFailCommit": [7, 14, 7],
             "divCarriedRemainder": [[["DIV (R64"], 9, 12]], "vecBypassCosts": costs, "zeroLiveInOperands": ["PSADBW"],
+            "storeWriteBuffer": [32, 4, 5, 17, 7, 2, 7, 5], "microcodeExtraCycles": [["XCHG (M", 9, 1]], "queueBinding": [3, 3, 24],
+            "accessWeights": [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]],
         }));
         assert_eq!(config.fp_schedulers, [("kmo".to_string(), 32), ("lnp".to_string(), 32)]);
         assert_eq!(config.microcode_dispatch, [(vec!["SHLD (R".to_string(), "SHRD (R".to_string()], 1, 1)]);
@@ -811,5 +822,9 @@ pub(crate) mod tests {
         assert_eq!(config.store_forward_fail_commit, Some((7, 14, 7)));
         assert_eq!(config.vec_bypass_costs.unwrap()[6], [1, 1, 1, 3, 1, 4]);
         assert_eq!(config.zero_live_in_operands, ["PSADBW"]);
+        assert_eq!(config.store_write_buffer, Some((32, 4, 5, 17, 7, 2, 7, 5)));
+        assert_eq!(config.microcode_extra_cycles, [("XCHG (M".to_string(), 9, 1)]);
+        assert_eq!(config.queue_binding, [3, 3, 24]);
+        assert_eq!(config.access_weights, [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]]);
     }
 }

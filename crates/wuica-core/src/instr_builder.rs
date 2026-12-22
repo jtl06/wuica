@@ -2152,6 +2152,14 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
 mod tests {
     use super::*;
 
+    /// `renamerImmediateLimit`
+    #[test]
+    fn the_last_four_bytes_are_the_immediate() {
+        for (opcode, imm) in [("4881C000FCFFFF", -1024), ("4805FF030000", 1023), ("48C7C000000080", i64::from(i32::MIN))] {
+            assert_eq!(last_imm32(opcode), imm, "{opcode}");
+        }
+    }
+
     #[test]
     fn narrow_mem_operands() {
         assert!(has_narrow_mem_operand("MOV (M8, R8l)"));

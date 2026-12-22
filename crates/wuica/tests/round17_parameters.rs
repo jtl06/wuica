@@ -1,5 +1,6 @@
-//! The second set of round-17 parameters: each one, alone (with the parameters that it needs), changes the throughput of a short loop in
-//! the direction of its rule. No values are compared: those are in the case files and fixtures, which are made from the reference.
+//! The second and the third set of round-17 parameters: each one, alone (with the parameters that it needs), changes the throughput of a
+//! short loop in the direction of its rule. No values are compared: those are in the case files and fixtures, which are made from the
+//! reference.
 //! Needs `data/` (`tools/export_data.py`); the parameters are set here, whatever the exported configurations have.
 
 use serde_json::Value;
@@ -20,7 +21,7 @@ const CASES: &[(&str, &str, &str, &str, &str, Change)] = &[
     ("ZEN3", "twoSlotIndexedMem", r#"true"#, r#"{}"#, "483b043e480fc8483b043e5348ffc975ef", Slower),
     ("ZEN3", "loadQueueSize", r#"44"#, r#"{"loadQueueHold": 9}"#, "5b5b5b48ffc975f8", Slower),
     ("ZEN3", "twoSlotFusedMem", r#"true"#, r#"{"twoSlotIndexedMem": true}"#, "9090909090483b0675f6", Slower),
-    ("ZEN3", "twoSlotOpCache", r#"true"#, r#"{"twoSlotIndexedMem": true}"#, "480fa4d8054801043e4801043e48ffc975ee", Slower),
+    ("ZEN3", "twoSlotOpCache", r#"true"#, r#"{"twoSlotIndexedMem": true}"#, "4801043e483b043e4889c94889c94863c3c1c00748ffc975e7", Slower),
     ("ZEN3", "unsplitPairs", r#"true"#, r#"{}"#, "4c8d4c9808c5f5fec24d0fbec6c5f5fec24c8d4c9808660f38dcc14801d8660f38dcc1660f38dcc14c8d4c98084d0fbec64d0fbec648ffc975c6", Slower),
     ("ZEN3", "microcodeDispatch", r#"[[["SHLD (R", "SHRD (R"], 1, 1], [["BSF (R16, R", "BSF (R32, R", "BSF (R64, R", "CMPXCHG (R16", "CMPXCHG (R32", "CMPXCHG (R64"], 2, 0], [["BSR (R16, R", "BSR (R32, R", "BSR (R64, R"], 3, 0]]"#, r#"{}"#, "480fa4d8054d0fbdc148ffc975f2", Slower),
     ("ZEN3", "dispatchBranches", r#"1"#, r#"{}"#, "4c8d4c9808480fc85b48ffc975f2", Slower),
@@ -53,6 +54,36 @@ const CASES: &[(&str, &str, &str, &str, &str, Change)] = &[
     ("ADL-P", "clusterBypassDelay", r#"1"#, r#"{}"#, "660f38dcc1f20f59c148ffc975f2", Slower),
     ("ADL-P", "unlaminatedPerCycle", r#"2"#, r#"{}"#, "48f7d0483b043e483b043e483b043e48ffc975ec", Slower),
     ("ZEN3", "storeCommitBlocksLoads", r#"true"#, r#"{}"#, "483114c148ffc975f7", Slower),
+    ("ZEN3", "microcodeAlone", r#"true"#, r#"{}"#, "480fa4d805f3480fb8c3480fa4d80548ffc975ec", Slower),
+    ("ZEN3", "vecRegMap", r#"true"#, r#"{"vecRegFileSize": 40}"#, "f30f6f0648ffc975f7", Slower),
+    ("ZEN3", "storeWriteBuffer", r#"[32, 4, 5, 17, 7, 2, 7, 5]"#, r#"{}"#, "483114c148ffc975f7", Slower),
+    ("ZEN3", "wideStoreForwardDelay", r#"1"#, r#"{}"#, "c5fe7f5e40c5fe7f5e40c5fdd7c0f20f113cfec4e2d5b83cfec5ec54cb48ffc975de", Faster),
+    ("ZEN3", "storeDataFinish", r#"1"#, r#"{"RBWidth": 16}"#, "ff3748ffc975f9", Faster),
+    ("ZEN3", "queueBinding", r#"[3, 3, 24]"#, r#"{}"#, "483b043e4883c70148ffc975f3", Faster),
+    ("ZEN3", "aluSlotMicrocodeCovers", r#"true"#, r#"{"microcodeDispatch": [[["SHLD (R", "SHRD (R"], 1, 1], [["BSF (R16, R", "BSF (R32, R", "BSF (R64, R", "CMPXCHG (R16", "CMPXCHG (R32", "CMPXCHG (R64"], 2, 0], [["BSR (R16, R", "BSR (R32, R", "BSR (R64, R"], 3, 0]]}"#, "c442b3f6c2c442b3f6c2480fbdc34983c3014983c4014983c5014983c6014983c7014883c6014883c70148ffc975d1", Faster),
+    ("ZEN3", "gprToVecOnePerCycle", r#"true"#, r#"{"queueBinding": [3, 0, 24]}"#, "660f6ed0660f6ed0480f42c3480f42c348ffc975eb", Slower),
+    // (this one and the next one need the ZEN3 table that the parameters came with)
+    ("ZEN3", "gprToVecNoFpEntry", r#"true"#, r#"{"fpSchedulers": [["kmo", 10], ["lnp", 10]]}"#, "0f3acc37010f3acc3701c4e255b8e6c4e255b8e6c4e37538c201c4e37538c201c4e37538c20166480f6ecb48ffc975d0", Faster),
+    ("ZEN3", "idiomWritesFlags", r#"true"#, r#"{}"#, "4d0fafc131d24983d10048ffc975f1", Faster),
+    ("ZEN3", "wbFirstResult", r#"true"#, r#"{"wbConflictPorts": "b"}"#, "c1e00548f764cd0048ffc975f3", Faster),
+    ("ADL-P", "storeForwardWideCross", r#"true"#, r#"{"storeForwardFailCommit": [7, 14, 7]}"#, "0f1106488b460466480f6ec048ffc975ef", Slower),
+    ("ADL-P", "storeForwardHiddenStores", r#"true"#, r#"{"storeForwardFailCommit": [7, 14, 7]}"#, "48890688168b460448ffc975f3", Slower),
+    ("ADL-P", "dsbTakenBranchEndsCycle", r#"true"#, r#"{}"#, "c1c007410f38ccd5c1c00748ffc975f0", Slower),
+    ("ADL-P", "microcodeExtraCycles", r#"[["AESKEYGENASSIST", 12, 12]]"#, r#"{}"#, "660f3adfca0148ffc975f5", Slower),
+    ("ADL-P", "lsdStackAndHigh8", r#"true"#, r#"{}"#, "48c1e2035348ffc975f6", Slower),
+    ("ADL-P", "memRenamingNotFromVector", r#"true"#, r#"{}"#, "660fd606488b0666480f6ec048ffc975ef", Slower),
+    ("ADL-P", "storeForwardEarly", r#"true"#, r#"{}"#, "4801043e483b043e483b043e483b043e48ffc975eb", Faster),
+    ("ADL-P", "foldedDelayInstrs", r#"["BSWAP", "BT", "BZHI", "BEXTR", "CQO", "MOVBE", "MOVD", "MOVQ", "PINSR", "CVTSI2S"]"#, r#"{}"#, "4883c001480fc848ffc975f4", Slower),
+    ("ADL-P", "foldedFlagDelay", r#"1"#, r#"{}"#, "4d0fafc14983c2014983d10048ffc975ef", Faster),
+    ("ADL-P", "foldedStoreDataDelay", r#"1"#, r#"{}"#, "4883c0018906486306480fafc048ffc975ee", Slower),
+    ("ADL-P", "memRenamingFoldedOnlyMov", r#"true"#, r#"{}"#, "4883c0014889068b0648ffc975f2", Slower),
+    ("ICX", "adcMemLateCarry", r#"true"#, r#"{}"#, "c462797915dedc0b0003fa440fb63948c1ff020f6f1648c1ff024c1944fe084c1944fe0848ffc975d7", Slower),
+    ("ICX", "fmaUnitBudget", r#"[9, 300, 2]"#, r#"{}"#, "c5eb587608c5eb587608420f131ccf48ffc975ec", Slower),
+    ("ICX", "accessBudget", r#"[1000, 5000]"#, r#"{"accessWeights": [[200, 200, 225, 313, 870], [336, 372, 444, 588, 876]]}"#, "c5fd7f4e2062f1ff486f6c470148ffc975ee", Slower),
+    ("ICX", "retireDelay", r#"7"#, r#"{"RBWidth": 40}"#, "5b48ffc975fa", Slower),
+    ("ICX", "microcodeAfterOddCycles", r#"true"#, r#"{}"#, "4d85ff62d27d28c4cc48ffc975f2", Slower),
+    ("ICX", "intDividerPortCyclesBySize", r#"[0, 0, 1]"#, r#"{"intDividerPort": "1"}"#, "c4e27940c949f7fac4e27940c948ffc975ee", Slower),
+    ("ICX", "mulHighSecondUop", r#"true"#, r#"{"RSWidth": 24}"#, "c44293f6e6480fa4d8054883c305c44293f6e64883c3054883c30548ffc975e0", Faster),
 ];
 
 fn root() -> &'static str {

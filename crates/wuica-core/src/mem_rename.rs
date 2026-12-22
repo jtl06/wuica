@@ -77,3 +77,33 @@ impl RenameConditions {
         (is_latest_store || !self.latest_store) && self.max_stores.is_none_or(|max| n_stores_between <= max)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::tests::config_with;
+
+    /// `memRenamingAddressForms`
+    #[test]
+    fn address_forms_of_the_stores() {
+        let address = |base: Option<&str>, index: Option<&str>| MemAddr {
+            base: base.map(str::to_string),
+            index: index.map(str::to_string),
+            scale: index.map(|_| 4),
+            disp: Some(64),
+        };
+        let base_disp = address(Some("RSP"), None);
+        let disp = address(None, None);
+        let rip = address(Some("RIP"), None);
+        let indexed = address(Some("RAX"), Some("RCX"));
+        for (forms, allowed) in [
+            ("all", [true, true, true, true]),
+            ("noIndexedRMW", [true, true, true, true]),
+            ("baseDisp", [true, false, false, false]),
+            ("noIndex", [true, true, false, false]),
+        ] {
+            let conditions = RenameConditions::new(&config_with(serde_json::json!({ "memRenamingAddressForms": forms })));
+            assert_eq!([&base_disp, &disp, &rip, &indexed].map(|a| conditions.store_form_allowed(a)), allowed, "{forms}");
+        }
+    }
+}
