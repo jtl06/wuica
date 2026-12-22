@@ -336,6 +336,8 @@ pub(crate) struct FrontEnd {
     ms_uop_queue: VecDeque<u32>,
     ms_stalled: i64,
     ms_post_stall: i64,
+    /// there was a microcoded instruction (see `dsbTakenBranchEndsCycle`)
+    dsb_after_ms: bool,
     // DSB
     dsb_block_queue: DsbBlockQueue,
     dsb_delay_in_prev_cycle: bool,
@@ -390,6 +392,7 @@ impl FrontEnd {
             ms_uop_queue: VecDeque::new(),
             ms_stalled: 0,
             ms_post_stall: 0,
+            dsb_after_ms: false,
             dsb_block_queue: DsbBlockQueue::default(),
             dsb_delay_in_prev_cycle: false,
             dsb_last_entry: (NONE, false),
@@ -1107,6 +1110,11 @@ impl<'a> Sim<'a> {
         let mut dsb_block_is_empty = false;
         while remaining_slots > 0 {
             if dsb_block_is_empty {
+                let last = self.fe.dsb_last_entry.0;
+                let after_taken_branch = last != NONE && self.prep.info[self.inst_instr(last)].has(inf::LAST_DECODED);
+                if after_taken_branch && self.cfg.dsb_taken_branch_ends_cycle && self.fe.dsb_after_ms {
+                    return Ok(());
+                }
                 let next_ok = if self.fe.dsb_block_queue.is_empty() {
                     false
                 } else {
@@ -1226,6 +1234,7 @@ impl<'a> Sim<'a> {
     /// `MicrocodeSequencer.addUops`: adds the laminated uops `uops.0 .. uops.0 + uops.1`
     fn ms_add_uops(&mut self, uops: (u32, u32), prev_uop_source: UopSource) {
         self.fe.ms_uop_queue.extend(uops.0..uops.0 + uops.1);
+        self.fe.dsb_after_ms = true;
         for lam in uops.0..uops.0 + uops.1 {
             self.lams[lam as usize].uop_source = Some(UopSource::Ms);
         }
