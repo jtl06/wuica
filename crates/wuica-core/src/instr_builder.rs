@@ -1548,10 +1548,18 @@ fn known_instr(
             port_ref = dicts.copy(port_ref);
             let dict = dicts.get_mut(port_ref);
             let items: Dict = dict.clone();
-            for (p, u) in items {
-                if applies(&p) {
-                    dict_shift_remove(dict, &p);
-                    port_add(dict, &p.replace('1', ""), u);
+            if config.zmm_ports_keep_order {
+                // the instruction is split into the same uops with and without ZMM code
+                dict.clear();
+                for (p, u) in items {
+                    port_add(dict, &if applies(&p) { p.replace('1', "") } else { p }, u);
+                }
+            } else {
+                for (p, u) in items {
+                    if applies(&p) {
+                        dict_shift_remove(dict, &p);
+                        port_add(dict, &p.replace('1', ""), u);
+                    }
                 }
             }
         }

@@ -391,6 +391,11 @@ pub struct UArchConfig {
     /// address that wrote none of them (`storeForwardHiddenStores`)
     #[serde(rename = "storeForwardHiddenStores", default)]
     pub store_forward_hidden_stores: bool,
+    /// code with ZMM registers: when port 1 is taken from an entry of the port data, the entry keeps its place in the order (else it goes
+    /// behind the others, and an instruction of two uops with different ports, as VCVTSI2SD, swaps the parts of its uops)
+    /// (`zmmPortsKeepOrder`)
+    #[serde(rename = "zmmPortsKeepOrder", default)]
+    pub zmm_ports_keep_order: bool,
     /// if set: the ports of conditional and unconditional branches (their uops without a memory port), replacing those of the
     /// instruction data (`branchPorts`)
     #[serde(rename = "branchPorts", default)]
@@ -804,7 +809,7 @@ pub(crate) mod tests {
             "foldedDelayInstrs": [], "foldedFlagDelay": 0, "foldedStoreDataDelay": 0, "memRenamingFoldedOnlyMov": false,
             "adcMemLateCarry": false, "fmaUnitBudget": [], "accessBudget": [], "accessWeights": [], "retireDelay": 0,
             "microcodeAfterOddCycles": false, "intDividerPortCyclesBySize": [], "mulHighSecondUop": false,
-            "noStackSyncUops": false
+            "noStackSyncUops": false, "zmmPortsKeepOrder": false
         });
         for (name, value) in first.as_object().unwrap().iter().chain(second.as_object().unwrap()) {
             assert_eq!(config.get(name), Some(value), "{name}");
