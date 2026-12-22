@@ -607,6 +607,13 @@ fn merges_under_mask(instr_str: &str) -> bool {
     !mnemonic.is_empty() && !blend && ["(XMM, K, ", "(YMM, K, ", "(ZMM, K, "].iter().any(|p| operands.starts_with(p))
 }
 
+/// the last four bytes of an instruction (hex digits) as a signed immediate
+fn last_imm32(opcode: &str) -> i64 {
+    let n = opcode.len();
+    let bytes: Vec<u8> = (n - 8..n).step_by(2).map(|i| u8::from_str_radix(&opcode[i..i + 2], 16).unwrap()).collect();
+    i64::from(i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
 fn unknown_instr(d: &DecodedInstr) -> Instr {
     Instr {
         is_unknown: true,
@@ -1304,13 +1311,27 @@ fn known_instr(
         && d.iform == "MOV_GPRv_IMMz"
         && instr_output_reg_operands.len() == 1
         && entry.string.starts_with("MOV (R64") {
-        // C7 /0 id: the immediate is the last four bytes
-        let n = d.opcode.len();
-        let bytes: Vec<u8> = (n - 8..n).step_by(2).map(|i| u8::from_str_radix(&d.opcode[i..i + 2], 16).unwrap()).collect();
-        let imm = i64::from(i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
+        let imm = last_imm32(&d.opcode); // C7 /0 id
         if -config.renamer_immediate_limit <= imm && imm < config.renamer_immediate_limit {
             uops = 0;
             port_data = Ports::New(Dict::new());
+        }
+    }
+    if config.renamer_immediate_limit > 0 && instr_output_reg_operands.len() == 1 {
+        let in_range = |v: i64| -config.renamer_immediate_limit <= v && v < config.renamer_immediate_limit;
+        let s = entry.string.as_str();
+        if matches!(s, "ADD (R64, I32)" | "ADD (RAX, I32)" | "SUB (R64, I32)" | "SUB (RAX, I32)") && in_range(last_imm32(&d.opcode)) {
+            // as the form with an 8-bit immediate
+            uops = 0;
+            port_data = Ports::New(Dict::new());
+            let reg = instr_output_reg_operands[0].0;
+            lat_data.to_mut().set(reg, reg, None, 0);
+        } else if s == "LEA_B_D32 (R64)" && !d.mem_operands.values().all(|m| in_range(m.disp.unwrap_or(0))) {
+            uops = 1;
+            port_data = Ports::New(vec![(uarch.alu_ports[&config.name].concat(), 1)]);
+            for e in lat_data.to_mut().entries.iter_mut() {
+                e.lat = 1;
+            }
         }
     }
     let lat_data: &LatData = &lat_data;
