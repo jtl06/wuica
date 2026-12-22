@@ -1120,6 +1120,14 @@ fn known_instr(
         {
             continue;
         }
+        // POPCNT etc. do not read their destination (zeroLatencyDestNotRead)
+        if config.zero_latency_dest_not_read
+            && !rw(d, inp_n).contains('R')
+            && !outs.is_empty()
+            && outs.iter().all(|&(o, _)| lat_data.get(inp_n, o, None).unwrap_or(1) == 0)
+        {
+            continue;
+        }
         let reg_op = new_reg(operands, inp_r);
         input_reg_operands.push(reg_op);
         for &(out_n, out_ops) in &outs {

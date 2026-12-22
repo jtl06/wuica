@@ -346,6 +346,15 @@ pub struct UArchConfig {
     /// (`memRenamingRulesForAll`)
     #[serde(rename = "memRenamingRulesForAll", default)]
     pub mem_renaming_rules_for_all: bool,
+    /// a register operand that an instruction only writes (according to XED) is not an input if uops.info measured a latency of 0 from
+    /// its old value to all outputs: POPCNT, LZCNT and TZCNT of 32 and 64 bits (`zeroLatencyDestNotRead`; ZEN3's table has no such
+    /// latencies)
+    #[serde(rename = "zeroLatencyDestNotRead", default)]
+    pub zero_latency_dest_not_read: bool,
+    /// `wbConflictPorts`: if set, younger uops of the port overtake a ready uop whose result cycle is taken in at most this many
+    /// cycles; after that, the port waits for it (None: no limit; `wbMaxOvertakes`)
+    #[serde(rename = "wbMaxOvertakes", default)]
+    pub wb_max_overtakes: Option<i64>,
     /// read only by the reference's `convertXML.py`, which synthesizes the ports of the instruction table from these rules (ADL-E;
     /// kept so that a configuration is written back as it was read; `gmPortTable`)
     #[serde(rename = "gmPortTable", default, skip_serializing_if = "Option::is_none")]

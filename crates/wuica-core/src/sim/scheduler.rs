@@ -2,7 +2,7 @@
 
 use super::prep::{domain_index, inf, pf, PortList, Prep, NONE, NO_WB, RES_DIV};
 use super::idx;
-use super::{crash, opt, Sim, SimError, NO_PORT};
+use super::{crash, opt, FxHashMap, Sim, SimError, NO_PORT};
 use crate::config::UArchConfig;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, VecDeque};
@@ -103,6 +103,8 @@ pub(crate) struct Scheduler {
     wb_taken: Vec<BTreeMap<i64, u8>>,
     /// reused buffer: the sorted ready queue of a port with write-back conflicts
     wb_sorted_buf: Vec<u32>,
+    /// `wbWaits` (`wbMaxOvertakes`): ready uop -> the number of cycles in which its result cycle was taken
+    wb_waits: FxHashMap<u32, i64>,
 }
 
 /// `uopsReadyInCycle`: cycle -> uops, for the cycles after the current one. A ring of buckets indexed by `cycle & mask`; it
@@ -265,6 +267,7 @@ impl Scheduler {
                 .collect(),
             wb_taken: cfg.wb_conflict_ports.chars().map(|_| BTreeMap::new()).collect(),
             wb_sorted_buf: Vec::new(),
+            wb_waits: FxHashMap::default(),
         }
     }
 }
@@ -466,6 +469,14 @@ impl<'a> Sim<'a> {
                         }
                         break;
                     }
+                    if let Some(max) = cfg.wb_max_overtakes {
+                        // no younger uop goes instead of one that has waited in more than this many cycles
+                        let n = s.wb_waits.entry(u).or_insert(0);
+                        *n += 1;
+                        if *n > max {
+                            break;
+                        }
+                    }
                 }
                 if clock.rem_euclid(64) == 0 {
                     // (the entries before the current cycle are dropped every 64 cycles)
@@ -475,6 +486,9 @@ impl<'a> Sim<'a> {
                 s.wb_sorted_buf = sorted;
                 let Some(u) = chosen else { continue };
                 queue.retain(|&Reverse(x)| x != u);
+                if !s.wb_waits.is_empty() {
+                    s.wb_waits.remove(&u);
+                }
                 u
             };
 
