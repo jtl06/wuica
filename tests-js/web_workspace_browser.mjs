@@ -235,7 +235,7 @@ try {
     const g = ex('gemm').text.intel;
     const ALL13 = 'loop:\n  vmovdqu ymm0, ymmword ptr [rdi+rax*4]\n  vpmuludq ymm1, ymm0, ymm2\n  vpsrlq ymm3, ymm0, 32\n  vpmuludq ymm3, ymm3, ymm2\n'
       + '  vpshufd ymm1, ymm1, 0xf5\n  vpblendd ymm1, ymm1, ymm3, 0xaa\n  vpaddd ymm4, ymm4, ymm1\n  vmovdqu ymmword ptr [rsi+rax*4], ymm1\n'
-      + '  mov ecx, dword ptr [rdx+rax*4]\n  imul rcx, r8\n  add r9, rcx\n  add rax, 8\n  cmp rax, r10\n  jb loop\n';
+      + '  mov ecx, dword ptr [rdx+rax*4]\n  imul rcx, r8\n  add r9, rcx\n  mov dword ptr [rdx+rax*4], r9d\n  add rax, 8\n  cmp rax, r10\n  jb loop\n';
     const bad = [];
     let ports13 = 0;
     const page = await Page.open(browser, { width: 1440, height: 900 });
@@ -251,7 +251,7 @@ try {
       if (name === '13 ports' && arch === 'ZEN3' && !abOn) ports13 = Math.max(ports13, r.ports);
       if (r.folded || !r.wraps.length || (abOn && !r.wraps.some((x) => x[0] === 'diff')) || r.wraps.some(([, sw, cw]) => sw > cw)) bad.push({ name, w, arch, abOn, ...r });
     }
-    check(ports13 >= 12, 'the block uses every port column ZEN3 shows (ALU0–3, AGU0–2, FP0–3, SD0)', String(ports13));
+    check(ports13 >= 13, 'the block uses every port column ZEN3 shows (ALU0–3, AGU0–2, FP0–3, SD0–1)', String(ports13));
     check(bad.length === 0, 'every port column fits, exactly (GEMM and 13 ports; 1440 and 1920; single and A–B with the Δ table; ZEN3 and ADL-P; the input open)', JSON.stringify(bad));
     // the diff tab shows what differs: dot product, one accumulator against four, on ZEN3
     await page.size(1440, 900);
