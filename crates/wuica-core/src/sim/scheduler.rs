@@ -61,6 +61,8 @@ pub(crate) struct Scheduler {
     /// heaps of uop indices
     ready_queue: Vec<BinaryHeap<Reverse<u32>>>,
     ready_div_uops: BinaryHeap<Reverse<u32>>,
+    /// the port indices in the order in which `dispatchUops` visits them: of the ports, or with `gprReadPorts` by their kind
+    dispatch_order: Vec<u8>,
     /// used as a tie-breaker on AMD CPUs
     port_last_assigned: Vec<i64>,
     n_ports_assigned: i64,
@@ -218,6 +220,19 @@ impl Scheduler {
         } else {
             PortAssignment::Other
         };
+        let mut dispatch_order: Vec<u8> = (0..n_ports as u8).collect();
+        if cfg.gpr_read_ports != 0 {
+            dispatch_order.sort_by_key(|&p| {
+                let c = prep.ports[p as usize] as char;
+                if cfg.store_addr_ports.contains(c) {
+                    3
+                } else if cfg.store_data_ports.contains(c) {
+                    2
+                } else {
+                    cfg.load_ports.contains(c) as u8
+                }
+            });
+        }
         Scheduler {
             n_uops: 0,
             port_usage: vec![0; n_ports],
@@ -232,6 +247,7 @@ impl Scheduler {
             uops_dispatched_in_prev_cycle: Vec::new(),
             ready_queue: (0..n_ports).map(|_| BinaryHeap::new()).collect(),
             ready_div_uops: BinaryHeap::new(),
+            dispatch_order,
             port_last_assigned: vec![-1; n_ports],
             n_ports_assigned: 0,
             uops_ready_in_cycle: CycleBuckets::new(),
@@ -350,6 +366,38 @@ impl<'a> Sim<'a> {
         self.cfg.fp_scheduler_size != 0 && self.cfg.fp_scheduler_ports.as_bytes().contains(&self.prep.ports[port])
     }
 
+    /// `Scheduler.nGPRReads` (`gprReadPorts`): the general-purpose registers that the uop reads from the register file if it is
+    /// dispatched in this cycle
+    #[inline(never)]
+    fn n_gpr_reads(&mut self, u: u32, clock: i64) -> i64 {
+        let uop = &self.uops[u as usize];
+        let ren = uop.ren as usize;
+        let prop = &self.prep.props[uop.prop as usize];
+        let (start, n) = (prop.in_keys.0 as usize, uop.n_in as usize);
+        let is_store_data = prop.has(pf::STORE_DATA);
+        let is_alu = !prop.has(pf::LOAD | pf::STORE_ADDR | pf::STORE_DATA);
+        let mut reads = 0;
+        for i in 0..n {
+            // (memory and pseudo operands have KEY_NONE)
+            let is_gpr = |i: usize| self.prep.keys.info[self.prep.in_key_list[start + i].key as usize].is_gpr;
+            // (the same renamed operand counts once)
+            let r = self.ren_lists[ren + i];
+            if !is_gpr(i) || (0..i).any(|j| self.ren_lists[ren + j] == r && is_gpr(j)) {
+                continue;
+            }
+            if self.ren_ops[r as usize].uop != NONE {
+                if let Some(ready) = self.get_ready_cycle(r) {
+                    // the value of a zero idiom, or one that becomes ready in this cycle (bypass)
+                    if (ready < 0 && !is_store_data) || (is_alu && ready >= clock) {
+                        continue;
+                    }
+                }
+            }
+            reads += 1;
+        }
+        reads
+    }
+
     /// `Scheduler.dispatchUops`
     fn dispatch_uops(&mut self, clock: i64) -> Result<(), SimError> {
         let cfg = self.cfg;
@@ -409,7 +457,9 @@ impl<'a> Sim<'a> {
         let port4 = p4 as usize;
         let mut uops_dispatched = std::mem::take(&mut self.sched.uops_dispatched_spare);
         uops_dispatched.clear();
-        for port in 0..self.n_ports {
+        let mut gpr_reads_left = cfg.gpr_read_ports;
+        for i in 0..self.n_ports {
+            let port = self.sched.dispatch_order[i] as usize;
             if applicable & (1 << port) == 0 {
                 continue;
             }
@@ -428,6 +478,16 @@ impl<'a> Sim<'a> {
             {
                 continue;
             }
+            if cfg.gpr_read_ports != 0 {
+                let queue = if use_div_queue { &s.ready_div_uops } else { &s.ready_queue[port] };
+                let Some(&Reverse(u)) = queue.peek() else { continue };
+                let n = self.n_gpr_reads(u, clock);
+                if n > gpr_reads_left {
+                    continue;
+                }
+                gpr_reads_left -= n;
+            }
+            let s = &mut self.sched;
             let queue = if use_div_queue { &mut s.ready_div_uops } else { &mut s.ready_queue[port] };
             let wb = s.wb_slot[port];
             let u = if wb == NONE {
