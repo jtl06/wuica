@@ -123,8 +123,9 @@ impl Queue {
         next
     }
 
-    /// The cycles per iteration after the first `warmup` ones. `start`: the alignment of each set of terms (less than a block).
-    fn cycles(&mut self, iterations: &[Vec<Store>], warmup: usize, start: &[i64]) -> f64 {
+    /// The cycles of all iterations after the first `warmup` ones; None if they are at least `limit`. `start`: the alignment of each set
+    /// of terms (less than a block). `at_least[it]`: a lower bound of the cycles from iteration `it` on, for any alignment.
+    fn cycles(&mut self, iterations: &[Vec<Store>], warmup: usize, start: &[i64], at_least: &[i64], limit: i64) -> Option<i64> {
         let block = self.rule.0;
         self.recent.clear();
         let (mut time, mut begin) = (0, 0);
@@ -134,6 +135,9 @@ impl Queue {
         for (it, stores) in iterations.iter().enumerate() {
             if it == warmup {
                 begin = time;
+            }
+            if it >= warmup && time - begin + at_least[it] >= limit {
+                return None;
             }
             for s in stores {
                 let mut pos = s.pos + start[s.terms as usize];
@@ -155,8 +159,27 @@ impl Queue {
                 }
             }
         }
-        (time - begin) as f64 / (iterations.len() - warmup) as f64
+        (time - begin < limit).then_some(time - begin)
     }
+}
+
+/// For each iteration the number of stores from it on that always start a run, and so take at least one cycle: those with other terms
+/// than the store before, or as wide as a block. (0 if a run can leave together with the one before it: `delay` = 0.)
+fn always_new_runs(iterations: &[Vec<Store>], (block, _, _, delay): Rule) -> Vec<i64> {
+    let mut previous = None;
+    let mut n: Vec<i64> = Vec::with_capacity(iterations.len());
+    for stores in iterations {
+        let mut new = 0;
+        for s in stores {
+            new += (previous.is_some_and(|p| p != s.terms || s.size >= block) && delay > 0) as i64;
+            previous = Some(s.terms);
+        }
+        n.push(new);
+    }
+    for it in (1..n.len()).rev() {
+        n[it - 1] += n[it];
+    }
+    n
 }
 
 /// `storeCommitCycles`: 0 if there is no limit. `alignment_offset`: the address of the block (for RIP-relative stores).
@@ -191,7 +214,9 @@ pub(crate) fn cycles_per_iteration(list: &InstrList, rule: Rule, alignment_offse
     let mut queue = Queue { rule, unit_mask: u64::MAX >> (64 - unit), recent: VecDeque::new() };
     let first = &iterations[0];
     let mut start = vec![0i64; n_terms];
-    let mut best = queue.cycles(&iterations, warmup, &start);
+    let at_least = always_new_runs(&iterations, rule);
+    let n = (iterations.len() - warmup) as f64;
+    let mut best = queue.cycles(&iterations, warmup, &start, &at_least, i64::MAX).expect("no limit");
     // the terms of the first iteration, in their order (they have the first numbers), that the second one has too
     let n_first = first.iter().map(|s| s.terms + 1).max().unwrap_or(0);
     let mut repeated = vec![false; n_terms];
@@ -209,16 +234,14 @@ pub(crate) fn cycles_per_iteration(list: &InstrList, rule: Rule, alignment_offse
     for (terms, widest) in widest.into_iter().enumerate().filter(|&(terms, _)| repeated[terms]) {
         let widest = widest.expect("a store of the first iteration has these terms");
         let mut r = (-(widest.offset as i128)).rem_euclid(widest.size.min(8) as i128) as i64;
-        while r < block && best > first.len() as f64 / 2.0 {
+        while r < block && best > at_least[warmup] && best as f64 / n > first.len() as f64 / 2.0 {
             let before = std::mem::replace(&mut start[terms], r);
-            let c = queue.cycles(&iterations, warmup, &start);
-            if c < best {
-                best = c;
-            } else {
-                start[terms] = before;
+            match queue.cycles(&iterations, warmup, &start, &at_least, best) {
+                Some(c) => best = c,
+                None => start[terms] = before,
             }
             r += 8;
         }
     }
-    best
+    best as f64 / n
 }
