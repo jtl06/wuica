@@ -283,6 +283,10 @@ pub struct UArchConfig {
     /// the data of the store (`storeForwardFailCommit`)
     #[serde(rename = "storeForwardFailCommit", default)]
     pub store_forward_fail_commit: Option<(i64, i64, i64)>,
+    /// with `storeForwardFailCommit`: a store that is written to the cache in the cycle in which it retires, because no older store
+    /// waits, is written alone (`firstStoreWrittenAlone`)
+    #[serde(rename = "firstStoreWrittenAlone", default)]
+    pub first_store_written_alone: bool,
     /// if set: the ports of conditional and unconditional branches (their uops without a memory port), replacing those of the
     /// instruction data (`branchPorts`)
     #[serde(rename = "branchPorts", default)]

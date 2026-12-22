@@ -637,7 +637,7 @@ impl<'a> Sim<'a> {
     /// `storeForwardFailCommit`: a store retires in cycle `clock`; when it is written to the cache
     pub(crate) fn write_store(&mut self, clock: i64, sbe: u32) {
         let mut written = clock;
-        let mut pairs = true;
+        let mut pairs = !self.cfg.first_store_written_alone;
         if let Some((last, last_pairs)) = self.rn.last_written {
             let last_cycle = self.rn.sbes[last as usize].written;
             if clock <= last_cycle {
