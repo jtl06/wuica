@@ -84,6 +84,9 @@ pub enum ExtraUops {
     Mul,
     /// a move from a vector to a general-purpose register: its integer uops coincide with those of a widening multiply
     Move,
+    /// the other 3-cycle instructions of ALU1 (IMUL with two or three operands, CRC32, PDEP, PEXT): a second slot on any ALU, which is
+    /// only lost if ALU1 is not the bottleneck
+    Imul,
 }
 
 impl ExtraUops {
@@ -91,6 +94,7 @@ impl ExtraUops {
         match s {
             "mul" => Some(ExtraUops::Mul),
             "move" => Some(ExtraUops::Move),
+            "imul" => Some(ExtraUops::Imul),
             _ => None,
         }
     }
