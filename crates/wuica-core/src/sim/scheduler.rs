@@ -107,6 +107,12 @@ pub(crate) struct Scheduler {
     n_fp_uops_in_scheduler: i64,
     /// uops waiting in the non-scheduling queue (`fpNonSchedulingQueue`)
     fp_non_scheduling_queue: VecDeque<u32>,
+    /// `fpSchedulers`: port index -> the scheduler that has the port (NONE: none), the uops that wait in each scheduler and for each port,
+    /// and the port that the next uop with two free ports in a scheduler takes
+    fp_sched_of_port: Vec<u32>,
+    fp_sched_count: [i64; 2],
+    fp_port_count: Vec<i64>,
+    fp_toggle: [bool; 2],
     /// `queueOfPort` (`schedulerQueues`): port index -> the first queue that has the port (NONE: none)
     queue_of_port: Vec<u32>,
     /// `queueCount`: the uops that wait in each queue
@@ -294,6 +300,15 @@ impl Scheduler {
             dep_nodes: Vec::new(),
             n_fp_uops_in_scheduler: 0,
             fp_non_scheduling_queue: VecDeque::new(),
+            fp_sched_of_port: (0..n_ports)
+                .map(|p| {
+                    let c = prep.ports[p] as char;
+                    cfg.fp_schedulers.iter().position(|(ports, _)| ports.contains(c)).map_or(NONE, |q| q as u32)
+                })
+                .collect(),
+            fp_sched_count: [0; 2],
+            fp_port_count: vec![0; n_ports],
+            fp_toggle: [false; 2],
             queue_of_port: (0..n_ports)
                 .map(|p| {
                     let c = prep.ports[p] as char;
@@ -361,7 +376,13 @@ impl<'a> Sim<'a> {
         }
         self.add_new_uops(clock, new_uops)?;
         self.dispatch_uops(clock)?;
-        while !self.sched.fp_non_scheduling_queue.is_empty() && self.sched.n_fp_uops_in_scheduler < self.cfg.fp_scheduler_size {
+        if !self.cfg.fp_schedulers.is_empty() {
+            self.fp_leave_non_scheduling_queue(clock);
+        }
+        while self.cfg.fp_schedulers.is_empty()
+            && !self.sched.fp_non_scheduling_queue.is_empty()
+            && self.sched.n_fp_uops_in_scheduler < self.cfg.fp_scheduler_size
+        {
             self.sched.n_fp_uops_in_scheduler += 1;
             let u = self.sched.fp_non_scheduling_queue.pop_front().expect("not empty");
             self.check_depending_uops_executed(u);
@@ -635,7 +656,11 @@ impl<'a> Sim<'a> {
                     s.queue_count[q as usize] -= 1;
                 }
             }
-            if cfg.fp_scheduler_size != 0 && cfg.fp_scheduler_ports.as_bytes().contains(&self.prep.ports[port]) {
+            let bound = self.uops[u as usize].actual_port as usize;
+            if s.fp_sched_of_port[bound] != NONE {
+                s.fp_sched_count[s.fp_sched_of_port[bound] as usize] -= 1;
+                s.fp_port_count[bound] -= 1;
+            } else if cfg.fp_scheduler_size != 0 && cfg.fp_scheduler_ports.as_bytes().contains(&self.prep.ports[port]) {
                 s.n_fp_uops_in_scheduler -= 1;
             }
             // also added to pendingUops (in processPendingUops)
@@ -921,6 +946,19 @@ impl<'a> Sim<'a> {
                 if !prop.has(pf::HAS_PORTS) || self.uops[u as usize].eliminated {
                     continue;
                 }
+                if !self.cfg.fp_schedulers.is_empty() && self.sched.fp_sched_of_port[prop.port0 as usize] != NONE {
+                    // bound to a scheduler by the parity of the dispatch slot, or later (non-scheduling queue)
+                    self.sched.n_uops += 1;
+                    let q = self.fp_eligible(u, issue_slot & 1);
+                    if self.sched.fp_non_scheduling_queue.is_empty()
+                        && self.sched.fp_sched_count[q] < self.cfg.fp_schedulers[q].1 - self.cfg.issue_width
+                    {
+                        self.fp_enter_scheduler(u, q);
+                    } else {
+                        self.sched.fp_non_scheduling_queue.push_back(u);
+                    }
+                    continue;
+                }
                 let port = if prop.n_ports == 1 {
                     let mut port = prop.port0 as usize;
                     if prop.has(pf::TAKEN_BRANCH) {
@@ -978,6 +1016,69 @@ impl<'a> Sim<'a> {
         }
         self.sched.port_combinations_buf = port_combinations_in_cur_cycle;
         Ok(())
+    }
+
+    /// the possible ports of an FP uop in scheduler `q` (the first and the last of them)
+    fn fp_ports_in(&self, u: u32, q: usize) -> Option<(usize, usize)> {
+        let prop = &self.prep.props[self.uops[u as usize].prop as usize];
+        if prop.n_ports == 1 {
+            let p = prop.port0 as usize;
+            return (self.sched.fp_sched_of_port[p] == q as u32).then_some((p, p));
+        }
+        let list = &self.prep.port_lists[prop.ports_start as usize..prop.ports_start as usize + prop.n_ports as usize];
+        let mut r = None;
+        for &p in list {
+            if self.sched.fp_sched_of_port[p as usize] == q as u32 {
+                r = Some((r.map_or(p as usize, |x: (usize, usize)| x.0), p as usize));
+            }
+        }
+        r
+    }
+
+    /// `q`, or the other scheduler if the uop has no port in `q`
+    fn fp_eligible(&self, u: u32, q: usize) -> usize {
+        if self.fp_ports_in(u, q).is_some() { q } else { q ^ 1 }
+    }
+
+    /// binds an FP uop to scheduler `q` and to one of its ports there: the one with fewer waiting uops, in turn if they are equal
+    fn fp_enter_scheduler(&mut self, u: u32, q: usize) {
+        let (a, b) = self.fp_ports_in(u, q).expect("a port in the scheduler");
+        let s = &mut self.sched;
+        let port = if a == b {
+            a
+        } else if s.fp_port_count[a] != s.fp_port_count[b] {
+            if s.fp_port_count[a] < s.fp_port_count[b] { a } else { b }
+        } else {
+            s.fp_toggle[q] = !s.fp_toggle[q];
+            if s.fp_toggle[q] { a } else { b }
+        };
+        self.uops[u as usize].actual_port = port as u8;
+        s.port_usage[port] += 1;
+        s.fp_port_count[port] += 1;
+        s.fp_sched_count[q] += 1;
+        self.check_depending_uops_executed(u);
+    }
+
+    /// up to four uops per cycle, in order and at most two per scheduler, leave the non-scheduling queue for the scheduler with fewer
+    /// uops (equal: in turn by position and cycle), or for the other one if that has no room
+    fn fp_leave_non_scheduling_queue(&mut self, clock: i64) {
+        let mut n = [0; 2];
+        for k in 0..4 {
+            let Some(&u) = self.sched.fp_non_scheduling_queue.front() else { break };
+            let c = self.sched.fp_sched_count;
+            let q = if c[0] != c[1] { (c[1] < c[0]) as usize } else { (k + clock) as usize & 1 };
+            let has_room = |s: &Self, q: usize| n[q] < 2 && s.sched.fp_sched_count[q] < s.cfg.fp_schedulers[q].1;
+            let mut q = self.fp_eligible(u, q);
+            if !has_room(self, q) {
+                q = self.fp_eligible(u, q ^ 1);
+                if !has_room(self, q) {
+                    break;
+                }
+            }
+            n[q] += 1;
+            self.sched.fp_non_scheduling_queue.pop_front();
+            self.fp_enter_scheduler(u, q);
+        }
     }
 
     /// the port of a uop with more than one possible port (`mask`; in the order of `possiblePorts`:

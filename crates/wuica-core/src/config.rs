@@ -217,6 +217,11 @@ pub struct UArchConfig {
     pub fp_scheduler_size: i64,
     #[serde(rename = "fpSchedulerPorts", default)]
     pub fp_scheduler_ports: String,
+    /// AMD: the two FP schedulers, (ports, entries) of each (`fpSchedulers`; empty: one pool of `fpSchedulerSize`, also in data exported
+    /// before the field existed). A uop is bound to a scheduler and to a port when it enters the scheduler: at dispatch by the parity of
+    /// its dispatch slot, or later when it leaves the non-scheduling queue
+    #[serde(rename = "fpSchedulers", default, skip_serializing_if = "Vec::is_empty")]
+    pub fp_schedulers: Vec<(String, i64)>,
     /// if > 0: additional latency when a vector instruction reads a value written by an instruction of another vector domain
     /// (integer, floating point, lane-crossing permutes; `domainBypassDelay`, 0 in data exported before the field existed)
     #[serde(rename = "domainBypassDelay", default)]
