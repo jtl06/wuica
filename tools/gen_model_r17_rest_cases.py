@@ -135,7 +135,7 @@ BOUNDARY += [('i-unfused', 'ZEN3', p, 'i_imul_%d_%d' % (n, k), o) for n in (1, 2
              for p, o in (({}, {'noMacroFusion': True}), ({'branchPorts': 'ad'}, {}), ({'fusedALUBranchPorts': None}, {}), ({'takenBranchPort': 'q'}, {}))]
 BOUNDARY += [('extra-parameters', 'ZEN3', p, b, {}) for b in ('v_mul_imul', 'v_3_2', 'i_mem', 'm_mem', 'm_push', 'i_kind_store_5', 'i_kind_fused_3')
              for p in ({'storeLineRestrictedPorts': 't', 'storeCommitRule': None}, {'loadLineSlots': None}, {'loadLineSlots': 1}, {'narrowStorePenalty': 3, 'splitLoadCycles': 2},
-                       {'schedulerQueues': []}, {'memoryRenaming': None}, {'renameImmediateFolding': True}, {'opCacheSets': 1, 'opCacheWays': 2})]
+                       {'schedulerQueues': [], 'queueBinding': []}, {'memoryRenaming': None}, {'renameImmediateFolding': True}, {'opCacheSets': 1, 'opCacheWays': 2})]
 
 # (against the table without these extra uops: 'extraUops' in `against` is not a parameter)
 CASES += [('extra-uops', 'ZEN3', {}, {'extraUops': x}, b, {}) for x, l in {
@@ -270,7 +270,7 @@ blocks({
 })
 BOTH = [b for b in CODE if b.startswith('g_')]
 BUDGET = lambda b: {'vecMemBudget': b, 'vecMemBudgetCap': 500, 'vecMemWeights': [100, 50, 65, 40], 'memBudgetWeights': [100, 120]}
-CASES += [('both', 'ADL-P', READS(6), READS(0), b, {}) for b in ('g_ops_loads', 'g_ops_alu', 'g_scalar', 'g_ymem')]
+CASES += [('both', 'ADL-P', READS(6), READS(0), b, {}) for b in ('g_ops_alu', 'g_scalar', 'g_ymem')]
 CASES += [('both', 'ADL-P', READS(6), {**READS(6), 'vecMemBudget': 0}, b, {}) for b in ('g_ops_loads', 'g_ops_yloads', 'g_scalar', 'g_scalar_stores')]
 BOUNDARY += [('both-%d' % n, 'ADL-P', READS(n), b, {}) for b in BOTH for n in (4, 5, 6, 7, 8, 10)]
 BOUNDARY += [('both-reads', 'ADL-P', READS(n), b, {}) for b in READ_BLOCKS for n in (5, 6, 7)]

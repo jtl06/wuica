@@ -23,12 +23,23 @@ def py(v):
    return v
 
 
+def alone(base, params):
+   """The parameters of a case together with later ones of ZEN3 that cannot be combined with them: queueBinding numbers the queues of the
+   configuration, and with vecRegMap the 16 registers themselves occupy entries of the vector register file."""
+   if base == 'ZEN3' and 'schedulerQueues' in params:
+      params = {'queueBinding': [], **params}
+   if base == 'ZEN3' and (params.get('vecRegFileSize') or 16) < 16:
+      params = {'vecRegMap': False, **params}
+   return params
+
+
 def run(args):
    uicaDir, c, withJson = args
    sys.path.insert(0, TOOLS)
    import export_fixtures as ef
    ef.init(uicaDir)
    base = c.get('base') or c['arch']
+   c['set'] = alone(base, c['set'])
    cfg = ef.M[base]
    for k, v in c['set'].items():
       assert hasattr(cfg, k), k

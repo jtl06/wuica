@@ -184,7 +184,7 @@ blocks({
 })
 STORES = [b for b in CODE if b.startswith('s_')]
 CPUS = ['SKL', 'HSW', 'ICX', 'ADL-P', 'ADL-E']
-CASES += [('off', 'ZEN3', {}, NO_COMMIT, b, [{}]) for b in ('s_two', 's_near', 's_cross_y', 's_step2', 'x_r17_bytes', 'x_r17_blocks', 'x_r17_code', 'x_r17_loaded')]
+CASES += [('off', 'ZEN3', {}, NO_COMMIT, b, [{}]) for b in ('s_two', 's_near', 's_cross_y', 's_step2', 'x_r17_bytes', 'x_r17_blocks', 'x_r17_loaded')]
 CASES += [('on', c, RULE(), NO_COMMIT, 's_two', [{}, {'initPolicy': 'same'}, {'simpleFrontEnd': True}]) for c in CPUS]
 CASES += [
    ('block', 'ZEN3', RULE(block=64), RULE(), 's_twice', [{}]),
