@@ -208,7 +208,8 @@ pub struct UArchConfig {
     pub split_load_cycles: i64,
     /// if != 0: the uops dispatched in one cycle read at most this many general-purpose registers from the register file; ports are
     /// served in the order ALU, load, store data, store address, and one whose oldest ready uop does not fit stays idle in this cycle
-    /// (`gprReadPorts`; no configuration sets it). With `vecMemBudget`, the ports are served in the order of the budget
+    /// (`gprReadPorts`). With `vecMemBudget`, the ports are served in the order of the budget. On a port of `wbConflictPorts`, the registers
+    /// of the uop that is dispatched count, not those of the oldest one
     #[serde(rename = "gprReadPorts", default)]
     pub gpr_read_ports: i64,
     /// AMD: if > 0, at most this many uops for the ports `fpSchedulerPorts` wait in the FP scheduler; younger ones wait in order in the
@@ -402,6 +403,9 @@ pub struct UArchConfig {
     /// only uops with a general-purpose register result take part, with the latency of that result (`wbGprOnly`)
     #[serde(rename = "wbGprOnly", default)]
     pub wb_gpr_only: bool,
+    /// with `wbGprOnly`: a uop that writes only flags (CMP, TEST) takes part too, with the latency of the flags (`wbFlags`)
+    #[serde(rename = "wbFlags", default)]
+    pub wb_flags: bool,
     /// (instruction string, latency): the latencies between a general-purpose register operand and a vector register operand of
     /// these forms (`gprVecLatencyOverrides`)
     #[serde(rename = "gprVecLatencyOverrides", default)]
