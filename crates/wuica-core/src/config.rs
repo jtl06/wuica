@@ -284,6 +284,10 @@ pub struct UArchConfig {
     /// registers of the oldest ready uop count, whichever uop is dispatched
     #[serde(rename = "gprReadPorts", default)]
     pub gpr_read_ports: i64,
+    /// a uop leaves the reorder buffer this many cycles later than its results are ready; a serializing instruction does not wait for this
+    /// (`retireDelay`; ICX)
+    #[serde(rename = "retireDelay", default)]
+    pub retire_delay: i64,
     /// AMD: if > 0, at most this many uops for the ports `fpSchedulerPorts` wait in the FP scheduler; younger ones wait in order in the
     /// non-scheduling queue and are not dispatched before they enter it (`fpSchedulerSize`; 0 in data exported before the field existed)
     #[serde(rename = "fpSchedulerSize", default)]

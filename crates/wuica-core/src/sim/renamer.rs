@@ -947,7 +947,7 @@ impl<'a> Sim<'a> {
                 }
             }
 
-            if flags & pf::FIRST_SERIALIZING != 0 && !self.rob.is_empty() {
+            if flags & pf::FIRST_SERIALIZING != 0 && !self.rob_is_executed(self.regs.clock) {
                 break;
             }
             let fused_uops = self.lams[lam as usize].fused_uops();

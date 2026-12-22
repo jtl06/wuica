@@ -1432,6 +1432,13 @@ impl<'a> Sim<'a> {
         self.idq.iter().take(self.cfg.issue_width as usize).any(|&lam| self.lams[lam as usize].counts.takes_vec)
     }
 
+    /// whether all uops in the reorder buffer have their results (`retireDelay` does not hold up a serializing instruction)
+    pub(crate) fn rob_is_executed(&self, clock: i64) -> bool {
+        self.rob.is_empty()
+            || self.cfg.retire_delay != 0
+                && self.rob.iter().all(|&f| self.fused[f as usize].of(&self.uops).iter().all(|u| u.executed < clock as f64))
+    }
+
     /// `storeForwardFailCommit`, `storeWriteBuffer`: a fused uop with stores retires
     #[inline(never)]
     fn stores_retire(&mut self, clock: i64, fused: u32) {
@@ -1447,7 +1454,7 @@ impl<'a> Sim<'a> {
                     self.enter_write_buffer(clock, sbe);
                 }
             } else if self.rn.sbes[sbe as usize].written == super::UNSET {
-                self.write_store(clock, sbe);
+                self.write_store(clock - self.cfg.retire_delay, sbe);
             }
         }
     }
@@ -1457,9 +1464,10 @@ impl<'a> Sim<'a> {
         self.regs.clock = clock;
         // retireUops
         let mut n_retired_in_same_cycle = 0;
+        let executed_before = (clock - self.cfg.retire_delay) as f64;
         for _ in 0..self.cfg.retire_width {
             let Some(&fused) = self.rob.front() else { break };
-            let all_executed = self.fused[fused as usize].of(&self.uops).iter().all(|u| u.executed < clock as f64);
+            let all_executed = self.fused[fused as usize].of(&self.uops).iter().all(|u| u.executed < executed_before);
             if all_executed {
                 self.rob.pop_front();
                 let holds = self.fused[fused as usize].holds;
