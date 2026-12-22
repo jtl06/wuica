@@ -1535,7 +1535,7 @@ impl<'a> Sim<'a> {
     }
 
     /// `Scheduler.getReadyForDispatchCycle`
-    fn get_ready_for_dispatch_cycle(&mut self, clock: i64, u: u32) -> Result<Option<i64>, SimError> {
+    pub(super) fn get_ready_for_dispatch_cycle(&mut self, clock: i64, u: u32) -> Result<Option<i64>, SimError> {
         let mut op_ready_cycle = -1;
         if !self.prep.props[self.uops[u as usize].prop as usize].bypass {
             // (most uops: no bypass delay can apply)

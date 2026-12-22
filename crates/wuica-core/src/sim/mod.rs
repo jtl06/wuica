@@ -442,6 +442,9 @@ pub struct SimResult {
     pub(crate) store_loads: Vec<StoreLoad>,
     /// the store uops of each [`StoreLoad`]: (uop, is a store-data uop)
     pub(crate) store_load_stores: Vec<(u32, bool)>,
+    /// how much later than its value was ready a uop could use an input (bypass delays, a value computed by the renamer): (index
+    /// into `ren_lists`, cycles), sorted; those that are not 0 of the last relevant round, only if a load waited for a store
+    pub(crate) input_delays: Vec<(u32, i64)>,
     /// every load uop with an address, in program order (for the tests of [`crate::canonical`])
     #[cfg(test)]
     pub(crate) load_log: Vec<LoadRead>,
@@ -465,7 +468,7 @@ pub(crate) struct StoreLoad {
     /// the store's uops: `store_load_stores[stores.0 .. stores.0 + stores.1]`
     pub stores: (u32, u32),
     /// the cycles from the store's data (or address) being ready to the load's value: the forwarding delay, plus the delay of
-    /// a failed forwarding
+    /// a failed forwarding, which includes the wait for the store to be written
     pub delay: i64,
     /// the latency of the load's outputs is one cycle less (fast pointer chasing)
     pub lat_reduced: bool,
@@ -474,6 +477,8 @@ pub(crate) struct StoreLoad {
     /// the value waited for the store (it was forwarded, and the store's data or address plus the delay were not before the
     /// load's own latency)
     pub waited: bool,
+    /// a load that waited until a store was written to the cache: how many cycles older instructions held up that store
+    pub held: i64,
     /// the cycle in which its value was ready (READY_UNSET: not computed)
     pub ready: i64,
 }

@@ -75,8 +75,9 @@ fn hand_checked_chains() {
         assert_eq!(r.tp, 6.0);
         assert_eq!(chains(&r), [(6.0, load_inc_store("mov rax, qword ptr [rbp+0x20]", "inc rax", "mov qword ptr [rbp+0x20], rax", "[rbp+0x20]"))], "{arch}");
     }
-    // the same with the address in rax and lea
-    let r = analyze(&engine, "ICX", "488b50204839502874f6488d4a0148894820c6022c49ffcf75e6");
+    // the same with the address in rax and lea, without the test before it (whose uop shares ports with lea on ICX: with it, some
+    // iterations wait a cycle for a port, 6.13, and the chain alone is no longer 98 % of the throughput)
+    let r = analyze(&engine, "ICX", "488b5020488d4a0148894820c6022c49ffcf75ec");
     check(&r).unwrap();
     assert_eq!(chains(&r), [(6.0, load_inc_store("mov rdx, qword ptr [rax+0x20]", "lea rcx, ptr [rdx+0x1]", "mov qword ptr [rax+0x20], rcx", "[rax+0x20]"))]);
 
@@ -141,6 +142,27 @@ fn hand_checked_chains() {
     let r = analyze(&engine, "ICX", "8b44240883c001668944240848ffc975ef");
     check(&r).unwrap();
     assert_eq!((r.tp, chains(&r)[0].1[0].1), (20.0, 18));
+    // a load of what two stores wrote (add eax, 1; mov [rsp+8], eax; mov byte ptr [rsp+8], dl): the chain is that of the older one
+    // (measured: 19.0 on both)
+    for (arch, load) in [("ZEN3", 17), ("ADL-P", 18)] {
+        let r = analyze(&engine, arch, "8b44240883c001894424088854240848ffc975ec");
+        check(&r).unwrap();
+        let steps = load_inc_store("mov eax, dword ptr [rsp+0x8]", "add eax, 0x1", "mov dword ptr [rsp+0x8], eax", "[rsp+0x8]");
+        assert_eq!(chains(&r)[0].1, [(steps[0].0.clone(), load, steps[0].2.clone()), steps[1].clone(), steps[2].clone()], "{arch}");
+    }
+    // the store is written after older instructions retire (imul rdx, rdx nine times: 27, the critical path): the load waits for
+    // them, not for a chain through memory
+    for arch in ["ICX", "ZEN3", "ADL-P"] {
+        let r = analyze(&engine, arch, "488b44240889442408480fafd2480fafd2480fafd2480fafd2480fafd2480fafd2480fafd2480fafd2480fafd248ffc975ce");
+        assert_eq!((r.tp, &r.bottlenecks[..], r.memory_chains.len()), (27.0, &["Dependencies".to_string()][..], 0), "{arch}");
+    }
+    // the value goes to a multiplication (ICX: a bypass delay of 1 from the integer addition) and comes from a store of 32 bytes
+    // (ZEN3: a cycle later): vmovups ymm0, [rsp+0x20]; vpaddd ymm0, ymm0, ymm1; vmulps ymm0, ymm0, ymm2; vmovups [rsp+0x20], ymm0
+    for (arch, latencies) in [("ICX", [5, 2, 4, 1]), ("ZEN3", [9, 2, 3, 1]), ("ADL-P", [5, 2, 4, 1])] {
+        let r = analyze(&engine, arch, "c5fc10442420c5fdfec1c5fc59c2c5fc1144242048ffc975e7");
+        check(&r).unwrap();
+        assert_eq!(chains(&r)[0].1.iter().map(|s| s.1).collect::<Vec<_>>(), latencies, "{arch}");
+    }
     // without a branch (unrolled)
     let r = analyze(&engine, "SKL", "488b4424084883c0014889442408");
     check(&r).unwrap();
@@ -185,7 +207,7 @@ fn chains_through_addresses_that_move() {
         for arch in ["ZEN3", "ADL-P", "ADL-E"] {
             let r = run(arch, hex);
             if (arch, hex) == ("ADL-P", index) {
-                // (the add of a small constant is done at renaming)
+                // (the add of a small constant is done at renaming; the store gets its value a cycle later, foldedStoreDataDelay)
                 assert_eq!(chains(&r), chain(6.0, &[(load, 5, Some(address)), (store, 1, None)]));
             } else {
                 assert!(r.tp < 2.0 && r.memory_chains.is_empty(), "{arch} {hex}: {} {:?}", r.tp, r.memory_chains);
@@ -214,7 +236,7 @@ fn chains_through_addresses_that_move() {
     }
     // a store that is narrower than the load: forwarding fails, and that is in the load's latency (mov [rdi+8], eax)
     let narrow = "488b074883c0018947084883c70848ffc975ed";
-    for (arch, load) in [("ICX", 18), ("ZEN3", 17), ("ADL-E", 20)] {
+    for (arch, load) in [("ICX", 18), ("ZEN3", 17), ("ADL-P", 20), ("ADL-E", 20)] {
         assert_eq!(chains(&run(arch, narrow))[0].1[0], ("mov rax, qword ptr [rdi]".to_string(), load, Some("[rdi]".to_string())), "{arch}");
     }
     // a vector (no memory renaming on any CPU): movups xmm0, [rdi]; paddd xmm0, xmm1; movups [rdi+16], xmm0; add rdi, 16; ...

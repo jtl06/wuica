@@ -242,32 +242,18 @@ pub(crate) fn build_result(mut sim: Sim, tp: f64, first_relevant_round: i64, las
         if u.store_buffer_entry == super::prep::NONE || !p.has(pf::LOAD) || sim.insts[u.instr_instance as usize].rnd < first_relevant_round - 1 {
             continue;
         }
-        let sb = &sim.rn.sbes[u.store_buffer_entry as usize];
         let start = store_load_stores.len() as u32;
-        for k in 0..sb.uops.len() {
-            let s = sb.uops.get(k);
-            store_load_stores.push((s, props[sim.uops[s as usize].prop as usize].has(pf::STORE_DATA)));
-        }
         let renamed = p.has(pf::MEM_RENAMING) && !u.mem_renaming_blocked;
-        let mut delay = p.forward_delay + if u.forward_fails { p.forward_fail_delay } else { 0 };
-        if u.early_forward {
-            delay -= 1;
-        }
-        // the value waited for the store: the store's data and address plus the delay are not before the load's own latency
         let out = u.ren_out().next().map(|j| sim.ren_ops[sim.ren_lists[j as usize] as usize]);
-        let waits_for_write = u.forward_fails && (sim.cfg.store_forward_fail_commit.is_some() || sim.cfg.store_write_buffer.is_some());
-        if let (true, Some(o), Some(a), Some(d)) = (waits_for_write, out, sb.address_ready_cycle, sb.data_ready_cycle) {
-            // (the load waited until the store was written to the cache)
-            if o.ready != READY_UNSET {
-                delay = o.ready - a.max(d);
+        let source = sim.store_of_load(u, out);
+        for &sbe in &source.stores {
+            let sb = &sim.rn.sbes[sbe as usize];
+            for k in 0..sb.uops.len() {
+                let s = sb.uops.get(k);
+                store_load_stores.push((s, props[sim.uops[s as usize].prop as usize].has(pf::STORE_DATA)));
             }
         }
-        let waited = match (renamed, out, sb.address_ready_cycle, sb.data_ready_cycle) {
-            (false, Some(o), Some(a), Some(d)) if u.dispatched != UNSET => {
-                a.max(d) + delay >= u.dispatched + o.lat - u.lat_reduced_due_to_fast_ptr_chasing as i64
-            }
-            _ => false,
-        };
+        let (delay, waited, held) = (source.delay, source.waited && !renamed, source.held);
         store_loads.push(StoreLoad {
             load: i as u32,
             stores: (start, store_load_stores.len() as u32 - start),
@@ -275,10 +261,14 @@ pub(crate) fn build_result(mut sim: Sim, tp: f64, first_relevant_round: i64, las
             lat_reduced: u.lat_reduced_due_to_fast_ptr_chasing,
             renamed,
             waited,
+            held,
             ready: out.map_or(READY_UNSET, |o| o.ready),
         });
     }
+    let input_delays = if store_loads.iter().any(|s| s.waited) { sim.input_delays(last_relevant_round) } else { Vec::new() };
     // (uops that were not renamed yet have no operands)
+    #[cfg(test)]
+    let props = &sim.prep.props;
     #[cfg(test)]
     let load_log = sim
         .uops
@@ -384,6 +374,103 @@ pub(crate) fn build_result(mut sim: Sim, tp: f64, first_relevant_round: i64, las
         #[cfg(test)]
         load_log,
         store_load_stores,
+        input_delays,
+    }
+}
+
+/// The stores that a load reads (store buffer entries), and the fields of [`StoreLoad`] with the same names
+struct StoreOfLoad {
+    stores: Vec<u32>,
+    delay: i64,
+    waited: bool,
+    held: i64,
+}
+
+impl Sim<'_> {
+    /// The path of a load's value from the store ([`Sim::compute_ready_cycle`] after the fact); `out`: the value
+    fn store_of_load(&self, u: &super::SUop, out: Option<super::RenamedOperand>) -> StoreOfLoad {
+        use super::prep::NONE;
+        let (cfg, p, sbes) = (self.cfg, &self.prep.props[u.prop as usize], &self.rn.sbes);
+        let sbe = u.store_buffer_entry;
+        let sb = &sbes[sbe as usize];
+        let mut delay = p.forward_delay + if u.forward_fails { p.forward_fail_delay } else { 0 };
+        if sb.width == Some(256) {
+            delay += cfg.wide_store_forward_delay;
+        }
+        if u.early_forward {
+            delay -= 1;
+        }
+        let mut r = StoreOfLoad { stores: vec![sbe], delay, waited: false, held: 0 };
+        let Some(o) = out.filter(|o| u.dispatched != UNSET && o.ready != READY_UNSET) else { return r };
+        let own = u.dispatched + o.lat - u.lat_reduced_due_to_fast_ptr_chasing as i64;
+        let ready = |s: u32| Some(sbes[s as usize].address_ready_cycle?.max(sbes[s as usize].data_ready_cycle?));
+        let Some(stored) = ready(sbe) else { return r };
+        // a failed forwarding that waits until a store is written: (the store, the cycle of that, when a load need not wait, latency, repeat)
+        let written = if !u.forward_fails {
+            None
+        } else if let Some((visible, latency, repeat)) = cfg.store_forward_fail_commit {
+            let s = if u.partial_forward { u.older_store } else { sbe };
+            if s != NONE && s != sbe {
+                r.stores.push(s);
+            }
+            Some((s, if s == NONE { UNSET } else { sbes[s as usize].written }, visible, latency, repeat))
+        } else if let Some((_, _, _, latency, repeat, _, visible, _)) = cfg.store_write_buffer {
+            let (start, n) = self.rn.failed_loads[u.older_store as usize].stores;
+            r.stores.extend(self.rn.fail_store_list[start as usize..(start + n) as usize].iter().filter(|&&s| s != NONE && s != sbe));
+            Some((sbe, self.rn.write_buffer.entry(sb.buffer_entry).map_or(UNSET, |e| e.enters), visible, latency, repeat))
+        } else {
+            None
+        };
+        let Some((s, at, visible, latency, repeat)) = written else {
+            r.waited = stored + delay >= own;
+            return r;
+        };
+        let waits_for_write = s != NONE && at != UNSET && u.dispatched < at + visible;
+        r.waited = waits_for_write && at + latency >= own + repeat
+            || u.partial_forward && stored + p.forward_delay + cfg.store_forward_partial_delay.unwrap_or(0) >= own;
+        // the value is late by what it took from the last of the stores to be ready
+        r.delay = o.ready - r.stores.iter().filter_map(|&s| ready(s)).max().unwrap_or(stored);
+        if waits_for_write {
+            // the store retires, and is written, one cycle after its uops (and those of the other stores that the load reads) have
+            // finished; later if older instructions have not
+            let uops = r.stores.iter().flat_map(|&s| (0..sbes[s as usize].uops.len()).map(move |k| sbes[s as usize].uops.get(k)));
+            let finished = uops.map(|u| self.uops[u as usize].executed).fold(0.0, f64::max);
+            r.held = (at - finished as i64 - 1).max(0);
+        }
+        r
+    }
+
+    /// [`SimResult::input_delays`] of the uops of round `rnd`: the scheduler's own rule, asked for one input at a time (with a
+    /// value that is ready long after the issue, and the other inputs long before)
+    fn input_delays(&mut self, rnd: i64) -> Vec<(u32, i64)> {
+        const FAR: i64 = 1 << 40;
+        let mut out = Vec::new();
+        for u in 0..self.uops.len() {
+            let uop = &self.uops[u];
+            if self.insts[uop.instr_instance as usize].rnd != rnd
+                || uop.dispatched == UNSET
+                || !(self.prep.props[uop.prop as usize].bypass || uop.folded_in != 0)
+            {
+                continue;
+            }
+            let inputs = uop.ren_in();
+            let ready: Vec<i64> = inputs.clone().map(|j| self.ren_ops[self.ren_lists[j as usize] as usize].ready).collect();
+            for j in inputs.clone() {
+                for k in inputs.clone() {
+                    self.ren_ops[self.ren_lists[k as usize] as usize].ready = -FAR;
+                }
+                self.ren_ops[self.ren_lists[j as usize] as usize].ready = FAR;
+                if let Ok(Some(c)) = self.get_ready_for_dispatch_cycle(0, u as u32) {
+                    if c != FAR {
+                        out.push((j, c - FAR));
+                    }
+                }
+            }
+            for (k, r) in inputs.zip(ready) {
+                self.ren_ops[self.ren_lists[k as usize] as usize].ready = r;
+            }
+        }
+        out
     }
 }
 

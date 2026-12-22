@@ -10,12 +10,14 @@
 //!
 //! The chains are found in a graph of the uops of the last relevant round as the simulation ran them: a node per uop of the
 //! loop body (an instruction and the position of the uop in it), an edge from the uop that wrote a value to each uop that
-//! read it, with the latency the simulation gave the value (its ready cycle less the producer's dispatch cycle), the number
-//! of iterations between them, and the slack: how much later than that the reader was dispatched. A load that waited for a
-//! store gets a node of its own for its value from memory: an edge to it from the store's data uop (1 cycle) or address uop
-//! (5 cycles), and one from it to each reader of the load (the forwarding delay). The load's own edge to its readers keeps
-//! its latency (the address path). A load whose value came by memory renaming gets edges from the producers of the stored
-//! register instead (no memory node: the memory is not on the chain).
+//! read it, with the latency the simulation gave the value (its ready cycle less the producer's dispatch cycle, plus the cycles
+//! until this reader could use it: a bypass delay, a value that the renamer computed), the number of iterations between them,
+//! and the slack: how much later than that the reader was dispatched. A load that waited for a store gets a node of its own for
+//! its value from memory: an edge to it from the store's data uop (1 cycle) or address uop (5 cycles), and one from it to each
+//! reader of the load (the forwarding delay). The load's own edge to its readers keeps its latency (the address path). A load
+//! whose value came by memory renaming gets edges from the producers of the stored register instead (no memory node: the memory
+//! is not on the chain). A load whose forwarding failed and that waited for older instructions, which kept the store from being
+//! written to the cache, has no memory node either: the wait is theirs.
 //!
 //! In the steady state the dispatch cycles advance by the throughput (tp) per iteration, so a cycle of the graph over T
 //! iterations has a latency of T * tp less the slack of its edges. The cycle through a memory node with the least slack
@@ -89,12 +91,13 @@ pub fn memory_chains(instrs: &InstrList, r: &SimResult, row_of_instr: &[usize]) 
         }
     }
     // A chain that accounts for the throughput has at most the 2 % per iteration it may fall short of it as slack (a chain over
-    // two iterations: 4 %; plus a cycle or two of bypass delays, which the latencies leave out): an edge with more is not on
+    // two iterations: 4 %; plus a cycle or two): an edge with more is not on
     // such a chain. Nothing to find (and no graph to make) if no reader of a value from memory was on time.
     let slack = (0.04 * r.tp).ceil() as i64 + 2;
     let on_time = |v: u32| {
         let (start, n) = r.uops[v as usize].ren_in;
         (start..start + n).any(|j| {
+            let slack = slack + input_delay(r, j);
             let Some(p) = r.ren_lists.get(j as usize).and_then(|&k| r.ren_ops.get(k as usize)).map(|o| o.uop) else { return false };
             matches!(r.store_loads.binary_search_by_key(&p, |s| s.load), Ok(k) if read_on_time(r, k, v, slack))
         })
@@ -109,11 +112,16 @@ pub fn memory_chains(instrs: &InstrList, r: &SimResult, row_of_instr: &[usize]) 
     Graph::new(r, raw.edges).chains(instrs, r, row_of_instr, slack)
 }
 
+/// how much later than it was ready the reader could use the input `r.ren_lists[j]`
+fn input_delay(r: &SimResult, j: u32) -> i64 {
+    r.input_delays.binary_search_by_key(&j, |d| d.0).map_or(0, |k| r.input_delays[k].1)
+}
+
 /// whether the uop `v` read the value of the load `r.store_loads[k]` within `slack` cycles after it was ready, where that
-/// value waited for a store (store forwarding)
+/// value waited for a store (store forwarding), and not for older instructions that kept the store from being written
 fn read_on_time(r: &SimResult, k: usize, v: u32, slack: i64) -> bool {
     let sl = &r.store_loads[k];
-    sl.waited && !sl.renamed && sl.ready != READY_UNSET && r.uops.get(v as usize).and_then(|u| u.dispatched).is_some_and(|d| d - sl.ready <= slack)
+    sl.waited && !sl.renamed && sl.held <= slack && sl.ready != READY_UNSET && r.uops.get(v as usize).and_then(|u| u.dispatched).is_some_and(|d| d - sl.ready <= slack)
 }
 
 /// The edges of the graph between the uops as the simulation ran them, before their nodes are numbered. Only the edges on
@@ -158,6 +166,7 @@ impl RawEdges {
             let Some(&ro) = r.ren_lists.get(j as usize).and_then(|&k| r.ren_ops.get(k as usize)) else { continue };
             let p = ro.uop;
             let (Some((ps, pr)), Some(dp)) = (slot_of(r, p), r.uops.get(p as usize).and_then(|u| u.dispatched)) else { continue };
+            let late = input_delay(r, j);
             match r.store_loads.binary_search_by_key(&p, |s| s.load) {
                 Ok(k) if r.store_loads[k].renamed => {
                     // memory renaming: the value of the register that was stored, as soon as it is ready
@@ -171,7 +180,7 @@ impl RawEdges {
                             let q = ro2.uop;
                             let (Some((qs, qr)), Some(dq)) = (slot_of(r, q), r.uops.get(q as usize).and_then(|u| u.dispatched)) else { continue };
                             if ro2.ready != READY_UNSET && ro2.ready >= dq {
-                                self.edge((qs, qr, dq), to, ro2.ready - dq);
+                                self.edge((qs, qr, dq), to, ro2.ready - dq + late);
                             }
                         }
                     }
@@ -179,14 +188,14 @@ impl RawEdges {
                 Ok(k) => {
                     // store forwarding: the load's address path, and the path from the store through memory
                     let sl = r.store_loads[k];
-                    self.edge((ps, pr, dp), to, ro.lat - sl.lat_reduced as i64);
-                    if !read_on_time(r, k, v, self.slack) {
+                    self.edge((ps, pr, dp), to, ro.lat - sl.lat_reduced as i64 + late);
+                    if !read_on_time(r, k, v, self.slack + late) {
                         continue; // (the memory path to `v` is not on a chain that accounts for the throughput)
                     }
                     let m = Slot { mem: true, ..ps };
                     // (the memory node's "dispatch": when the value is ready, less the delay that its edge to `v` has)
                     let dm = sl.ready - sl.delay;
-                    self.edge((m, pr, dm), to, sl.delay);
+                    self.edge((m, pr, dm), to, sl.delay + late);
                     for &(s, is_data) in stores_of(r, k) {
                         let (Some((ss, sr)), Some(ds)) = (slot_of(r, s), r.uops.get(s as usize).and_then(|u| u.dispatched)) else { continue };
                         // (on time if the store's data or address, with the delay, made the value as late as it was)
@@ -195,7 +204,7 @@ impl RawEdges {
                 }
                 Err(_) => {
                     if ro.ready != READY_UNSET && ro.ready >= dp {
-                        self.edge((ps, pr, dp), to, ro.ready - dp); // (not for a value the uop does not compute: a zero idiom)
+                        self.edge((ps, pr, dp), to, ro.ready - dp + late); // (not for a value the uop does not compute: a zero idiom)
                     }
                 }
             }
