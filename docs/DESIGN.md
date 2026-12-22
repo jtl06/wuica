@@ -9,8 +9,8 @@ detailed results (port usage per instruction, bottlenecks, cycle-by-cycle events
 ## Reference
 
 The reference ("oracle") is the Python uiCA of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA). The commit whose model and
-data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (at the time of writing `8b49ef2` on the
-branch `improve-r15`). `wuica --version -json` and `GET /api/version` report this commit, and `docs/PORTING.md` ("The
+data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (at the time of writing `cc1d425` on the
+branch `addr-match`). `wuica --version -json` and `GET /api/version` report this commit, and `docs/PORTING.md` ("The
 reference") lists the branches it builds on.
 
 History: the first reference was the branch `perf`, commit `8f24bd3`, with the fixes for the inputs on which it raised an
@@ -18,56 +18,66 @@ exception, in the branch `crash-fixes` (`docs/DEVIATIONS.md`, `docs/PORTING.md`)
 determinism fix `9b69d9d`. The port depends on that fix: before it, the scheduler iterated over a set of objects, so results could
 differ between runs. The current fixtures are exported from the shipped reference above.
 
-On the branch `model-r15`, the reference is the fork's branch `improve-r15` at `8b49ef2` (the changes of round 15 on top of
-`improve-r14`; the model at `ea69a4a`, `8b49ef2` only adds the entry in `CHANGES.md`). Round 15 adds a configuration, **ADL-E**
-(Alder Lake E-cores, Gracemont), and changes ADL-P; both were measured with probe loops on the Core i7-12650H (`docs/ACCURACY.md`,
-"Round 15"). ADL-E is a deep copy of ADL-P with Gracemont's back end: 15 ports (`0`-`9`, `A`-`E`; ALU `0 1 5 6`, loads `2 3`, store
-address `7 8`, store data `4 9`, vector `A B C`, taken branches `D`), issue width 5, ROB 256, scheduler queues of 44 (ALU), 44
-(loads) and 91 (vector) entries, an FP queue of 26 and a vector register file of 189 (parameters of earlier rounds), and an
-instruction table whose ports the fork's `convertXML.py` synthesizes (uops.info's ADL-E data has none; `gmPortTable`,
-`gmSplitWideAB`, read only there). New parameters, off by default:
-- `domainBypassDelayMap` (ADL-E: floating-point to integer 2 after `MULP*`, 0 after `AND*`, `OR*`, `XOR*`, 3 otherwise) with
-  `scalarMoveIntDomain` (ADL-E): when a vector instruction of one domain (`vectorDomain`) reads the value of an instruction of
-  another, the first entry for the two domains whose prefix starts the producer's mnemonic (without one leading V) adds its cycles;
-  not for a load uop as producer or a store-data uop as consumer. With `scalarMoveIntDomain`, `MOVSS` / `MOVSD` between vector
-  registers count as integer-domain operations. Separate from `domainBypassDelay` (ZEN3). `sim/prep.rs` (the domain and the
-  delays per instruction, `InstrInfo::map_domain` and `map_delay`; `is_scalar_vec_move`), `sim/scheduler.rs`
-  (`get_ready_for_dispatch_cycle`);
-- `gprVecLatencyOverrides` (ADL-E: `MOVQ`, `MOVD`, `PINSRD`, `PEXTRD`, `CVTSI2SS` and others): the latency between a
-  general-purpose register operand and a vector register operand of these instruction strings (the last entry for a string
-  counts); `instr_builder.rs`, with `regLatencyOverrides`;
-- `gmFlagMerge` (ADL-E: `INC`, `DEC`, `ROL`, `ROR`, `BT`, `CLC`, `STC`, `CMC`, `SAHF`, `ADCX`, `ADOX`): the flags are renamed as one
-  unit, so these instructions, where they do not write every status flag, also read the flags they leave and pass them on (1
-  cycle); their registers reach the new flag group with their latency to the flags. Their two-uop register forms split into a
-  register uop and a flags uop. `instr_builder.rs` (the operands and latencies; the split in `compute_uop_properties`);
-- `gmZeroIdiomNoPort` (ADL-E: `XORPS`, `PXOR`, `PSUB*` and their VEX forms): the same-register forms take no port;
-  `gmDestFalseDep` (ADL-E: `ROUNDPS`/`PD` and the register-source `VPERMQ` / `VPERMPD`): the destination is also an input, with
-  the largest latency into it; `movssMergeLatency` (ADL-E: 1): legacy `MOVSS` / `MOVSD` between registers read their destination
-  with that latency (the destination becomes the last input). All in `instr_builder.rs`;
-- `wbConflictPorts` (ADL-E `AB`, ADL-P `1`) with `wbFmaOnly`, `wbLatClasses` (ADL-E) and `wbGprOnly` (ADL-P): on these ports a
-  uop is not dispatched in a cycle in which its result would arrive in the same cycle as that of an earlier uop of the port; the
-  oldest ready uop without a conflict goes instead (from the sorted ready queue, or the divider's). The result cycle is the
-  dispatch cycle plus the largest latency of the uop (with `wbGprOnly`: of its general-purpose register results only; a uop
-  without one takes part in no conflict). With `wbFmaOnly`, only results of different classes conflict: FMA uops (`VFM*`,
-  `VFNM*`) and the others, and with `wbLatClasses` the others split into 1-cycle and longer results. A stack-sync uop has a
-  1-cycle result. The claims of earlier cycles are dropped every 64 cycles. `sim/prep.rs` (`PropInfo::wb_lat`, `wb_gpr_lat`;
-  `is_fma`), `sim/scheduler.rs` (`dispatch_uops`);
-- `portAssignment` `'leastLoaded'` (ADL-E): the least-loaded port at issue, the policy of ZEN3; `sim/scheduler.rs` takes the
-  same path.
+On the branch `model-r16`, the reference is the fork's branch `addr-match` at `cc1d425` (not pushed yet), on top of `improve-r15`
+(`8b49ef2`): the mechanism (`119c286`), its use in the four models (`aafa9da`) and a fix for constants written to 8- and 16-bit
+registers with the entry in `CHANGES.md` (`cc1d425`). **A load finds the store it reads from by the address, not by how the address
+is written.** Before, a load was matched to an earlier store only if base, index, scale and displacement agreed one by one, so
+`mov rax, [rdi]; add rax, 1; mov [rdi+8], rax; add rdi, 8` had no chain through memory (`docs/ACCURACY.md`, "Round 16"). New
+parameters, off by default; the 12 original Intel configurations leave all of them off, on purpose:
 
-Where ADL-E needed code beyond the parameters: its `fastAddBypassDelay` is `null` in `uarch.json` (the reference tests it only for
-truth), so the field is an `Option` in `config.rs`; `gmPortTable` and `gmSplitWideAB` are kept in the configuration so that it is
-written back as read. Everywhere the other configurations are listed by hand, ADL-E is added: the menus and names
-(`web/js/archs.js`, `packages/wuica/lib/archs.js`: "Alder Lake E-core", 2021, after ADL-P), the extensions it lacks
-(`caveats.js`: AMX, AVX-512, TSX, as ADL-P), llvm-mca's CPU (`web/js/mca.js`: `gracemont`, which uses LLVM's Alder Lake P-core
-model), the fuzzers' CPU lists and the tests that count the CPUs (16 now). The accuracy gate has no ADL-E sets (it was not
-measured on the gate's random loops).
+| Parameter | ICX | ZEN3 | ADL-P | ADL-E | Meaning |
+|---|---|---|---|---|---|
+| `canonicalAddresses` | on | on | on | on | loads find their store by the canonical address, in the simulation and in the dependency graph |
+| `canonicalMatchRenamed` (default on) | | | | | off: a load that only the canonical address matches is always forwarded, never memory-renamed |
+| `memRenamingLatestStore` | | on | on | on | renamed only if the store is the latest execution of its instruction |
+| `memRenamingMaxStores` | | 15 | | | renamed only with at most this many other stores in between |
+| `memRenamingAddressForms` | | | `'baseDisp'` | `'noIndexedRMW'` | renamed only if load and store are base + displacement (no index, not RIP-relative); or not for a read-modify-write with an index |
+| `memRenamingRulesForAll` | | on | | | the three conditions hold for every load, not only for those that the canonical address adds |
 
-Every instruction table of round 14 is byte-identical in round 15; ADL-E's table is new, and `uarch.json` differs in the new keys
-(in every configuration), the new ADL-E configuration and ADL-P's two write-back values. No configuration other than ADL-E and
-ADL-P changes its result.
+ICX has no memory renaming, so its loads are always forwarded.
 
-The references of round 14 (ICX: `aesBypassDelay`, `shaSrcBypassDelay`, `regLatencyOverrides`, the uop cache per set), round 13 (ZEN3's vector domains and prefetches) and
+**The canonical address** (`crates/wuica-core/src/canonical/`, `CanonicalAddresses` in the fork's `utils.py`) is a linear form: symbols
+for unknown values with coefficients, plus an offset. Two addresses are the same if the forms are equal. The rules per instruction
+(`canonical/rules.rs`): MOV, LEA, ADD, SUB, INC, DEC, zero idioms, 32-bit results, `movsxd`, `cdqe`, `movzx`, `movsx`, MOV of an
+immediate to an 8- or 16-bit register, the implicit changes of RSP, and on the models with `loadValueNumbering` a value that is
+stored and loaded again. Every other instruction gives its destination a new symbol. Around it: `mem_rename.rs` (the conditions of
+memory renaming, for the simulator and the graph), `sim/store_search.rs` (the store to each address, the order of the stores),
+`sim/renamer.rs` (`find_store`) and `facile.rs` (the graph runs 8 rounds instead of 2 before it reads the writes, and an edge
+names how many iterations back its store is).
+
+How the port differs from the reference without changing a result:
+- *Terms* are nodes of a shared binary trie, so that equal sets have equal numbers (`canonical/terms.rs`). The reference compares sorted
+  tuples; a pointer to which a new unknown value is added in every iteration makes those as long as the simulation.
+- *Offsets* are unbounded in the reference and are reduced only where an address is formed (modulo 2^64) and where a constant is
+  truncated (modulo 2^32); a doubling loop makes them thousands of digits long. The unreduced value is visible: it is part of the
+  key of `movzx`, `movsx` and of the 8- and 16-bit constants. The port keeps two residues, modulo 2^64 and modulo the prime
+  2^64 - 1469 (`canonical/offset.rs`). They are exact for sums and products; two different offsets compare equal only if
+  their difference is a multiple of the product of the moduli, which is about 2^128. That is the one place where equality with the
+  reference is not a proof for every input: it would take register values that differ by such a multiple.
+- *Only values that can reach an address are followed*: a backward pass over the block finds, for each instruction, the registers whose
+  value is needed afterwards. A stored value is followed only if a load whose value is needed has the same width and may read that
+  address. In most blocks most instructions then have no effect.
+- *The store table* groups addresses by 64-byte line (`canonical/lines.rs`), 8 bytes per entry and its value. Entries never expire, as
+  in the reference: a load finds a store however long ago it was.
+- *Positions in the code* are counted from the start of the block instead of from the alignment offset: only differences of code
+  addresses are visible.
+
+Python's dictionary order does not matter in this change: its dictionaries are looked up and never iterated, except where the
+result is sorted (the terms) or a maximum over unique store numbers. The numbers of the symbols are only compared for equality.
+
+One property of the reference that looks like a mistake is copied. When the operand-by-operand comparison and the canonical address
+find the same store, the reference keeps the distance between the two addresses from the operand-by-operand comparison. That comparison
+does not see implicit changes of RSP, so after a push or pop the distance can be wrong, and with it the forwarding or the failure
+of forwarding (the blocks `spill_wrong_operands` and `spill_wrong_operands2` of `tools/address_blocks.py`).
+
+wuica's own part: an edge of the critical path over two or more iterations names the number (`CriticalEdge.iterations`; "2 iterations
+before"), and the memory-chain line of the report (`memchain.rs`) names the chains that the canonical addresses add.
+
+Every instruction table is byte-identical to round 15's, and `uarch.json` differs only in the six new keys (in every configuration).
+No configuration other than the four above changes its result.
+
+The references of round 15 (the ADL-E model, the ADL-P write-back conflicts), round 14 (ICX: `aesBypassDelay`, `shaSrcBypassDelay`,
+`regLatencyOverrides`, the uop cache per set), round 13 (ZEN3's vector domains and prefetches) and
 round 12 are in [DESIGN-HISTORY.md](DESIGN-HISTORY.md), with the rounds before them.
 
 Not ported:
@@ -108,8 +118,8 @@ basic blocks, all microbench microbenchmarks, blocks of 10/100/1000 instructions
 | Boundary | Fixture | Exported by | Checked by |
 |---|---|---|---|
 | decoder output | `fixtures/decode_fixtures.jsonl.gz` (file × XED chip: hex, list of dicts) | `tools/export_decode_fixtures.py` | `crates/wuica-xed/tests/fixtures.rs`, `tests-js/decode_fixtures.mjs` |
-| instruction objects | `fixtures/generated/instr_fixtures.jsonl.gz` (8056 cases: file × configuration × options that affect them): every field of every `Instr` after `getInstructions`, `adjustLatenciesAndAddMergeUops` and `computeUopProperties`; the JSON form of `wuica_core::model::InstrList` | `tools/export_fixtures.py` | `crates/wuica-core/tests/model_fixtures.rs` (the model holds everything), builder test |
-| simulation result | `fixtures/generated/sim_fixtures.jsonl.gz` (9899 cases: file × configuration, and 8 option variants for 24 files): throughput and the detailed text output; the `-json` output for 1121 cases (and 1083 of the 9747 cases of the extra set, `docs/PORTING.md`) | `tools/export_fixtures.py` | simulator test |
+| instruction objects | `fixtures/generated/instr_fixtures.jsonl.gz` (8480 cases: file × configuration × options that affect them): every field of every `Instr` after `getInstructions`, `adjustLatenciesAndAddMergeUops` and `computeUopProperties`; the JSON form of `wuica_core::model::InstrList` | `tools/export_fixtures.py` | `crates/wuica-core/tests/model_fixtures.rs` (the model holds everything), builder test |
+| simulation result | `fixtures/generated/sim_fixtures.jsonl.gz` (10,420 cases: file × configuration, and 8 option variants for 24 files): throughput and the detailed text output; the `-json` output for 1180 cases (and 1460 of the 13,140 cases of the extra set, `docs/PORTING.md`) | `tools/export_fixtures.py` | simulator test |
 
 The fixtures in `fixtures/generated/` and the tables in `data/` are large, so they are generated rather than committed: run
 `tools/export_data.py` and `tools/export_fixtures.py` against a uiCA installation. No case has an `error` field. The unfixed
@@ -155,6 +165,8 @@ These are the places where a straightforward translation gives different results
 | entity ids (uops, fused and laminated uops, instruction instances, renamer values and lists, store-buffer entries, dependency nodes) | `u32` | created per cycle at a bounded rate (issue width, operands per uop), so at most a few 10^9 in 10^8 cycles; `sim::idx` panics past 2^32 (an error natively, a trap in WebAssembly) instead of wrapping. Unreachable in WebAssembly (4 GiB of memory) and below the work budget |
 | operands per uop (`n_in`, `n_out`) | `u16` | a uop with more than 65,535 operands is rejected ("too many operands") |
 | ports (`actual_port`, port lists) | `u8` | the configurations (`uarch.json`): far fewer than 255 ports |
+| offsets of canonical addresses (`canonical/offset.rs`) | two residues in `u64` | nothing in the reference (never reduced there); exact as long as two compared offsets differ by less than about 2^128 ("Reference" above). Coefficients of symbols are reduced modulo 2^64 in the reference too: `u64` |
+| symbols and term sets of canonical addresses | `u32` (30 bits) | created at most once or twice per instruction instance; panics past the range like the entity ids |
 | `alignmentOffset`, instruction addresses | `i64` | addresses are the offset plus code offsets (below 2^35 for 1 MiB of code over 10^8 cycles); offsets beyond ±2^62 are refused (`analyze::MAX_ALIGNMENT_OFFSET`; docs/DEVIATIONS.md). Before, i64::MAX wrapped silently |
 | `decodeErrors`, instruction counts, table indices | `u32`/`usize` | the input (at most 1 MiB of machine code in the hosts) and the tables |
 

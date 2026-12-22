@@ -103,7 +103,9 @@ changed only `ICX`: its share is that of round 11's model, and on the developmen
 77 to 84 %. Model round 15 added `ADL-E` (the E-cores of the same Core i7-12650H; 76 % of the development loops within 10 %, at
 wuica's default simulation window of 1,000 cycles as at the 3,000 cycles the fork's round was scored with; not scored on the
 held-out set) and write-back conflicts for `ADL-P` (development 87 to 88 % at 3,000 cycles, 89 % at 1,000; the held-out share
-above is round 11's model).
+above is round 11's model). Model round 16 lets a load find the store it reads from when the address is written differently, on all four
+models: chains through memory with a moving pointer or stack frame are predicted now. It moves the development shares by at most
+0.1 points and was not scored on the held-out set.
 
 Treat a prediction as an estimate to reason with, not as a measurement. It says where the limit is and whether a change
 should help; check the changes that matter with `perf`. The model assumes data in the L1 cache and perfectly predicted

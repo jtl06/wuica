@@ -17,7 +17,7 @@ These are the numbers to judge the models by. The web page quotes the held-out "
 benchmark is 1,844 hot loops from 175 open-source libraries (hashes, codecs, string functions, math kernels and more;
 hand-written intrinsics as well as auto-vectorized code), built in 11 configurations of gcc 15 and clang 22 from the x86-64
 baseline to x86-64-v4, and measured in place with performance counters on the three machines below. The libraries are split in
-two: a development part, which model rounds 11 to 14 worked from, and a held-out part. The held-out part was scored once for
+two: a development part, which model rounds 11 to 16 worked from, and a held-out part. The held-out part was scored once for
 round 11, after that round was finished, and once again for round 12, under the same rule (tune on the development part, score
 the held-out part once after the model is frozen). For round 12 it is therefore a second use of the same loops, not a fresh test;
 a further round needs loops from new libraries. Each share in the table is the share of loops predicted within 10 % of the measured cycles per iteration, at the
@@ -34,10 +34,10 @@ scored at uiCA's default simulation window of 500 cycles, the development rows o
 | | | upstream uiCA, `ICL` | 579 | 62.4% |
 | held out | ZEN3 | wuica | 558 | 71.7% |
 | | | llvm-mca 22, `znver3` | 558 | 45.2% |
-| development | ADL-E | wuica | 829 | 75.6% |
-| development | ADL-P | wuica | 874 | 88.9% |
+| development | ADL-E | wuica | 829 | 75.7% |
+| development | ADL-P | wuica | 874 | 89.0% |
 | | | llvm-mca 22, `alderlake` | 874 | 54.6% |
-| development | ICX | wuica | 1029 | 84.4% |
+| development | ICX | wuica | 1029 | 84.5% |
 | | | llvm-mca 22, `icelake-server` | 1029 | 55.6% |
 | development | ZEN3 | wuica | 961 | 77.4% |
 | | | llvm-mca 22, `znver3` | 961 | 44.8% |
@@ -46,7 +46,7 @@ How to read it:
 
 - **The window.** The held-out rows were scored at uiCA's default window of 500 cycles (the held-out part is scored only once per
   model, so they were not scored again). The development rows of wuica are at wuica's default window of 1,000 cycles, with the
-  model of round 15. "The simulation window" below has the development rows at 500, 1,000 and 3,000 cycles.
+  model of round 16. "The simulation window" below has the development rows at 500, 1,000 and 3,000 cycles.
 
 - **The machines.** ADL-P: Core i7-12650H, P-core. ADL-E: the same chip, E-core. ICX: Xeon Gold 6314U. ZEN3: Ryzen 7 7735U, a Zen 3+ laptop chip; the model
   has not been checked on a desktop or server Zen 3.
@@ -61,24 +61,27 @@ How to read it:
   error per library from 9.8 to 8.7 %. A paired bootstrap over the 63 held-out libraries gives +7.6 points, with a 95 % interval of
   +2.9 to +13.0. The development share went from 70.9 to 76.1 %. No prediction of ADL-P or ICX changed, so their rows are those of
   round 11.
-- **Round 13** corrected three things in ZEN3 that probe loops showed to be wrong ("Round 13" below), and no other model. The
+- **Round 13** corrected three things in ZEN3 that probe loops showed to be wrong ("Round 13" in [ACCURACY-HISTORY.md](ACCURACY-HISTORY.md)), and no other model. The
   held-out part was not scored a third time, so the held-out ZEN3 row is that of round 12's model. On the development part, 89 of
   the 961 predictions changed: the share within 10 % stayed at 76.1 % (76.09 to 76.05; 10 loops in, 8 out), the loops within 5 % went
   from 538 to 552 and the mean absolute error per loop from 7.6 to 7.4 %.
-- **Round 14** changed only ICX, with three mechanisms that probe loops on the Xeon Gold 6314U measured ("Round 14" below). The
+- **Round 14** changed only ICX, with three mechanisms that probe loops on the Xeon Gold 6314U measured ("Round 14" in [ACCURACY-HISTORY.md](ACCURACY-HISTORY.md)). The
   held-out part was not scored again, so the held-out ICX row is that of round 11's model. On the development part the share went
   from 77.1 to 84.3 % (per loop from 76.8 to 83.5 %; 790 to 859 of the 1,029 loops, 91 in and 22 out) and the mean absolute error
   per loop from 7.5 to 6.2 %. A paired bootstrap over the 111 development libraries gives +7.2 points, with a 95 % interval of +3.8
   to +11.2. The development loops are the ones the round worked from, so this is not a test.
-- **Round 15** added ADL-E and changed ADL-P ("Round 15" below). The held-out part was not scored for either: ADL-E has no
+- **Round 15** added ADL-E and changed ADL-P ("Round 15" in [ACCURACY-HISTORY.md](ACCURACY-HISTORY.md)). The held-out part was not scored for either: ADL-E has no
   held-out row, and the held-out ADL-P row is that of round 11's model. The round itself was scored with `-minCycles 3000`, as the
   fork's round was: 76.0 % for ADL-E and 88.3 % for ADL-P (from 86.9 % with the model before the round, at 500 cycles as at 3,000; "Round 15"
   below).
-  The development rows above are those of the same model at wuica's default window of 1,000 cycles. ADL-E's development set is the
+  At wuica's default window of 1,000 cycles the same model gives 75.6 % and 88.9 %. ADL-E's development set is the
   829 of the 874 loops whose two measurement passes on the E-core agree within 3 %.
+- **Round 16** lets a load find its store by the address instead of the way it is written ("Round 16" below), on all four models. It
+  matters for few real loops: on the development part one prediction changes on ICX, ADL-P and ADL-E and 12 on ZEN3. The held-out part
+  was not scored again.
 - **Earlier rounds' figures** in these notes (and in the sections of the rounds below) were scored at 500 cycles, the default of
   wuica then and of uiCA.
-- **The other tools' rows** (llvm-mca and upstream uiCA) were not run again for rounds 12 to 15: they do not depend on the fork's
+- **The other tools' rows** (llvm-mca and upstream uiCA) were not run again for rounds 12 to 16: they do not depend on the fork's
   model. There is no llvm-mca row for ADL-E (LLVM's `gracemont` uses the P-core's scheduling model).
 - **Before round 11** the held-out shares were 76.1 % (ADL-P), 68.0 % (ICX) and 50.7 % (ZEN3). The mean absolute error per library
   went from 8.7 to 7.3 %, from 8.5 to 6.2 % and from 12.8 to 9.8 %.
@@ -89,7 +92,7 @@ How to read it:
 ## The simulation window
 
 uiCA simulates at least 500 cycles by default (`-minCycles`) and takes the throughput from the iterations that retire within
-them. Where that window ends matters: of the 1,180 development loops, the prediction at 500 cycles is more than 3 % from the one
+them. Where that window ends matters: of the 1,180 development loops (counted with the model of round 15), the prediction at 500 cycles is more than 3 % from the one
 at 6,000 cycles for 33 loops on SKL, 73 on ADL-E, 56 on ADL-P, 114 on ICX and 60 on ZEN3; at 1,000 cycles for 14, 30, 18, 64 and
 11. wuica's default window is therefore 1,000 cycles, in every interface (the library, both command-line tools, the API and MCP
 servers, the page; `DEFAULT_MIN_CYCLES` in `crates/wuica-core/src/sim/mod.rs` and `web/js/sim-window.js`). It is a choice of
@@ -98,14 +101,14 @@ uiCA's default window and its result. Every comparison with the reference (the f
 the reference's window, 500 cycles unless the case names another. The simulation runs about twice as many cycles: predicting
 the 1,180 loops on SKL with `batch_tp` took 2.9 s of CPU time instead of 2.5 s (on the development Mac, a `check-fast` build, the loading of the tables included).
 
-The development loops at three windows (the model of round 15; within 10 %, averaged per library, and in loops):
+The development loops at three windows (the model of round 16; within 10 %, averaged per library, and in loops):
 
 | Model | Loops | 500 cycles | 1,000 cycles (default) | 3,000 cycles |
 |---|---:|---:|---:|---:|
-| ADL-E | 829 | 74.1% (609) | 75.6% (619) | 76.0% (621) |
-| ADL-P | 874 | 88.2% (776) | 88.9% (780) | 88.3% (776) |
-| ICX | 1029 | 84.3% (859) | 84.4% (861) | 85.1% (869) |
-| ZEN3 | 961 | 76.1% (719) | 77.4% (732) | 76.6% (727) |
+| ADL-E | 829 | 74.2% (610) | 75.7% (620) | 76.1% (622) |
+| ADL-P | 874 | 88.3% (777) | 89.0% (781) | 88.4% (777) |
+| ICX | 1029 | 84.4% (860) | 84.5% (862) | 85.2% (870) |
+| ZEN3 | 961 | 76.1% (719) | 77.4% (732) | 76.7% (729) |
 
 The predictions come from `crates/wuica/examples/batch_tp.rs` (`DATA_DIR ARCH [MIN_CYCLES]`; without `MIN_CYCLES`, the default
 window) at each loop's own alignment. The accuracy gate and the tables of the older test sets below stay at 500 cycles: they
@@ -303,67 +306,84 @@ model:
 - **ADL-P.** The write-back rule is about 0.3 cycles short with two 3-cycle uops beside a chain, and too slow when 3-cycle uops
   already saturate port 1.
 
-## Round 15 (current model)
+### Measured in round 16 and not modeled
 
-"Before" is the fork's `improve-r14` at `2af510d` (branch `model-r14`), "after" is `improve-r15` at `8b49ef2` (branch `model-r15`),
-whose model is that of `ea69a4a`: `8b49ef2` only adds the entry in `CHANGES.md`. Round 15 adds ADL-E and changes ADL-P; ZEN3 and
-ICX are unchanged. Each mechanism was measured with probe loops on the Core i7-12650H and checked on a batch of random loops
-generated after it was frozen; the fork's commit messages and `CHANGES.md` have the measurements. The development split was
-scored with `-minCycles 3000` (from `084ced3` on): with write-back conflicts the default window of 500 cycles can end in a
-transient. The reference's default stays 500; wuica's default window became 1,000 cycles after the round ("The simulation
-window").
+- **Pointers whose relation is set outside the loop.** With `lea rdi, [rsi+8]` before the loop, or with two pointers loaded from memory,
+  the model cannot know that `[rdi]` and `[rsi+8]` are the same address, and treats them as different. A stride in a register that is
+  set outside the loop is an unknown number too: after `add rdi, rcx` with 8 in `rcx`, `[rdi]` is not recognized as the `[rdi+8]` of the
+  iteration before.
+- **8- and 16-bit register writes** other than a constant (`mov cl, dl`, `add cl, 1`) give an unknown value.
+- **ADL-P** renames a store and a load that are written with the same index: the chip does not (`mov [rsi+rcx*8], rax` and its reload with
+  four adds: measured 9.0, predicted 4.0). **ADL-E**: the same for a read-modify-write with an index (measured 7.0, predicted 1.0 to
+  2.0). A switch (`memRenamingRulesForAll`) fixes both, but no development loop changes with it, so it is off there.
+- **ICX**: a short chain through memory takes about 1.5 cycles more than forwarding explains (one add: measured 7.5, predicted 6.0).
 
-**ADL-E** (on an E-core; the 829 development loops whose two measurement passes agree within 3 %, 111 libraries):
+## Round 16 (current model)
 
-| Step (cumulative) | Fork commit | Within 10 %, per library | per loop | MAPE |
-|---|---|---:|---:|---:|
-| ADL-P's configuration as is | | 17.8 % | 15.9 % | 29.7 % |
-| back end from throughput probes (ports synthesized from the operands; least-loaded port assignment) | `27366e1` | 58.7 % | 56.8 % | 12.2 % |
-| vector queue, scheduler, register file, ymm FP split, domain-crossing delays per direction | `6de47d2` | 67.6 % | 66.5 % | 8.5 % |
-| FP logic operations without the crossing delay; GPR-vector crossing latencies | `80cf4ea` | 67.3 % | 67.3 % | 8.2 % |
-| flags renamed as one unit; vector zero idioms take no port | `9f26f27` | 69.9 % | 69.1 % | 7.9 % |
-| round forms read their destination; FMA and other results conflict on ports A and B | `66e9311` | 70.9 % | 70.3 % | 7.8 % |
-| the same at 3,000 cycles | `66e9311` | 71.9 % | 70.9 % | 7.7 % |
-| `vpermq` / `vpermpd` and legacy `movss` / `movsd` read their destination; scalar moves are integer-domain; three write-back classes; at 3,000 cycles | `084ced3` | 76.0 % | 74.9 % | 7.1 % |
+"Before" is the fork's `improve-r15` at `8b49ef2` (branch `model-r15`), "after" is `addr-match` at `cc1d425` (branch `model-r16`; not
+pushed yet). Round 16 changes ZEN3, ICX, ADL-P and ADL-E in one way: **a load finds the store it reads from by the address, not by how the
+address is written.** Before, base, index, scale and displacement had to agree one by one, so a chain through memory was missed when
+the pointer advances between store and load, when the stack frame moves, or when one of the two uses a pointer computed by `lea`.
+Recognized now: constants added to a register and displacements (`add rdi, 8` between `[rdi+8]` and `[rdi]`), `lea`, register copies,
+sums and differences of registers, 32-bit arithmetic, sign and zero extension, `push`, `pop`, `call`, `ret`, and RIP-relative addresses.
 
-**ADL-P** (874 development loops, at 3,000 cycles): write-back conflicts on port 1 for uops with a general-purpose register result
-(`ea69a4a`): within 10 % per library 86.9 to 88.3 % (766 to 776 loops; 95 % interval of the gain +0.0 to +3.4 points), within 5 %
-636 to 653 loops, MAPE 5.0 to 4.7 %.
+Whether such a load is renamed (0 cycles) or forwarded comes from 457 probe loops on the four CPUs: ICX always forwards. ZEN3, ADL-P and ADL-E
+rename only from the latest execution of the store instruction; ZEN3 also only with at most 15 stores in between, ADL-P only with
+base + displacement addresses, ADL-E not for a read-modify-write with an index. On ZEN3 these conditions hold for every load.
+Example, cycles per iteration of `mov rax, [rdi]; add rax, 1; mov [rdi+8], rax; add rdi, 8` with a loop branch, on ICX: measured 6.6,
+before 1.4, now 6.0; with four adds instead of one: measured 9.0, before 2.0, now 9.0.
 
-The development loops are the ones the round worked from, so these are not tests; the held-out split was not scored for ADL-E or
-again for ADL-P. ADL-E has no set in the accuracy gate (it was not measured on the random loops).
+The probe loops within 10 % of the measurement (moving pointers, stack frames, widths; 148 per CPU):
 
-The numbers below are those of the accuracy gate (the held-out sets of rounds 9 and 10), which wuica reproduces exactly; 146 of
-the 7,589 ADL-P predictions changed. The shares within 10 % and within 5 % rise or stay on all four sets: the gate's numbers were
-accepted with this change.
+| | ICX | ZEN3 | ADL-P | ADL-E |
+|---|---:|---:|---:|---:|
+| before | 32 | 57 | 65 | 41 |
+| after | 73 | 101 | 106 | 62 |
 
-### ADL-P — measured on a Core i7-12650H (P-core)
+Real loops rarely need it: 4 or 5 development loops per CPU have a load with a new store. At 1,000 cycles, at each loop's own alignment
+(the rule for adopting the change was written before the first score):
+
+| Model | Loops | Within 10 %, per library | 95 % interval of the difference | Loops in / out | Predictions changed |
+|---|---:|---:|---:|---:|---:|
+| ICX | 1029 | 84.41 -> 84.48 % | +0.00 to +0.23 | 1 / 0 | 1 |
+| ZEN3 | 961 | 77.35 -> 77.35 % | 0 | 0 / 0 | 12 |
+| ADL-P | 874 | 88.91 -> 89.00 % | +0.00 to +0.25 | 1 / 0 | 1 |
+| ADL-E | 829 | 75.64 -> 75.72 % | +0.00 to +0.25 | 1 / 0 | 1 |
+
+The loop that changes on every CPU is a PNG filter (spng `defilter_sub2`, GCC -O2): measured 2.96 / 3.11 / 3.72 / 3.50 cycles on ICX / ZEN3 /
+ADL-P / ADL-E, before 1.44 / 1.27 / 1.00 / 1.46, now 3.00 / 4.50 / 3.50 / 3.50. The other 11 on ZEN3 come from the limit of 15 stores: 7
+move toward the measurement and 4 away. The development loops are the ones the change was scored on, so this is not a test; the
+held-out split was not scored.
+
+The numbers below are those of the accuracy gate (the held-out sets of rounds 9 and 10), which wuica reproduces exactly. Three of the
+22,905 predictions changed, all toward the measurement: a BHive block of OpenSSL (ZEN3 10 -> 20 cycles, measured 19.6; ICX 11 -> 12,
+measured 12.7) and one of OpenBLAS (ZEN3 2 -> 13, measured 12.5). The gate's numbers were accepted with this change.
+
+### ZEN3 — measured on a Ryzen 7 7735U (Zen 3+)
 
 | Set | Loops | Tool | ≤5% | ≤10% | ≤20% | MAPE |
 |---|---:|---|---:|---:|---:|---:|
-| random loops (holdout8) | 1923 | uiCA ADL-P, before | 83.7% | 90.8% | 97.0% | 2.6% |
-|  |  | uiCA ADL-P, after | 83.9% | 90.9% | 97.0% | 2.6% |
-| real-code blocks (bhive6) | 1837 | uiCA ADL-P, before | 89.3% | 92.1% | 94.2% | 3.5% |
-|  |  | uiCA ADL-P, after | 89.3% | 92.1% | 94.2% | 3.5% |
-| random loops (holdout7) | 1933 | uiCA ADL-P, before | 82.9% | 90.9% | 96.8% | 2.8% |
-|  |  | uiCA ADL-P, after | 83.1% | 91.1% | 96.9% | 2.8% |
-| real-code blocks (bhive5) | 1896 | uiCA ADL-P, before | 89.2% | 93.4% | 95.3% | 3.9% |
-|  |  | uiCA ADL-P, after | 89.2% | 93.5% | 95.3% | 3.9% |
+| real-code blocks (bhive6) | 1895 | uiCA ZEN3, before | 85.9% | 89.6% | 93.4% | 3.7% |
+|  |  | uiCA ZEN3, after | 85.9% | 89.7% | 93.5% | 3.7% |
+| real-code blocks (bhive5) | 1941 | uiCA ZEN3, before | 85.7% | 88.6% | 93.8% | 3.7% |
+|  |  | uiCA ZEN3, after | 85.7% | 88.7% | 93.8% | 3.6% |
+| random loops (holdout8), unchanged | 1956 | uiCA ZEN3 | 77.1% | 86.4% | 94.9% | 3.7% |
+| random loops (holdout7), unchanged | 1960 | uiCA ZEN3 | 76.2% | 85.6% | 94.9% | 3.9% |
 
-### ZEN3 and ICX
+The 21 dogfood loops (ZEN3, not gated) are unchanged: within 10 % 81.0 % (MAPE 5.1 %).
 
-Round 15 changed no prediction of these models: ZEN3's numbers are those of round 13, ICX's those of round 14.
+### ICX and ADL-P
 
-| Set | ZEN3: loops | ≤5% | ≤10% | ≤20% | MAPE | ICX: loops | ≤5% | ≤10% | ≤20% | MAPE |
+ICX changes by one block of bhive5 (1,726 to 1,727 of 1,928 loops within 10 %). ADL-P's numbers are those of round 15.
+
+| Set | ICX: loops | ≤5% | ≤10% | ≤20% | MAPE | ADL-P: loops | ≤5% | ≤10% | ≤20% | MAPE |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| random loops (holdout8) | 1956 | 77.1% | 86.4% | 94.9% | 3.7% | 1867 | 70.9% | 86.0% | 98.3% | 3.6% |
-| real-code blocks (bhive6) | 1895 | 85.9% | 89.6% | 93.4% | 3.7% | 1869 | 81.6% | 88.3% | 96.3% | 3.3% |
-| random loops (holdout7) | 1960 | 76.2% | 85.6% | 94.9% | 3.9% | 1879 | 71.0% | 85.8% | 97.8% | 3.9% |
-| real-code blocks (bhive5) | 1941 | 85.7% | 88.6% | 93.8% | 3.7% | 1928 | 82.1% | 89.5% | 97.0% | 3.0% |
+| random loops (holdout8) | 1867 | 70.9% | 86.0% | 98.3% | 3.6% | 1923 | 83.9% | 90.9% | 97.0% | 2.6% |
+| real-code blocks (bhive6) | 1869 | 81.6% | 88.3% | 96.3% | 3.3% | 1837 | 89.3% | 92.1% | 94.2% | 3.5% |
+| random loops (holdout7) | 1879 | 71.0% | 85.8% | 97.8% | 3.9% | 1933 | 83.1% | 91.1% | 96.9% | 2.8% |
+| real-code blocks (bhive5) | 1928 | 82.1% | 89.6% | 97.0% | 3.0% | 1896 | 89.2% | 93.5% | 95.3% | 3.9% |
 
-The 21 dogfood loops (ZEN3, not gated): within 10 % 81.0 % (MAPE 5.1 %).
-
-## Rounds 6 to 14
+## Rounds 6 to 15
 
 The results, changes and method of each earlier round are in [ACCURACY-HISTORY.md](ACCURACY-HISTORY.md).
 

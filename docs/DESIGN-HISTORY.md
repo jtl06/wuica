@@ -1,7 +1,7 @@
-# The reference in model rounds 7 to 14
+# The reference in model rounds 7 to 15
 
 What each earlier model round added to the reference and where it is ported, as written at the time. The current reference
-(round 15) is described in [DESIGN.md](DESIGN.md#reference).
+(round 16) is described in [DESIGN.md](DESIGN.md#reference).
 
 On the branch `model-r7`, the reference is the fork's branch `improve-r7`, with the model at `f4a7868`: the model changes of
 round 7 (see docs/ACCURACY.md) on top of `improve-r6` (`21b0b17`), which merged the round-6 model with `crash-fixes`. Its data
@@ -103,3 +103,52 @@ On the branch `model-r14`, the reference is the fork's branch `improve-r14` at `
 
 Every instruction table is byte-identical to round 13's; `uarch.json` differs in the six new keys (in every configuration) and in
 ICX's `schedulerQueues`. No configuration other than ICX changes its result.
+
+On the branch `model-r15`, the reference is the fork's branch `improve-r15` at `8b49ef2` (the changes of round 15 on top of
+`improve-r14`; the model at `ea69a4a`, `8b49ef2` only adds the entry in `CHANGES.md`). Round 15 adds a configuration, **ADL-E**
+(Alder Lake E-cores, Gracemont), and changes ADL-P; both were measured with probe loops on the Core i7-12650H (`docs/ACCURACY.md`,
+"Round 15"). ADL-E is a deep copy of ADL-P with Gracemont's back end: 15 ports (`0`-`9`, `A`-`E`; ALU `0 1 5 6`, loads `2 3`, store
+address `7 8`, store data `4 9`, vector `A B C`, taken branches `D`), issue width 5, ROB 256, scheduler queues of 44 (ALU), 44
+(loads) and 91 (vector) entries, an FP queue of 26 and a vector register file of 189 (parameters of earlier rounds), and an
+instruction table whose ports the fork's `convertXML.py` synthesizes (uops.info's ADL-E data has none; `gmPortTable`,
+`gmSplitWideAB`, read only there). New parameters, off by default:
+- `domainBypassDelayMap` (ADL-E: floating-point to integer 2 after `MULP*`, 0 after `AND*`, `OR*`, `XOR*`, 3 otherwise) with
+  `scalarMoveIntDomain` (ADL-E): when a vector instruction of one domain (`vectorDomain`) reads the value of an instruction of
+  another, the first entry for the two domains whose prefix starts the producer's mnemonic (without one leading V) adds its cycles;
+  not for a load uop as producer or a store-data uop as consumer. With `scalarMoveIntDomain`, `MOVSS` / `MOVSD` between vector
+  registers count as integer-domain operations. Separate from `domainBypassDelay` (ZEN3). `sim/prep.rs` (the domain and the
+  delays per instruction, `InstrInfo::map_domain` and `map_delay`; `is_scalar_vec_move`), `sim/scheduler.rs`
+  (`get_ready_for_dispatch_cycle`);
+- `gprVecLatencyOverrides` (ADL-E: `MOVQ`, `MOVD`, `PINSRD`, `PEXTRD`, `CVTSI2SS` and others): the latency between a
+  general-purpose register operand and a vector register operand of these instruction strings (the last entry for a string
+  counts); `instr_builder.rs`, with `regLatencyOverrides`;
+- `gmFlagMerge` (ADL-E: `INC`, `DEC`, `ROL`, `ROR`, `BT`, `CLC`, `STC`, `CMC`, `SAHF`, `ADCX`, `ADOX`): the flags are renamed as one
+  unit, so these instructions, where they do not write every status flag, also read the flags they leave and pass them on (1
+  cycle); their registers reach the new flag group with their latency to the flags. Their two-uop register forms split into a
+  register uop and a flags uop. `instr_builder.rs` (the operands and latencies; the split in `compute_uop_properties`);
+- `gmZeroIdiomNoPort` (ADL-E: `XORPS`, `PXOR`, `PSUB*` and their VEX forms): the same-register forms take no port;
+  `gmDestFalseDep` (ADL-E: `ROUNDPS`/`PD` and the register-source `VPERMQ` / `VPERMPD`): the destination is also an input, with
+  the largest latency into it; `movssMergeLatency` (ADL-E: 1): legacy `MOVSS` / `MOVSD` between registers read their destination
+  with that latency (the destination becomes the last input). All in `instr_builder.rs`;
+- `wbConflictPorts` (ADL-E `AB`, ADL-P `1`) with `wbFmaOnly`, `wbLatClasses` (ADL-E) and `wbGprOnly` (ADL-P): on these ports a
+  uop is not dispatched in a cycle in which its result would arrive in the same cycle as that of an earlier uop of the port; the
+  oldest ready uop without a conflict goes instead (from the sorted ready queue, or the divider's). The result cycle is the
+  dispatch cycle plus the largest latency of the uop (with `wbGprOnly`: of its general-purpose register results only; a uop
+  without one takes part in no conflict). With `wbFmaOnly`, only results of different classes conflict: FMA uops (`VFM*`,
+  `VFNM*`) and the others, and with `wbLatClasses` the others split into 1-cycle and longer results. A stack-sync uop has a
+  1-cycle result. The claims of earlier cycles are dropped every 64 cycles. `sim/prep.rs` (`PropInfo::wb_lat`, `wb_gpr_lat`;
+  `is_fma`), `sim/scheduler.rs` (`dispatch_uops`);
+- `portAssignment` `'leastLoaded'` (ADL-E): the least-loaded port at issue, the policy of ZEN3; `sim/scheduler.rs` takes the
+  same path.
+
+Where ADL-E needed code beyond the parameters: its `fastAddBypassDelay` is `null` in `uarch.json` (the reference tests it only for
+truth), so the field is an `Option` in `config.rs`; `gmPortTable` and `gmSplitWideAB` are kept in the configuration so that it is
+written back as read. Everywhere the other configurations are listed by hand, ADL-E is added: the menus and names
+(`web/js/archs.js`, `packages/wuica/lib/archs.js`: "Alder Lake E-core", 2021, after ADL-P), the extensions it lacks
+(`caveats.js`: AMX, AVX-512, TSX, as ADL-P), llvm-mca's CPU (`web/js/mca.js`: `gracemont`, which uses LLVM's Alder Lake P-core
+model), the fuzzers' CPU lists and the tests that count the CPUs (16 now). The accuracy gate has no ADL-E sets (it was not
+measured on the gate's random loops).
+
+Every instruction table of round 14 is byte-identical in round 15; ADL-E's table is new, and `uarch.json` differs in the new keys
+(in every configuration), the new ADL-E configuration and ADL-P's two write-back values. No configuration other than ADL-E and
+ADL-P changes its result.

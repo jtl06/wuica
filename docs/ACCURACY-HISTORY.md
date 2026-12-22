@@ -1,7 +1,67 @@
-# Accuracy of the experimental models: rounds 6 to 14
+# Accuracy of the experimental models: rounds 6 to 15
 
 The results, changes and method of the model rounds before the current one, as they were written at the time. The current
 numbers, the policy and the known errors are in [ACCURACY.md](ACCURACY.md).
+
+## Round 15
+
+"Before" is the fork's `improve-r14` at `2af510d` (branch `model-r14`), "after" is `improve-r15` at `8b49ef2` (branch `model-r15`),
+whose model is that of `ea69a4a`: `8b49ef2` only adds the entry in `CHANGES.md`. Round 15 adds ADL-E and changes ADL-P; ZEN3 and
+ICX are unchanged. Each mechanism was measured with probe loops on the Core i7-12650H and checked on a batch of random loops
+generated after it was frozen; the fork's commit messages and `CHANGES.md` have the measurements. The development split was
+scored with `-minCycles 3000` (from `084ced3` on): with write-back conflicts the default window of 500 cycles can end in a
+transient. The reference's default stays 500; wuica's default window became 1,000 cycles after the round ("The simulation
+window").
+
+**ADL-E** (on an E-core; the 829 development loops whose two measurement passes agree within 3 %, 111 libraries):
+
+| Step (cumulative) | Fork commit | Within 10 %, per library | per loop | MAPE |
+|---|---|---:|---:|---:|
+| ADL-P's configuration as is | | 17.8 % | 15.9 % | 29.7 % |
+| back end from throughput probes (ports synthesized from the operands; least-loaded port assignment) | `27366e1` | 58.7 % | 56.8 % | 12.2 % |
+| vector queue, scheduler, register file, ymm FP split, domain-crossing delays per direction | `6de47d2` | 67.6 % | 66.5 % | 8.5 % |
+| FP logic operations without the crossing delay; GPR-vector crossing latencies | `80cf4ea` | 67.3 % | 67.3 % | 8.2 % |
+| flags renamed as one unit; vector zero idioms take no port | `9f26f27` | 69.9 % | 69.1 % | 7.9 % |
+| round forms read their destination; FMA and other results conflict on ports A and B | `66e9311` | 70.9 % | 70.3 % | 7.8 % |
+| the same at 3,000 cycles | `66e9311` | 71.9 % | 70.9 % | 7.7 % |
+| `vpermq` / `vpermpd` and legacy `movss` / `movsd` read their destination; scalar moves are integer-domain; three write-back classes; at 3,000 cycles | `084ced3` | 76.0 % | 74.9 % | 7.1 % |
+
+**ADL-P** (874 development loops, at 3,000 cycles): write-back conflicts on port 1 for uops with a general-purpose register result
+(`ea69a4a`): within 10 % per library 86.9 to 88.3 % (766 to 776 loops; 95 % interval of the gain +0.0 to +3.4 points), within 5 %
+636 to 653 loops, MAPE 5.0 to 4.7 %.
+
+The development loops are the ones the round worked from, so these are not tests; the held-out split was not scored for ADL-E or
+again for ADL-P. ADL-E has no set in the accuracy gate (it was not measured on the random loops).
+
+The numbers below are those of the accuracy gate (the held-out sets of rounds 9 and 10), which wuica reproduces exactly; 146 of
+the 7,589 ADL-P predictions changed. The shares within 10 % and within 5 % rise or stay on all four sets: the gate's numbers were
+accepted with this change.
+
+### ADL-P — measured on a Core i7-12650H (P-core)
+
+| Set | Loops | Tool | ≤5% | ≤10% | ≤20% | MAPE |
+|---|---:|---|---:|---:|---:|---:|
+| random loops (holdout8) | 1923 | uiCA ADL-P, before | 83.7% | 90.8% | 97.0% | 2.6% |
+|  |  | uiCA ADL-P, after | 83.9% | 90.9% | 97.0% | 2.6% |
+| real-code blocks (bhive6) | 1837 | uiCA ADL-P, before | 89.3% | 92.1% | 94.2% | 3.5% |
+|  |  | uiCA ADL-P, after | 89.3% | 92.1% | 94.2% | 3.5% |
+| random loops (holdout7) | 1933 | uiCA ADL-P, before | 82.9% | 90.9% | 96.8% | 2.8% |
+|  |  | uiCA ADL-P, after | 83.1% | 91.1% | 96.9% | 2.8% |
+| real-code blocks (bhive5) | 1896 | uiCA ADL-P, before | 89.2% | 93.4% | 95.3% | 3.9% |
+|  |  | uiCA ADL-P, after | 89.2% | 93.5% | 95.3% | 3.9% |
+
+### ZEN3 and ICX
+
+Round 15 changed no prediction of these models: ZEN3's numbers are those of round 13, ICX's those of round 14.
+
+| Set | ZEN3: loops | ≤5% | ≤10% | ≤20% | MAPE | ICX: loops | ≤5% | ≤10% | ≤20% | MAPE |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| random loops (holdout8) | 1956 | 77.1% | 86.4% | 94.9% | 3.7% | 1867 | 70.9% | 86.0% | 98.3% | 3.6% |
+| real-code blocks (bhive6) | 1895 | 85.9% | 89.6% | 93.4% | 3.7% | 1869 | 81.6% | 88.3% | 96.3% | 3.3% |
+| random loops (holdout7) | 1960 | 76.2% | 85.6% | 94.9% | 3.9% | 1879 | 71.0% | 85.8% | 97.8% | 3.9% |
+| real-code blocks (bhive5) | 1941 | 85.7% | 88.6% | 93.8% | 3.7% | 1928 | 82.1% | 89.5% | 97.0% | 3.0% |
+
+The 21 dogfood loops (ZEN3, not gated): within 10 % 81.0 % (MAPE 5.1 %).
 
 ## Round 14
 

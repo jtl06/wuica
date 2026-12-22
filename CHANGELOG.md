@@ -5,6 +5,19 @@ What changed for a user of the page, the npm package and the API. The model's hi
 
 ## Unreleased
 
+- **Chains through memory with a moving address are predicted** on `ZEN3`, `ICX`, `ADL-P` and `ADL-E`. A load used to find an earlier
+  store only if both wrote the address the same way. Now they are matched by the address itself: `[rdi]` after `add rdi, 8` is the
+  `[rdi+8]` that the iteration before stored to. Constants added to a pointer or an index, `lea`, copies and sums of registers, sign
+  and zero extension, `push`, `pop`, `call`, `ret` and `sub rsp`, and RIP-relative addresses are followed. A loop that reads what an
+  earlier iteration wrote (`a[i+1] = a[i] + 1`) goes from 1.4 to 6.0 cycles on `ICX`, measured 6.6. Most loops have no such chain and
+  keep their prediction: of about 900 real loops per CPU, one changes on `ICX`, `ADL-P` and `ADL-E` and 12 on `ZEN3`.
+  - Pointers whose relation is set up outside the loop are still treated as different: with `lea rdi, [rsi+8]` before the loop, wuica
+    does not see that `[rdi]` and `[rsi+8]` are one address.
+  - The 12 models from Sandy Bridge to Rocket Lake are unchanged on purpose: they are uiCA's own.
+  - The critical path says when an edge goes back two or more iterations ("2 iterations before").
+- **A block with `rdrand` no longer takes half a minute** on `SKL`, `KBL` and `CFL`, whose data give the instruction thousands of
+  uops: 33 s became 0.6 s on `SKL`, with the same result. The API server stopped such a request after 10 s; it now
+  answers it, except on `KBL`, where the block needs more memory than the server allows.
 - **A chain through memory is named.** When a loop's throughput is set by a value that goes through memory from one iteration
   to the next (a store that a later load reads), the report has a `Memory chain:` line with its cycles per iteration, the
   address and the instructions on it. uiCA's own lines are unchanged. It is also in `insights.memoryChains` (`-json`, the
