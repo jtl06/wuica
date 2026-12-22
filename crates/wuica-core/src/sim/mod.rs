@@ -315,6 +315,8 @@ pub(crate) struct LamCounts {
     pub extra_slots: u8,
     /// `unsplitPairs`: it needs at least two slots
     pub pair: bool,
+    /// `vecRegMap`: one of its uops takes a vector register
+    pub takes_vec: bool,
 }
 
 /// What a fused uop holds from issue to retirement ([`prep::Prep::fused_holds`]).
@@ -323,7 +325,8 @@ pub(crate) struct Holds {
     /// entries of the load buffer and of the store buffer
     pub loads: u16,
     pub stores: u16,
-    /// registers of the vector and of the general-purpose register file (0 or 1 each)
+    /// registers of the vector and of the general-purpose register file (0 or 1 each; with `vecRegMap`, `vec` tells whether the fused uop
+    /// changes the map)
     pub vec: u8,
     pub gpr: u8,
 }

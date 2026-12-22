@@ -1115,10 +1115,20 @@ fn known_instr(
         lat_data = Cow::Owned(l);
     }
     let first_word = entry.string.split(' ').next().unwrap_or("");
-    if same_reg && config.gm_zero_idiom_no_port.iter().any(|m| m == first_word) {
+    // (without vecRegMap also with a memory operand, which is wrong, and not with another destination: the configurations with that
+    // behavior are left as they are)
+    let mut sources = d.reg_operands.iter().filter(|(n, _)| rw(d, n).contains('R')).map(|(_, r)| r);
+    let zero_idiom = match sources.next() {
+        Some(first) if config.vec_reg_map => d.mem_operands.is_empty() && sources.all(|r| r == first),
+        _ => same_reg && !config.vec_reg_map,
+    };
+    if zero_idiom && config.gm_zero_idiom_no_port.iter().any(|m| m == first_word) {
         // gmZeroIdiomNoPort
         uops = 0;
         port_data = Ports::New(Dict::new());
+        if !same_reg {
+            lat_data = Cow::Owned(LatData::default());
+        }
     }
     if same_reg {
         uops = perf.uops_sr.unwrap_or(uops);

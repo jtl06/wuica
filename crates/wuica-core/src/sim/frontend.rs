@@ -186,6 +186,12 @@ pub(crate) struct RegFiles {
     pub gpr_frees: VecDeque<(i64, i64)>,
     /// `ReorderBuffer.clock`: the cycle of its last `cycle` (-1 before the first)
     pub clock: i64,
+    /// `vecRegMap`: the physical register of each register name (NONE: zero), the number of names that point to each physical register,
+    /// the unused numbers, and what the fused uops in flight release when they retire (fused uop, physical register)
+    map: [u32; 32],
+    refs: Vec<u32>,
+    unused: Vec<u32>,
+    releases: VecDeque<(u32, u32)>,
     /// entries of the load and store buffers in use (`loadBufferSize`, `storeBufferSize`)
     pub n_loads: i64,
     pub n_stores: i64,
@@ -195,14 +201,78 @@ impl RegFiles {
     pub fn new(cfg: &crate::config::UArchConfig) -> RegFiles {
         RegFiles {
             enabled: cfg.vec_reg_file_size.is_some() || cfg.gpr_reg_file_size.is_some(),
-            n_vec: 0,
+            n_vec: if cfg.vec_reg_map { 16 } else { 0 },
             n_gpr: 0,
+            map: std::array::from_fn(|i| if i < 16 { i as u32 } else { NONE }),
+            refs: vec![1; 16],
+            unused: vec![],
+            releases: VecDeque::new(),
             vec_frees: VecDeque::new(),
             gpr_frees: VecDeque::new(),
             clock: -1,
             n_loads: 0,
             n_stores: 0,
         }
+    }
+
+    /// a new physical vector register (`vecRegMap`)
+    fn alloc_vec(&mut self) -> u32 {
+        self.n_vec += 1;
+        match self.unused.pop() {
+            Some(r) => {
+                self.refs[r as usize] = 1;
+                r
+            }
+            None => {
+                self.refs.push(1);
+                self.refs.len() as u32 - 1
+            }
+        }
+    }
+
+    /// `vecRegMap`: a uop of the fused uop `fused` is issued, which does `v` to the map
+    #[inline(never)]
+    fn rename_vec(&mut self, fused: u32, v: super::prep::VecRegUse, eliminated: bool) {
+        for _ in 0..v.internal {
+            let r = self.alloc_vec();
+            self.releases.push_back((fused, r));
+        }
+        if v.dest >= 32 {
+            return;
+        }
+        let new = if eliminated && v.src < 32 {
+            let r = self.map[v.src as usize];
+            if r != NONE {
+                self.refs[r as usize] += 1;
+            }
+            r
+        } else if v.zero {
+            NONE
+        } else {
+            self.alloc_vec()
+        };
+        let old = std::mem::replace(&mut self.map[v.dest as usize], new);
+        if old != NONE {
+            self.releases.push_back((fused, old));
+        }
+    }
+
+    /// `vecRegMap`: the fused uop retires; returns the number of registers that become free
+    #[inline(never)]
+    fn retire_vec(&mut self, fused: u32) -> i64 {
+        let mut n = 0;
+        while let Some(&(f, r)) = self.releases.front() {
+            if f != fused {
+                break;
+            }
+            self.releases.pop_front();
+            self.refs[r as usize] -= 1;
+            if self.refs[r as usize] == 0 {
+                self.unused.push(r);
+                n += 1;
+            }
+        }
+        n
     }
 
     /// `heappush(pendingFrees, (cycle, ...))` of `n` registers of one kind
@@ -1334,14 +1404,21 @@ impl<'a> Sim<'a> {
             let c = r.clock + 1;
             r.n_vec -= RegFiles::release(&mut r.vec_frees, c);
             r.n_gpr -= RegFiles::release(&mut r.gpr_frees, c);
-            if self.cfg.vec_reg_file_size.is_some_and(|s| r.n_vec + w > s) {
+            // (vecRegMap: a group in which no uop takes a vector register does not wait for one)
+            if self.cfg.vec_reg_file_size.is_some_and(|s| r.n_vec + w > s) && (!self.cfg.vec_reg_map || self.group_takes_vec()) {
                 return true;
             }
+            let r = &self.regs;
             if self.cfg.gpr_reg_file_size.is_some_and(|s| r.n_gpr + w > s) {
                 return true;
             }
         }
         false
+    }
+
+    /// `vecRegMap`: whether one of the next uops takes a vector register
+    fn group_takes_vec(&self) -> bool {
+        self.idq.iter().take(self.cfg.issue_width as usize).any(|&lam| self.lams[lam as usize].counts.takes_vec)
     }
 
     /// `storeForwardFailCommit`: a fused uop with stores retires
@@ -1382,8 +1459,9 @@ impl<'a> Sim<'a> {
                 }
                 if self.regs.enabled {
                     // (the kinds counted when the uop was issued: eliminated and the properties do not change after that)
-                    if holds.vec != 0 {
-                        RegFiles::schedule(&mut self.regs.vec_frees, clock + 1 + self.cfg.vec_reg_free_delay, 1);
+                    let n_vec = if self.cfg.vec_reg_map && holds.vec != 0 { self.regs.retire_vec(fused) } else { holds.vec as i64 };
+                    if n_vec != 0 {
+                        RegFiles::schedule(&mut self.regs.vec_frees, clock + 1 + self.cfg.vec_reg_free_delay, n_vec);
                     }
                     if holds.gpr != 0 {
                         RegFiles::schedule(&mut self.regs.gpr_frees, clock + 1 + self.cfg.gpr_reg_free_delay, 1);
@@ -1411,7 +1489,14 @@ impl<'a> Sim<'a> {
             let holds = self.fused[fused as usize].holds;
             self.regs.n_loads += holds.loads as i64;
             self.regs.n_stores += holds.stores as i64;
-            self.regs.n_vec += holds.vec as i64;
+            if !self.cfg.vec_reg_map {
+                self.regs.n_vec += holds.vec as i64;
+            } else if holds.vec != 0 {
+                for u in range {
+                    let uop = &self.uops[u as usize];
+                    self.regs.rename_vec(fused, self.prep.props[uop.prop as usize].vreg, uop.eliminated);
+                }
+            }
             self.regs.n_gpr += holds.gpr as i64;
         }
     }

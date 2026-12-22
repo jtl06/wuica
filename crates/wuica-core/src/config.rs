@@ -357,6 +357,12 @@ pub struct UArchConfig {
     /// VPMULLD, or the two shuffles of VPHADDD)
     #[serde(rename = "internalUopAllocatesReg", default)]
     pub internal_uop_allocates_reg: bool,
+    /// the vector register file as a map with reference counts: `vecRegFileSize` includes the 16 architectural registers. Each macro-op with
+    /// a vector result takes a register, whether the program sees the result or not; eliminated moves and zeroing idioms take none; a
+    /// register is free when the last register name that points to it has been overwritten and the overwriting instruction has
+    /// retired (`vecRegMap`; replaces `splitLoadAllocatesReg` and `internalUopAllocatesReg`)
+    #[serde(rename = "vecRegMap", default)]
+    pub vec_reg_map: bool,
     /// scheduler queues: (ports, size); a uop that waits in the scheduler counts toward the first queue whose ports contain the port
     /// it was assigned at issue, and issue stops when a queue has no room for a full issue group (`schedulerQueues`)
     #[serde(rename = "schedulerQueues", default)]

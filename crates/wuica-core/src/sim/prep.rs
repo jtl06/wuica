@@ -220,6 +220,78 @@ pub(crate) struct PropInfo {
     pub budget: BudgetCost,
     /// its dispatch has a further effect (`Sim::dispatch_effects`)
     pub dispatch_effects: bool,
+    /// see `vecRegMap`
+    pub vreg: VecRegUse,
+}
+
+/// what a uop does to the map of the vector registers (`vecRegMap`); `NO_VREG`: no register
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct VecRegUse {
+    /// the register that it writes
+    pub dest: u8,
+    /// its first vector source (of a move that can be eliminated)
+    pub src: u8,
+    /// a zeroing idiom
+    pub zero: bool,
+    /// (first uop of an instruction) macro-ops of the instruction with a vector result that no register name gets
+    pub internal: u8,
+    /// it takes a register (not an idiom, and not a move that can be eliminated)
+    pub takes: bool,
+}
+pub(crate) const NO_VREG: u8 = 255;
+
+impl VecRegUse {
+    fn changes_map(&self) -> bool {
+        self.dest != NO_VREG || self.internal != 0
+    }
+}
+
+/// the number of an XMM, YMM or ZMM register
+fn vec_reg_number(reg: &str) -> u8 {
+    match reg.get(1..3) {
+        Some("MM") => reg.get(3..).and_then(|n| n.parse().ok()).unwrap_or(NO_VREG),
+        _ => NO_VREG,
+    }
+}
+
+fn vec_reg_use(config: &UArchConfig, list: &InstrList, instr: &Instr, p: &UopProperties) -> VecRegUse {
+    let mut u = VecRegUse { dest: NO_VREG, src: NO_VREG, zero: false, internal: 0, takes: false };
+    if !config.vec_reg_map {
+        return u;
+    }
+    let number = |&o: &OpId| match list.operands.get(o as usize) {
+        Some(Operand::Reg { reg, .. }) => vec_reg_number(reg),
+        _ => NO_VREG,
+    };
+    let vec = |&n: &u8| n != NO_VREG;
+    u.dest = p.output_operands.iter().map(number).find(vec).unwrap_or(NO_VREG);
+    u.src = instr.input_reg_operands.iter().map(number).find(vec).unwrap_or(NO_VREG);
+    let name = instr.instr_str.split([' ', '_']).next().unwrap_or("");
+    let mut sources = instr.input_reg_operands.iter().map(number).filter(vec);
+    let first = sources.next();
+    // (the uop of an idiom without a port has no operands: gmZeroIdiomNoPort)
+    let dest = if u.dest == NO_VREG && p.is_first_uop_of_instr {
+        instr.output_reg_operands.iter().map(number).find(vec).unwrap_or(NO_VREG)
+    } else {
+        u.dest
+    };
+    u.zero = dest != NO_VREG
+        && instr.input_mem_operands.is_empty()
+        && sources.all(|n| Some(n) == first)
+        && config.gm_zero_idiom_no_port.iter().any(|x| x == name);
+    if u.zero {
+        u.dest = dest;
+    }
+    if p.is_first_uop_of_instr {
+        // the uops with a vector result: those on the ports of the FP scheduler
+        let on_fp = |q: &UopProperties| q.possible_ports.iter().flatten().any(|p| config.fp_scheduler_ports.contains(p.as_str()));
+        let no_mem = |q: &&UopProperties| !(q.is_load_uop || q.is_store_address_uop || q.is_store_data_uop);
+        let n = instr.uop_properties_list.iter().filter(no_mem).filter(|q| on_fp(q)).count();
+        let visible = !(instr.output_reg_operands.is_empty() && instr.output_flag_operands.is_empty());
+        u.internal = n.saturating_sub(visible as usize).min(200) as u8;
+    }
+    u.takes = u.internal > 0 || u.dest != NO_VREG && !u.zero && !instr.may_be_eliminated;
+    u
 }
 
 /// `Scheduler.getBudgetCosts` (`vecMemBudget`): what a uop takes from the two accounts, and the account it waits for (None: it does
@@ -932,6 +1004,7 @@ impl Prep {
             c.loads += prop.has(pf::LOAD) as u16;
             c.stores += prop.has(pf::STORE_DATA) as u16;
             c.mem_ops += (prop.port_mask & self.mem_ops_mask != 0) as u16;
+            c.takes_vec |= prop.vreg.takes;
         }
         if let Some(prop) = uops.first().map(|u| &self.props[u.prop as usize]).filter(|p| p.has(pf::FIRST)) {
             let info = &self.info[prop.instr as usize];
@@ -951,6 +1024,8 @@ impl Prep {
             let prop = &self.props[u.prop as usize];
             h.loads += prop.has(pf::LOAD) as u16;
             h.stores += prop.has(pf::STORE_DATA) as u16;
+            // (vecRegMap: also an eliminated move changes the map)
+            h.vec |= prop.vreg.changes_map() as u8;
             if u.eliminated {
                 continue;
             }
@@ -1248,6 +1323,7 @@ impl Prep {
                     || (p.is_load_uop && config.split_load_cycles != 0 && instr.split_load_pattern.is_some())
                     || (config.folded_shift_port_cycles != 0 && flags & pf::FOLD_SHIFT != 0)
                     || (config.slow_256bit_mem_acc && flags & pf::M256 != 0),
+                vreg: vec_reg_use(config, list, instr, p),
             })
         };
 
@@ -1334,6 +1410,7 @@ impl Prep {
                 bypass: false,
                 budget: budget_cost(config, &instr.instr_str, ss_flags, 0, 1, alu_mask != 0 && alu_mask & !p015 == 0),
                 dispatch_effects: false,
+                vreg: VecRegUse { dest: NO_VREG, src: NO_VREG, zero: false, internal: 0, takes: false },
             });
 
             let (lam_start, fused_start) = (idx(group_lams.len()), idx(group_fused.len()));
