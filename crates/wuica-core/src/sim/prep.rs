@@ -627,7 +627,8 @@ fn port_list_of<S: AsRef<str>>(names: &[S]) -> PortList {
 pub(crate) struct Prep {
     /// the ports 0, 1 and 5, as a mask of port indices
     pub p015: u32,
-    /// the accounts and the order of the ports of `vecMemBudget` are needed
+    /// the order of the ports of `vecMemBudget` (the memory ports first) is needed: a uop waits for one of its accounts or for the one of
+    /// `vecStoreBudget`
     pub uses_budget: bool,
     /// `memOpsPerGroup`: the mask of the load ports (0 without that rule)
     pub mem_ops_mask: u32,
@@ -1535,7 +1536,8 @@ impl Prep {
             p015,
             // (if no uop waits for an account, the budget changes nothing, except with gprReadPorts: the budget's order of the ports then
             // decides whose registers are read)
-            uses_budget: props.iter().any(|p| p.budget.waits_for.is_some()) || (config.vec_mem_budget != 0 && config.gpr_read_ports != 0),
+            uses_budget: config.vec_mem_budget != 0
+                && (config.gpr_read_ports != 0 || props.iter().any(|p| p.budget.waits_for.is_some() || p.budget128.1)),
             group_lams,
             group_fused,
             port_lists,
