@@ -1054,7 +1054,7 @@ impl Prep {
             c.mem_ops += (prop.port_mask & self.mem_ops_mask != 0) as u16;
             c.takes_vec |= prop.vreg.takes;
         }
-        if let Some(prop) = uops.first().map(|u| &self.props[u.prop as usize]).filter(|p| p.has(pf::FIRST)) {
+        if let Some(prop) = uops.first().map(|u| &self.props[u.prop as usize]).filter(|p| p.has(pf::FIRST) && !p.has(pf::STACK_SYNC)) {
             let info = &self.info[prop.instr as usize];
             c.extra_slots = info.extra_issue_slots as u8;
             c.pair = info.is_unsplit_pair;
