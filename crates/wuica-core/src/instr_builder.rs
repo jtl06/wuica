@@ -1270,6 +1270,19 @@ fn known_instr(
         }
         lat_data.to_mut().set(instr_input_reg_operands[0].0, instr_output_reg_operands[0].0, None, 1);
     }
+    if config.renamer_immediate_limit > 0
+        && d.iform == "MOV_GPRv_IMMz"
+        && instr_output_reg_operands.len() == 1
+        && entry.string.starts_with("MOV (R64") {
+        // C7 /0 id: the immediate is the last four bytes
+        let n = d.opcode.len();
+        let bytes: Vec<u8> = (n - 8..n).step_by(2).map(|i| u8::from_str_radix(&d.opcode[i..i + 2], 16).unwrap()).collect();
+        let imm = i64::from(i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
+        if -config.renamer_immediate_limit <= imm && imm < config.renamer_immediate_limit {
+            uops = 0;
+            port_data = Ports::New(Dict::new());
+        }
+    }
     let lat_data: &LatData = &lat_data;
 
     let mut input_reg_operands = Vec::new();
