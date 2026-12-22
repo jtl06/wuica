@@ -260,6 +260,11 @@ pub struct UArchConfig {
     /// ports (loads and store addresses; a read-modify-write is one; `memOpsPerGroup`)
     #[serde(rename = "memOpsPerGroup", default)]
     pub mem_ops_per_group: i64,
+    /// if true: some instructions of one fused micro-op without vector registers take two issue slots, both in the same cycle: those
+    /// whose memory operand has a base and an index register, except loads by MOVZX and by 32- or 64-bit MOV, prefetches and NOP;
+    /// read-modify-writes; and CMOVcc from memory (`twoSlotIndexedMem`)
+    #[serde(rename = "twoSlotIndexedMem", default)]
+    pub two_slot_indexed_mem: bool,
     /// if not empty: a micro-op whose ports are all load ports gets the one used least so far in its issue group, without regard to
     /// the micro-ops that already wait; this port wins a tie, then the one not used for the longest time (`aguGroupPort`)
     #[serde(rename = "aguGroupPort", default)]

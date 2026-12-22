@@ -75,6 +75,11 @@ pub(crate) struct MemAddrInfo {
     pub disp: Option<i64>,
 }
 
+/// whether a MOV from memory writes an 8- or 16-bit register
+fn is_narrow_load(s: &str) -> bool {
+    s.contains("R8") || s.contains("R16")
+}
+
 /// `possiblePorts == [...]` tests of the port assignment
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum PortList {
@@ -400,6 +405,8 @@ pub(crate) struct InstrInfo {
     pub uops_ms: i64,
     pub pos_nominal_opcode: i64,
     pub op_cache_fields: i64,
+    /// issue slots besides those of the fused uops (`twoSlotIndexedMem`)
+    pub extra_issue_slots: i64,
     /// takes two op slots in an op-cache entry whatever its number of macro-ops, and its 32-bit fields there (`opCacheSets`)
     pub op_cache_two_slots: bool,
     pub op_cache_miss_fields: i64,
@@ -1114,6 +1121,22 @@ impl Prep {
                     }
                 }
             }
+            let mut extra_issue_slots = 0;
+            let has_mem = !(instr.input_mem_operands.is_empty() && instr.output_mem_operands.is_empty());
+            if config.two_slot_indexed_mem && instr.retire_slots <= 1 && has_mem {
+                let is_vector = in_regs.iter().chain(out_regs.iter()).any(|r| keys.info[r.0 as usize].has_mm);
+                // MOVZX and 32- and 64-bit MOV only load; MOVSX, MOVSXD and 8- and 16-bit MOV also have the ALU part of a load-op
+                let plain_load = instr.output_mem_operands.is_empty()
+                    && (s.starts_with("MOVZX") || (s.starts_with("MOV ") || s.starts_with("MOV_")) && !is_narrow_load(s));
+                let base_and_index = instr.input_mem_operands.iter().chain(&instr.output_mem_operands).any(|&op| {
+                    let given = |r: &Option<String>| r.as_deref().is_some_and(|r| !r.is_empty());
+                    matches!(list.operands.get(op as usize), Some(Operand::Mem { mem_addr }) if given(&mem_addr.base) && given(&mem_addr.index))
+                });
+                let rmw = !instr.input_mem_operands.is_empty() && !instr.output_mem_operands.is_empty();
+                // (NOP and prefetches with an index are one slot)
+                let one_slot = is_vector || plain_load || s.starts_with("NOP") || s.starts_with("PREFETCH");
+                extra_issue_slots = i64::from(!one_slot && (base_and_index || rmw || s.starts_with("CMOV")));
+            }
             let out_regs_start = idx(out_reg_list.len());
             out_reg_list.extend(out_regs.iter().map(|r| (r.0, r.1)));
             let in_regs_start = idx(in_reg_list.len());
@@ -1125,6 +1148,7 @@ impl Prep {
                 uops_ms: instr.uops_ms,
                 pos_nominal_opcode: instr.pos_nominal_opcode,
                 op_cache_fields: instr.op_cache_fields,
+                extra_issue_slots,
                 op_cache_two_slots: super::op_cache::takes_two_slots(list, instr),
                 op_cache_miss_fields: super::op_cache::fields(instr),
                 n_available_simple_decoders: instr.n_available_simple_decoders,

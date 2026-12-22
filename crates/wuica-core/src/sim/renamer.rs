@@ -613,8 +613,19 @@ impl<'a> Sim<'a> {
     fn group_is_full(&self, lam: u32, n_slots: i64, n_mem_ops: i64) -> bool {
         let cfg = self.cfg;
         let n = self.lam_mem_ops(lam);
-        let slots = self.lams[lam as usize].n_fused_uops as i64;
+        let slots = self.lams[lam as usize].n_fused_uops as i64 + self.extra_issue_slots(lam);
         n_slots + slots > cfg.issue_width || (n != 0 && n_mem_ops != 0 && n_mem_ops + n > cfg.mem_ops_per_group)
+    }
+
+    /// the information on the instruction of which the laminated uop has the first uop
+    fn first_instr_info(&self, lam: u32) -> Option<&crate::sim::prep::InstrInfo> {
+        let prop = &self.prep.props[self.uops[self.lams[lam as usize].first_uop as usize].prop as usize];
+        prop.has(pf::FIRST).then(|| &self.prep.info[prop.instr as usize])
+    }
+
+    /// `twoSlotIndexedMem`: the issue slots of a laminated uop besides those of its fused uops
+    fn extra_issue_slots(&self, lam: u32) -> i64 {
+        self.first_instr_info(lam).map_or(0, |i| i.extra_issue_slots)
     }
 
     /// `Renamer.cycle`: writes the fused uops that are issued in this cycle to `renamer_uops` (which must be empty)
@@ -625,6 +636,7 @@ impl<'a> Sim<'a> {
 
         debug_assert!(renamer_uops.is_empty());
         let mut n_mem_ops = 0; // memOpsPerGroup
+        let mut n_extra_slots = 0; // twoSlotIndexedMem
         // the entries of the IDQ that are issued in this cycle (without merge uops)
         let mut n_entries: i64 = 0;
         while let Some(&lam) = self.idq.front() {
@@ -664,9 +676,10 @@ impl<'a> Sim<'a> {
                 break;
             }
             let fused_uops = self.lams[lam as usize].fused_uops();
-            if self.group_is_full(lam, renamer_uops.len() as i64, n_mem_ops) {
+            if self.group_is_full(lam, renamer_uops.len() as i64 + n_extra_slots, n_mem_ops) {
                 break;
             }
+            n_extra_slots += self.extra_issue_slots(lam);
             n_mem_ops += self.lam_mem_ops(lam);
             if cfg.unlaminated_start_entries != 0 && fused_uops.len() > 1 && n_entries >= cfg.unlaminated_start_entries {
                 break; // unlaminatedStartEntries
