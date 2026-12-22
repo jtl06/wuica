@@ -1137,14 +1137,23 @@ impl<'a> Sim<'a> {
                 Ok(best)
             }
             PortAssignment::Icl => {
-                let n_pc = match port_combinations_in_cur_cycle.iter_mut().find(|e| e.0 == mask) {
-                    Some(e) => {
-                        e.1 += 1;
-                        e.1 - 1
-                    }
-                    None => {
-                        port_combinations_in_cur_cycle.push((mask, 1));
-                        0
+                let window = self.cfg.port_rank_window;
+                let n_pc = if window != 0 {
+                    // (mask, issue slot) of the uops of the cycle; every slot before the window counts as a uop with the same ports
+                    let first = issue_slot.saturating_sub(window);
+                    let n = port_combinations_in_cur_cycle.iter().filter(|e| e.0 == mask && e.1 >= first && e.1 < issue_slot).count();
+                    port_combinations_in_cur_cycle.push((mask, issue_slot));
+                    first + n
+                } else {
+                    match port_combinations_in_cur_cycle.iter_mut().find(|e| e.0 == mask) {
+                        Some(e) => {
+                            e.1 += 1;
+                            e.1 - 1
+                        }
+                        None => {
+                            port_combinations_in_cur_cycle.push((mask, 1));
+                            0
+                        }
                     }
                 };
                 let names = &s.names;
@@ -1170,7 +1179,9 @@ impl<'a> Sim<'a> {
                 let min_port_usage = sorted[0].0;
                 // sortedPorts: the prefix with usage < min + 5
                 let n_sorted = sorted[..len].iter().take_while(|x| x.0 < min_port_usage + 5).count();
-                let i = if issue_slot == 4 {
+                let i = if window != 0 {
+                    n_pc % n_sorted
+                } else if issue_slot == 4 {
                     0
                 } else if issue_slot == 3 && n_pc == 0 && n_sorted > 1 {
                     1

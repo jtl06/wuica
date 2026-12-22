@@ -278,6 +278,11 @@ pub struct UArchConfig {
     /// cycle per line that the bytes of the previous one touched (`lsdLineDelivery`)
     #[serde(rename = "lsdLineDelivery", default)]
     pub lsd_line_delivery: bool,
+    /// with the ICL port assignment: a uop takes the port of rank r (in the order of the usage) with r = the number of uops with the same
+    /// possible ports in the `portRankWindow` issue slots before it + the number of slots before those, all of which count as such uops.
+    /// 0: r = the number of uops with the same possible ports issued before it in the cycle, with exceptions for slots 3 and 4
+    #[serde(rename = "portRankWindow", default)]
+    pub port_rank_window: usize,
     /// scheduler queues: (ports, size); a uop that waits in the scheduler counts toward the first queue whose ports contain the port
     /// it was assigned at issue, and issue stops when a queue has no room for a full issue group (`schedulerQueues`)
     #[serde(rename = "schedulerQueues", default)]
