@@ -202,9 +202,10 @@ pub fn reg_size(reg: &str) -> i64 {
 }
 
 /// `memWidth`: the width in bits of the memory operand of an instruction, from its uops.info string (e.g. "MOVZX (R32, M8)");
-/// `None` if it has none. Python: 64 for strings that start with PUSH or POP, otherwise the first match of `\bM(\d+)\b`.
+/// `None` if it has none. 64 for strings that start with PUSH or POP, except POPCNT, whose memory operand is an ordinary one; otherwise
+/// the first match of `\bM(\d+)\b`.
 pub fn mem_width(instr_str: &str) -> Option<i64> {
-    if instr_str.starts_with("PUSH") || instr_str.starts_with("POP") {
+    if instr_str.starts_with("PUSH") || instr_str.starts_with("POP") && !instr_str.starts_with("POPCNT") {
         return Some(64);
     }
     let b = instr_str.as_bytes();
@@ -288,6 +289,9 @@ mod tests {
         assert_eq!(mem_width("ADD (M64, R64)"), Some(64));
         assert_eq!(mem_width("PUSH (R64)"), Some(64));
         assert_eq!(mem_width("POP (M16)"), Some(64));
+        assert_eq!(mem_width("POPCNT (R16, M16)"), Some(16));
+        assert_eq!(mem_width("POPCNT (R32, M32)"), Some(32));
+        assert_eq!(mem_width("POPCNT (R64, R64)"), None);
         assert_eq!(mem_width("ADD (R64, R64)"), None);
         assert_eq!(mem_width("VMOVDQU (YMM, M256)"), Some(256));
         assert_eq!(mem_width("VPADDD (XMM, XMM, XMM)"), None);
