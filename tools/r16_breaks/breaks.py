@@ -14,7 +14,7 @@ BREAKS = {
  'F4-push-address': (RULES, 'if is_store && instr.implicit_rsp_change != 0 &&', 'if false && is_store && instr.implicit_rsp_change != 0 &&',
                      'PUSH and CALL write at the old RSP'),
  'F5-implicit-rsp': (CAN, 'RspChange::Add(instr.implicit_rsp_change)', 'RspChange::None', 'the implicit change of RSP is not followed'),
- 'F6-leave': (CAN, '"ENTER" | "LEAVE"', '"ENTER"', 'LEAVE changes RSP by a constant'),
+ 'F6-enter': (CAN, '"ENTER" | "LEAVE"', '"LEAVE"', 'ENTER changes RSP by a constant (LEAVE names RSP as an operand it writes, so dropping LEAVE here changes nothing)'),
  'F7-scale': (RULES, 'sum.factor = m.scale.filter(|&s| s != 0).unwrap_or(1) as i8;', 'sum.factor = 1;', 'the scale of the index is ignored'),
  'F8-address32': (RULES, 'any(|r| is_gp_reg(r) && reg_size(r) == 32)', 'any(|_| false)', 'a 32-bit address is not truncated'),
  # the values
