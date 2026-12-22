@@ -159,10 +159,12 @@ pub(crate) mod pf {
     pub const TRACKED: u32 = 1 << 22;
     /// the end of an instruction that changes a register value in `CanonicalAddresses`
     pub const CANONICAL_EFFECT: u32 = 1 << 23;
+    /// a load uop whose result is an internal operand of an instruction with a vector register operand (`splitLoadAllocatesReg`)
+    pub const VEC_LOAD_PART: u32 = 1 << 24;
     /// `isFirstUopOfInstr and instr.storeCommitCycles`
-    pub const FIRST_STORE_COMMIT: u32 = 1 << 24;
+    pub const FIRST_STORE_COMMIT: u32 = 1 << 28;
     /// `instr.isTakenBranchUopInstr` (see `secondTakenBranchPort`)
-    pub const TAKEN_BRANCH: u32 = 1 << 25;
+    pub const TAKEN_BRANCH: u32 = 1 << 29;
     pub const STORE: u32 = STORE_ADDR | STORE_DATA;
 }
 
@@ -891,8 +893,17 @@ impl Prep {
                 }
                 None => NONE,
             };
+            // (the operands of this instruction: `list.operands` holds those of the whole loop)
+            let is_vec = |&o: &OpId| matches!(list.operands.get(o as usize), Some(Operand::Reg { reg, .. }) if reg_file_kind(reg) == pf::WRITES_VEC);
+            let vec_part = config.split_load_allocates_reg
+                && reg_files == 0
+                && n_ports > 0
+                && !(p.is_store_address_uop || p.is_store_data_uop)
+                && (instr.output_reg_operands.iter().any(is_vec) || instr.input_reg_operands.iter().any(is_vec));
+            let vec_load_part = vec_part && p.is_load_uop;
             let mut flags = 0;
             for (b, f) in [
+                (vec_load_part, pf::VEC_LOAD_PART),
                 (p.is_load_uop, pf::LOAD),
                 (p.is_store_address_uop, pf::STORE_ADDR),
                 (p.is_store_data_uop, pf::STORE_DATA),

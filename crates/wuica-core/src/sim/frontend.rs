@@ -1327,18 +1327,25 @@ impl<'a> Sim<'a> {
     /// uops that is not eliminated writes a register of that kind
     fn reg_kinds(&self, fused: u32) -> (i64, i64) {
         let (mut v, mut g) = (0, 0);
+        let mut n = 0;
+        let mut load_part = false;
         for u in self.fused[fused as usize].unfused_uops() {
             let uop = &self.uops[u as usize];
             if uop.eliminated {
                 continue;
             }
             let prop = &self.prep.props[uop.prop as usize];
+            n += 1;
+            load_part |= prop.has(pf::VEC_LOAD_PART);
             if prop.has(pf::WRITES_VEC) {
                 v = 1;
             }
             if prop.has(pf::WRITES_GPR) {
                 g = 1;
             }
+        }
+        if load_part && n == 1 && self.cfg.split_load_allocates_reg {
+            v = 1;
         }
         (v, g)
     }

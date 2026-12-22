@@ -287,6 +287,10 @@ pub struct UArchConfig {
     /// behind them as uops with the ports they would use if they were executed (NOPs do not count)
     #[serde(rename = "portRankEliminated", default)]
     pub port_rank_eliminated: bool,
+    /// a load uop of a vector instruction that is issued on its own (an instruction without micro-fusion, or an unlaminated one)
+    /// allocates a vector register for the loaded value (counts toward `vecRegFileSize`)
+    #[serde(rename = "splitLoadAllocatesReg", default)]
+    pub split_load_allocates_reg: bool,
     /// scheduler queues: (ports, size); a uop that waits in the scheduler counts toward the first queue whose ports contain the port
     /// it was assigned at issue, and issue stops when a queue has no room for a full issue group (`schedulerQueues`)
     #[serde(rename = "schedulerQueues", default)]
