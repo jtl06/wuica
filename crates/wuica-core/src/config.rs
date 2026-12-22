@@ -279,6 +279,9 @@ pub struct UArchConfig {
     pub load_queue_size: i64,
     #[serde(rename = "loadQueueHold", default)]
     pub load_queue_hold: i64,
+    /// if true: the two micro-ops of an instruction that has exactly two are issued in the same cycle (`unsplitPairs`)
+    #[serde(rename = "unsplitPairs", default)]
+    pub unsplit_pairs: bool,
     /// if not empty: a micro-op whose ports are all load ports gets the one used least so far in its issue group, without regard to
     /// the micro-ops that already wait; this port wins a tie, then the one not used for the longest time (`aguGroupPort`)
     #[serde(rename = "aguGroupPort", default)]

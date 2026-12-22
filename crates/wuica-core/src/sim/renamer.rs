@@ -614,7 +614,8 @@ impl<'a> Sim<'a> {
     fn group_is_full(&self, lam: u32, n_slots: i64, n_mem_ops: i64) -> bool {
         let cfg = self.cfg;
         let n = self.lam_mem_ops(lam);
-        let slots = self.lams[lam as usize].n_fused_uops as i64 + self.extra_issue_slots(lam);
+        let pair = self.first_instr_info(lam).is_some_and(|i| i.is_unsplit_pair);
+        let slots = (self.lams[lam as usize].n_fused_uops as i64 + self.extra_issue_slots(lam)).max(if pair { 2 } else { 0 });
         n_slots + slots > cfg.issue_width || (n != 0 && n_mem_ops != 0 && n_mem_ops + n > cfg.mem_ops_per_group)
     }
 

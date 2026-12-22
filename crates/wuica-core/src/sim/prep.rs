@@ -414,6 +414,8 @@ pub(crate) struct InstrInfo {
     pub op_cache_fields: i64,
     /// issue slots besides those of the fused uops (`twoSlotIndexedMem`)
     pub extra_issue_slots: i64,
+    /// `unsplitPairs`: the instruction has two issue slots, which are taken in the same cycle
+    pub is_unsplit_pair: bool,
     /// takes two op slots in an op-cache entry whatever its number of macro-ops, and its 32-bit fields there (`opCacheSets`)
     pub op_cache_two_slots: bool,
     pub op_cache_miss_fields: i64,
@@ -1157,6 +1159,7 @@ impl Prep {
                 pos_nominal_opcode: instr.pos_nominal_opcode,
                 op_cache_fields: instr.op_cache_fields,
                 extra_issue_slots,
+                is_unsplit_pair: config.unsplit_pairs && instr.retire_slots == 2 && instr.uops_ms == 0,
                 op_cache_two_slots: super::op_cache::takes_two_slots(list, instr),
                 op_cache_miss_fields: super::op_cache::fields(instr),
                 n_available_simple_decoders: instr.n_available_simple_decoders,
