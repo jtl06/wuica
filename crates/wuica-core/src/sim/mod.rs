@@ -10,6 +10,7 @@ pub mod issue;
 mod op_cache;
 mod output;
 mod prep;
+mod queue_binding;
 mod renamer;
 mod scheduler;
 mod store_search;
@@ -250,6 +251,8 @@ pub(crate) struct SUop {
     /// with `partial_forward`: the youngest older store that wrote one of the other bytes, if there is one that may still wait (else NONE);
     /// with `forward_fails` and `storeWriteBuffer`: the index into `Renamer::failed_loads`
     pub older_store: u32,
+    /// `queueBinding`: the queue in which the uop has an entry
+    pub queue: u8,
     /// UNSET or a cycle
     pub ready_for_dispatch: i64,
     /// UNSET or a cycle

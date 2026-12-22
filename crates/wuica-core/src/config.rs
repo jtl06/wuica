@@ -407,6 +407,11 @@ pub struct UArchConfig {
     /// if true: the two micro-ops of an instruction that has exactly two are issued in the same cycle (`unsplitPairs`)
     #[serde(rename = "unsplitPairs", default)]
     pub unsplit_pairs: bool,
+    /// AMD, if not empty: the integer micro-ops of an issue group are bound to the four queues of `schedulerQueues` together, by the
+    /// number of entries that each queue had some cycles earlier, at most one ALU micro-op per queue and cycle; see `sim::queue_binding`
+    /// (`queueBinding`: lag in cycles, micro-ops that may wait for a queue before the issue stops, entries of a queue)
+    #[serde(rename = "queueBinding", default)]
+    pub queue_binding: Vec<i64>,
     /// if not empty: a micro-op whose ports are all load ports gets the one used least so far in its issue group, without regard to
     /// the micro-ops that already wait; this port wins a tie, then the one not used for the longest time (`aguGroupPort`)
     #[serde(rename = "aguGroupPort", default)]

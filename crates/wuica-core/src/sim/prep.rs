@@ -9,7 +9,7 @@ use super::{FxHashMap, Holds, LamCounts, SFused, SLam, SUop, SimError, NO_PORT, 
 use super::idx;
 use crate::config::{UArch, UArchConfig};
 use crate::decoded::MemAddr;
-use crate::model::{Instr, InstrList, OpId, Operand, TpKey, UopProperties};
+use crate::model::{ExtraUops, Instr, InstrList, OpId, Operand, TpKey, UopProperties};
 use crate::substr::has;
 use crate::x64::{canonical_reg, is_gp_reg, mem_width, reg_size};
 
@@ -622,6 +622,10 @@ pub(crate) struct InstrInfo {
     pub microcode_dispatch: (i64, i64),
     /// `unsplitPairs`: the instruction has two issue slots, which are taken in the same cycle
     pub is_unsplit_pair: bool,
+    /// a widening multiply (`extraUops`), an instruction with FP micro-ops that reads no general-purpose register, or one with more ALU
+    /// micro-ops than issue slots (BSF): its ALU micro-ops (other than those of ALU1) stand for result slots or for lost cycles and have no
+    /// place in an integer queue (`queueBinding`)
+    pub has_unqueued_uops: bool,
     /// takes two op slots in an op-cache entry whatever its number of macro-ops, and its 32-bit fields there (`opCacheSets`)
     pub op_cache_two_slots: bool,
     pub op_cache_miss_fields: i64,
@@ -969,7 +973,27 @@ fn set_bypass(props: &mut [PropInfo], info: &[InstrInfo], in_key_list: &[InKey],
     }
 }
 
+fn any_gpr(list: &InstrList, ops: &[OpId]) -> bool {
+    ops.iter().any(|&o| matches!(list.operands.get(o as usize), Some(Operand::Reg { reg, .. }) if is_gp_reg(&canonical_reg(reg))))
+}
+
+/// [`InstrInfo::has_unqueued_uops`]
+fn has_unqueued_uops(config: &UArchConfig, list: &InstrList, instr: &Instr) -> bool {
+    let n_alu: i64 = instr.port_data.iter().filter(|(pc, _)| pc.chars().all(|c| "abcd".contains(c))).map(|(_, n)| n).sum();
+    let on_fp = |pc: &str| config.fp_schedulers.iter().any(|f| pc.chars().any(|c| f.0.contains(c)));
+    n_alu > instr.retire_slots
+        || matches!(instr.extra_uops, Some(ExtraUops::Mul | ExtraUops::Move))
+        || (instr.port_data.iter().any(|(pc, _)| on_fp(pc)) && !any_gpr(list, &instr.input_reg_operands))
+}
+
 impl Prep {
+    /// whether a uop only stands for result slots or lost cycles ([`InstrInfo::has_unqueued_uops`]); `agu_mask`: the load ports
+    pub fn is_unqueued(&self, prop: &PropInfo, agu_mask: u32) -> bool {
+        self.info[prop.instr as usize].has_unqueued_uops
+            && prop.port_mask & agu_mask == 0
+            && !(prop.n_ports == 1 && self.ports[prop.port0 as usize] == b'b')
+    }
+
     /// a new `Uop(prop, instrI)` (without `instr_instance`)
     pub fn new_uop(&self, prop: u32) -> SUop {
         SUop {
@@ -987,6 +1011,7 @@ impl Prep {
             forward_fails: false,
             partial_forward: false,
             older_store: NONE,
+            queue: super::queue_binding::NO_QUEUE,
             lat_reduced_due_to_fast_ptr_chasing: false,
             folded_in: 0,
             old_dest: NONE,
@@ -1322,7 +1347,8 @@ impl Prep {
                 dispatch_effects: (p.is_load_uop && config.load_queue_size != 0)
                     || (p.is_load_uop && config.split_load_cycles != 0 && instr.split_load_pattern.is_some())
                     || (config.folded_shift_port_cycles != 0 && flags & pf::FOLD_SHIFT != 0)
-                    || (config.slow_256bit_mem_acc && flags & pf::M256 != 0),
+                    || (config.slow_256bit_mem_acc && flags & pf::M256 != 0)
+                    || (!config.queue_binding.is_empty() && port_idx[b'd' as usize] != u8::MAX && mask >> port_idx[b'd' as usize] & 1 != 0),
                 vreg: vec_reg_use(config, list, instr, p),
             })
         };
@@ -1409,7 +1435,7 @@ impl Prep {
                 budget128: (0, false),
                 bypass: false,
                 budget: budget_cost(config, &instr.instr_str, ss_flags, 0, 1, alu_mask != 0 && alu_mask & !p015 == 0),
-                dispatch_effects: false,
+                dispatch_effects: !config.queue_binding.is_empty(),
                 vreg: VecRegUse { dest: NO_VREG, src: NO_VREG, zero: false, internal: 0, takes: false },
             });
 
@@ -1584,6 +1610,7 @@ impl Prep {
                         let (n, width) = (instr.retire_slots, config.microcode_width);
                         if config.microcode_alone && n > config.microcode_ops { ((n + width - 1).div_euclid(width), 0) } else { (0, 0) }
                     }),
+                has_unqueued_uops: !config.queue_binding.is_empty() && has_unqueued_uops(config, list, instr),
                 is_unsplit_pair: config.unsplit_pairs && instr.retire_slots == 2 && instr.uops_ms == 0,
                 op_cache_two_slots: super::op_cache::takes_two_slots(list, instr),
                 op_cache_miss_fields: super::op_cache::fields(instr),
@@ -1660,6 +1687,12 @@ impl Prep {
             tmpl_fused: Vec::new(),
             tmpl_lams: Vec::new(),
         };
+        for i in 0..prep.props.len() {
+            if !config.queue_binding.is_empty() && prep.is_unqueued(&prep.props[i], 0) {
+                let p = &mut prep.props[i];
+                (p.wb_lat, p.wb_gpr_lat) = (NO_WB, NO_WB);
+            }
+        }
         prep.build_templates();
         Ok(prep)
     }

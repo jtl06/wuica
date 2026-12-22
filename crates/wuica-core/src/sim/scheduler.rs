@@ -3,6 +3,7 @@
 use super::renamer::same_line_folded_offsets;
 use super::prep::{domain_index, inf, pf, vc, vr, PortList, Prep, NONE, NO_WB, RES_DIV};
 use super::prep::{CL_AES, CL_FLOGIC, CL_FMUL, CL_IMUL, CL_INT};
+use super::queue_binding::{Bound, QueueBinding};
 use super::idx;
 use super::{crash, opt, FxHashMap, Sim, SimError, NO_PORT};
 use crate::config::UArchConfig;
@@ -89,6 +90,9 @@ pub(crate) struct Scheduler {
     pub(super) dispatch_slots: Vec<u8>,
     /// a port is only blocked with slow256BitMemAcc, splitLoadCycles, foldedShiftPortCycles or a TP key named after it
     ports_can_block: bool,
+    /// `queueBinding` (None without it), and the fused uops that enter the scheduler in this cycle
+    pub(super) binding: Option<Box<QueueBinding>>,
+    pub(super) bound: Vec<Bound>,
     /// `loadQueueSize`: the entries in use, and the cycles in which those of the dispatched loads are freed
     pub(crate) load_queue_used: i64,
     pub(crate) load_queue_free: BinaryHeap<Reverse<i64>>,
@@ -277,6 +281,14 @@ impl Scheduler {
                 }
             });
         }
+        let queue_of_port: Vec<u32> = (0..n_ports)
+            .map(|p| {
+                let c = prep.ports[p] as char;
+                cfg.scheduler_queues.iter().position(|(ports, _)| ports.contains(c)).map_or(NONE, |q| q as u32)
+            })
+            .collect();
+        let agu_mask: u32 = (0..n_ports).filter(|&p| cfg.load_ports.as_bytes().contains(&prep.ports[p])).map(|p| 1u32 << p).sum();
+        let binding = QueueBinding::new(prep, cfg, &queue_of_port, agu_mask);
         Scheduler {
             n_uops: 0,
             port_usage: vec![0; n_ports],
@@ -298,7 +310,7 @@ impl Scheduler {
             dispatch_order,
             port_last_assigned: vec![-1; n_ports],
             n_ports_assigned: 0,
-            agu_mask: (0..n_ports).filter(|&p| cfg.load_ports.as_bytes().contains(&prep.ports[p])).map(|p| 1u32 << p).sum(),
+            agu_mask,
             agu_first: (0..n_ports).find(|&p| cfg.agu_group_port.as_bytes().first() == Some(&prep.ports[p])).unwrap_or(usize::MAX),
             agu_in_group: vec![0; n_ports],
             dispatch_slots: Vec::new(),
@@ -306,6 +318,8 @@ impl Scheduler {
                 || cfg.split_load_cycles != 0
                 || cfg.folded_shift_port_cycles != 0
                 || prep.tp_key_blocks_port,
+            binding,
+            bound: Vec::new(),
             load_queue_used: 0,
             load_queue_free: BinaryHeap::new(),
             uops_ready_in_cycle: CycleBuckets::new(),
@@ -336,12 +350,7 @@ impl Scheduler {
             fp_sched_count: [0; 2],
             fp_port_count: vec![0; n_ports],
             fp_toggle: [false; 2],
-            queue_of_port: (0..n_ports)
-                .map(|p| {
-                    let c = prep.ports[p] as char;
-                    cfg.scheduler_queues.iter().position(|(ports, _)| ports.contains(c)).map_or(NONE, |q| q as u32)
-                })
-                .collect(),
+            queue_of_port,
             queue_count: vec![0; cfg.scheduler_queues.len()],
             wb_slot: (0..n_ports)
                 .map(|p| cfg.wb_conflict_ports.as_bytes().iter().position(|&c| c == prep.ports[p]).map_or(NONE, |i| i as u32))
@@ -380,6 +389,9 @@ impl<'a> Sim<'a> {
     pub(crate) fn scheduler_is_full(&self) -> bool {
         if self.sched.n_uops + self.cfg.issue_width > self.cfg.rs_width {
             return true;
+        }
+        if let Some(full) = self.sched.binding.as_ref().and_then(|b| b.is_full(self.cfg)) {
+            return full;
         }
         // (schedulerQueues; none in most configurations)
         self.sched.queue_count.iter().zip(&self.cfg.scheduler_queues).any(|(&c, (_, size))| c + self.cfg.issue_width > *size)
@@ -750,7 +762,7 @@ impl<'a> Sim<'a> {
                 s.mark_blocked(RES_DIV);
             }
             if self.prep.props[self.uops[u as usize].prop as usize].dispatch_effects {
-                self.dispatch_effects(clock, u, port);
+                applicable &= !self.dispatch_effects(clock, u, port);
             }
         }
 
@@ -765,13 +777,17 @@ impl<'a> Sim<'a> {
             }
             self.sched.port_usage[port as usize] -= 1;
         }
+        if let Some(b) = &mut self.sched.binding {
+            b.end_dispatch(clock, self.sched.uops_dispatched_in_prev_cycle.iter().map(|&u| self.uops[u as usize].queue));
+        }
         self.sched.uops_dispatched_spare = std::mem::replace(&mut self.sched.uops_dispatched_in_prev_cycle, uops_dispatched);
         Ok(())
     }
 
-    /// what a dispatched uop with `PropInfo::dispatch_effects` does to the ports and to the load queue
+    /// what a dispatched uop with `PropInfo::dispatch_effects` does to the ports and to the load queue; returns the ports (a mask) that take
+    /// no uop in the rest of the cycle
     #[inline(never)]
-    fn dispatch_effects(&mut self, clock: i64, u: u32, port: usize) {
+    fn dispatch_effects(&mut self, clock: i64, u: u32, port: usize) -> u32 {
         let (cfg, s) = (self.cfg, &mut self.sched);
         let uop = &self.uops[u as usize];
         let prop = &self.prep.props[uop.prop as usize];
@@ -797,6 +813,10 @@ impl<'a> Sim<'a> {
         if cfg.slow_256bit_mem_acc && port == s.names.p4 as usize && prop.has(pf::M256) {
             s.blocked_resources[1 + port] = 2.0;
             s.mark_blocked(1 + port);
+        }
+        match &s.binding {
+            Some(b) if self.prep.ports[port] == b'd' => b.blocked_by_alu3(uop.prop),
+            _ => 0,
         }
     }
 
@@ -1032,7 +1052,16 @@ impl<'a> Sim<'a> {
         // the loop branches issued in this cycle (secondTakenBranchPort)
         let mut n_taken_branches = 0;
 
-        for (issue_slot, &fused) in new_uops.iter().enumerate() {
+        // queueBinding: the uops that are bound to queues in this cycle enter the scheduler, which may have been issued before
+        let binds = self.sched.binding.is_some();
+        if binds {
+            self.bind_group(clock, new_uops);
+        }
+        let n_new = if binds { self.sched.bound.len() } else { new_uops.len() };
+
+        for i in 0..n_new {
+            let bound = self.sched.bound.get(i).copied();
+            let (fused, issue_slot) = bound.map_or_else(|| (new_uops[i], i), |b| (b.fused, b.issue_slot as usize));
             for u in self.fused[fused as usize].unfused_uops() {
                 let prop = &self.prep.props[self.uops[u as usize].prop as usize];
                 if !prop.has(pf::HAS_PORTS) || self.uops[u as usize].eliminated {
@@ -1045,7 +1074,8 @@ impl<'a> Sim<'a> {
                 if !self.cfg.fp_schedulers.is_empty() && self.sched.fp_sched_of_port[prop.port0 as usize] != NONE {
                     // bound to a scheduler by the parity of the dispatch slot, or later (non-scheduling queue)
                     self.sched.n_uops += 1;
-                    let q = self.fp_eligible(u, self.sched.dispatch_slots[issue_slot] as usize & 1);
+                    let dispatch_slot = bound.map_or_else(|| self.sched.dispatch_slots[issue_slot], |b| b.dispatch_slot);
+                    let q = self.fp_eligible(u, dispatch_slot as usize & 1);
                     if self.sched.fp_non_scheduling_queue.is_empty()
                         && self.sched.fp_sched_count[q] < self.cfg.fp_schedulers[q].1 - self.cfg.issue_width
                     {
@@ -1055,7 +1085,10 @@ impl<'a> Sim<'a> {
                     }
                     continue;
                 }
-                let port = if prop.n_ports == 1 {
+                let port = if self.uops[u as usize].actual_port != NO_PORT {
+                    // queueBinding
+                    self.uops[u as usize].actual_port as usize
+                } else if prop.n_ports == 1 {
                     let mut port = prop.port0 as usize;
                     if prop.has(pf::TAKEN_BRANCH) {
                         if n_taken_branches % 2 == 1 {
