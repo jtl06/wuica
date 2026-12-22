@@ -479,6 +479,8 @@ pub(crate) struct StoreLoad {
     pub waited: bool,
     /// a load that waited until a store was written to the cache: how many cycles older instructions held up that store
     pub held: i64,
+    /// store forwarding fails for it
+    pub fails: bool,
     /// the cycle in which its value was ready (READY_UNSET: not computed)
     pub ready: i64,
 }

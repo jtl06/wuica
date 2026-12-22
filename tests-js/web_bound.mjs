@@ -4,7 +4,7 @@
 // Usage: node tests-js/web_bound.mjs
 import fs from 'node:fs';
 import { boundModel, blame, topRows, shortPort, defaultResource } from '../web/js/bound.js';
-import { insights, memoryChains, memoryChainName, memoryChainText } from '../web/js/bound-core.js';
+import { insights, memoryChains, memoryChainName, memoryChainText, failedForwardName } from '../web/js/bound-core.js';
 import { nearestLimit } from '../web/js/render.js';
 import { WasmEngine, makeRequest } from '../web/js/engine.js';
 import { EXAMPLES, CLASSIC_EXAMPLES } from '../web/js/examples.js';
@@ -67,6 +67,13 @@ const CHAIN = {
   check(JSON.stringify(mc) === JSON.stringify([{ cycles: 6, address: '[rsp+0x8]', instructions: [{ index: 0, instr: 'mov rax, qword ptr [rsp+0x8]', latency: 4, address: '[rsp+0x8]' }, { index: 1, instr: 'add rax, 0x1', latency: 1 }, { index: 2, instr: 'mov qword ptr [rsp+0x8], rax', latency: 1 }] }]), 'memory chains: with the instructions', JSON.stringify(mc));
   check(JSON.stringify(memoryChains({ memoryChains: mc })) === JSON.stringify(mc), 'memory chains: a compare row\'s (already with the instructions) as they are');
   check(memoryChainName(mc[0]) === 'memory chain [rsp+0x8] 6.00' && memoryChainText(mc[0]) === '6.00 cycles/iteration through [rsp+0x8]: mov rax, qword ptr [rsp+0x8] (4) -> add rax, 0x1 (1) -> mov qword ptr [rsp+0x8], rax (1)', 'memory chains: name and text', memoryChainText(mc[0]));
+
+  // the loads for which store forwarding fails: only where nothing else is named
+  const FF = { ...MEM, tp: 17, memoryChains: undefined, failedForwards: [{ row: 0, address: '[rsp+0x8]' }] };
+  const ff = insights(FF).failedForwards;
+  check(JSON.stringify(ff) === JSON.stringify([{ index: 0, instr: 'mov rax, qword ptr [rsp+0x8]', address: '[rsp+0x8]' }]), 'failed forwarding: with the instruction', JSON.stringify(ff));
+  check(failedForwardName([{ address: '[rdi]' }, ...ff, ...ff]) === 'failed store forwarding [rdi], [rsp+0x8]', 'failed forwarding: name');
+  check([{ ...FF, bottlenecks: ['Ports'] }, { ...FF, memoryChains: MEM.memoryChains }, MEM].every((r) => insights(r).failedForwards === undefined), 'failed forwarding: not with a bottleneck or a chain');
 
   // no limit explains tp: a gap, and the binding one is the largest limit
   const g = boundModel({ ...CHAIN, tp: 2.5, bottlenecks: [] });

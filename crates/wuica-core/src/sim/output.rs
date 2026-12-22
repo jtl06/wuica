@@ -262,6 +262,7 @@ pub(crate) fn build_result(mut sim: Sim, tp: f64, first_relevant_round: i64, las
             renamed,
             waited,
             held,
+            fails: u.forward_fails,
             ready: out.map_or(READY_UNSET, |o| o.ready),
         });
     }

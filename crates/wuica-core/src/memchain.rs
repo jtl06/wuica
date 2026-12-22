@@ -57,6 +57,33 @@ pub struct ChainStep {
     pub address: Option<String>,
 }
 
+/// A load for which store forwarding fails and that waited for the store.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FailedForward {
+    /// the row of the uop table
+    pub row: usize,
+    /// its memory operand
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+}
+
+/// The [`FailedForward`] loads of the last round, in the order of the rows.
+pub fn failed_forwards(instrs: &InstrList, r: &SimResult, row_of_instr: &[usize]) -> Vec<FailedForward> {
+    let mut out: Vec<FailedForward> = Vec::new();
+    for s in r.store_loads.iter().filter(|s| s.fails && s.waited) {
+        let Some((slot, rnd)) = slot_of(r, s.load) else { continue };
+        let Some(&row) = row_of_instr.get(slot.instr as usize) else { continue };
+        if rnd != r.last_relevant_round {
+            continue;
+        }
+        if out.iter().all(|f| f.row != row) {
+            out.push(FailedForward { row, address: mem_operand(instrs, slot.instr as usize) });
+        }
+    }
+    out.sort_by_key(|f| f.row);
+    out
+}
+
 /// A node of the graph: a uop of the loop body (an instruction, the position of the uop in it), or the value from memory of
 /// a load that read a store
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

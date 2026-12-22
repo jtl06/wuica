@@ -150,6 +150,12 @@ fn hand_checked_chains() {
         let steps = load_inc_store("mov eax, dword ptr [rsp+0x8]", "add eax, 0x1", "mov dword ptr [rsp+0x8], eax", "[rsp+0x8]");
         assert_eq!(chains(&r)[0].1, [(steps[0].0.clone(), load, steps[0].2.clone()), steps[1].clone(), steps[2].clone()], "{arch}");
     }
+    // the same without a chain (mov [rsp+8], eax; mov rbx, [rsp+8]): the load is named; not where forwarding works (rax)
+    for arch in ["ICX", "ZEN3"] {
+        let failed = |hex: &str| analyze(&engine, arch, hex).failed_forwards.iter().map(|f| (f.row, f.address.clone().unwrap())).collect::<Vec<_>>();
+        assert_eq!(failed("89442408488b5c240848ffc975f2"), [(1, "[rsp+0x8]".to_string())], "{arch}");
+        assert_eq!(failed("4889442408488b5c240848ffc975f1"), [], "{arch}");
+    }
     // the store is written after older instructions retire (imul rdx, rdx nine times: 27, the critical path): the load waits for
     // them, not for a chain through memory
     for arch in ["ICX", "ZEN3", "ADL-P"] {

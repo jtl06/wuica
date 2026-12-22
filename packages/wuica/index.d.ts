@@ -187,6 +187,8 @@ export interface AnalyzeResult {
   /** The loop-carried chains through memory (a store that a later load reads) that account for the simulated tp, from
    * the simulation (the Dependencies limit does not see store forwarding); absent if none (docs/WASM-API.md). */
   memoryChains?: { cycles: number; steps: { row: number; latency: number; address?: string }[] }[];
+  /** The loads for which store forwarding fails and that waited for the store; absent if none. */
+  failedForwards?: { row: number; address?: string }[];
   /** With options.details: per row its allowed ports, latencies, front-end facts; the port set and issue slots
    * (docs/WASM-API.md, "Details"). */
   details?: { rows: unknown[]; ports?: unknown; slots?: unknown };
@@ -274,6 +276,8 @@ export interface Insights {
   /** The chains through memory that account for tp (AnalyzeResult.memoryChains with the instructions' text; absent if
    * none): cycles per iteration, the loads' memory operands, the instructions in order (latency: their cycles on it). */
   memoryChains?: MemoryChain[];
+  /** AnalyzeResult.failedForwards, where neither a limit nor a chain through memory explains tp. */
+  failedForwards?: { index: number; instr: string; line?: number; loc?: string; address?: string }[];
   /** The instructions with the largest share of the binding resource, or of the largest limit (top 5). */
   hot?: { resource: string; ports?: string[]; instructions: { index: number; instr: string; line?: number; loc?: string; share: number }[] };
   /** Known blind spots of the model the block meets (absent if none): rmw-index, paths, exit, split. */

@@ -263,6 +263,21 @@ try {
     await page.cmd('Page.close');
   }
 
+  // --- the bottleneck line where no limit explains the throughput: a load that waits for a store which cannot forward
+  // (mov [rsp+8], eax; mov rbx, [rsp+8]) ------------------------------------------------------------------------------------
+  {
+    const page = await openPage();
+    await page.goto(`${origin}/?nosw=1#v=1&a=ICX&c=${b64('89442408488b5c240848ffc975f2')}`);
+    const r = await page.eval(`${HELPERS}
+      await until(() => document.querySelector('.tp .value'));
+      const bn = document.querySelector('.bn-line');
+      return { text: bn.innerText.replace(/\\s+/g, ' ').trim(), title: bn.querySelector('.hint')?.title };`);
+    check(r.text === 'bottleneck unknown · failed store forwarding [rsp+0x8]' && /store forwarding fails for mov rbx, qword ptr \[rsp\+0x8\]$/.test(r.title), 'failed store forwarding: in the bottleneck line', JSON.stringify(r));
+    await page.shot('failed-forwarding.png');
+    check(page.problems.length === 0, 'no console errors (failed forwarding)', page.problems.join('\n'));
+    await page.cmd('Page.close');
+  }
+
   // --- mock mode: no cost column ---------------------------------------------------------------------------------------------
   {
     const page = await openPage();

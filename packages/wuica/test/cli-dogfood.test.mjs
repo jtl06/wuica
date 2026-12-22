@@ -246,3 +246,10 @@ test('11. a chain through memory (store to load) that sets the throughput is nam
   assert.equal(JSON.parse(run(['diff', fx('memchain.s'), fx('regchain.s'), '-arch', 'ICX', '-json']).out).a.memoryChains[0].cycles, 6);
   assert.doesNotMatch(run(['diff', fx('regchain.s'), fx('regchain.s'), '-arch', 'ICX']).out, /memory chain/);
 });
+
+test('a load that waits for a store which cannot forward is named where nothing else is (mov [rsp+8], eax; mov rbx, [rsp+8])', () => {
+  const f = run(['89442408488b5c240848ffc975f2', '-arch', 'ICX']);
+  assert.match(f.out, /^Bottleneck: unknown \(.*\)\nFailed store forwarding: mov rbx, qword ptr \[rsp\+0x8\]$/m);
+  assert.doesNotMatch(run(['4889442408488b5c240848ffc975f1', '-arch', 'ICX']).out, /Failed store forwarding/);
+  assert.match(run(['89442408488b5c240848ffc975f2', '-arch', 'ICX', '-md']).out, /bottleneck: unknown · failed store forwarding `\[rsp\+0x8\]`[\s\S]*^failed store forwarding: `mov rbx, qword ptr \[rsp\+0x8\]`$/m);
+});

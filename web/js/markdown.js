@@ -13,7 +13,7 @@
 // generator here that takes its model and builds its text with the exported building blocks: table(head, rows, align),
 // code(text), text(s), fence(text, lang), cycles(v), signedCycles(v), uopValue(v).
 
-import { insights, boundModel, blame, topRows, memoryChains, memoryChainName, memoryChainText } from './bound-core.js';
+import { insights, boundModel, blame, topRows, memoryChains, memoryChainName, memoryChainText, failedForwards, failedForwardName } from './bound-core.js';
 import { compareResponses, cycles, signed, signedCycles, MINOR } from './ab-diff.js';
 import { branchLabels, analyzedLines } from './branch-label.js';
 import { shownOutcome } from './whatif-core.js';
@@ -112,7 +112,8 @@ export function headline(r, meta = {}) {
   const head = (per > 1 ? `**${strike(cycles(tp / per))} cycles/element** (${f2(tp)} cycles/iteration, ${per} elements per iteration)` : `**${strike(f2(tp))} cycles/iteration**`)
     + (bad ? ` (not a result: ${text(bad.reason)})` : '');
   const mc = memoryChains(r)[0];
-  const bn = r.bottlenecks?.length ? r.bottlenecks.join(', ') : `unknown${mc ? ` · ${mdChainName(mc)}` : nearest(r, per) ? ` · nearest ${nearest(r, per)}` : ''}`;
+  const ff = failedForwards(r);
+  const bn = r.bottlenecks?.length ? r.bottlenecks.join(', ') : `unknown${mc ? ` · ${mdChainName(mc)}` : ff.length ? ` · ${failedForwardName(ff.map((x) => ({ ...x, address: code(x.address) })))}` : nearest(r, per) ? ` · nearest ${nearest(r, per)}` : ''}`;
   return `${head} · ${text(meta.archTitle ?? meta.arch ?? r.arch)} · ${r.mode === 'loop' ? 'loop' : 'unrolled'}${bad ? '' : ` · bottleneck: ${bn}`}`;
 }
 
@@ -161,6 +162,7 @@ export function report(r, meta = {}) {
     blocks.push(`critical chain (${lat} cycle${lat === 1 ? '' : 's'} of latency): ${ins.chain.map((e) => `${code(labels[e.index] ?? e.instr)} (${text(e.operand)}, ${e.latency})`).join(' → ')}`);
   }
   for (const c of ins?.memoryChains ?? []) blocks.push(`memory chain: ${memoryChainText({ ...c, address: code(c.address) }, (x) => code(labels[x.index] ?? x.instr), '→')}`);
+  if (ins?.failedForwards) blocks.push(`failed store forwarding: ${ins.failedForwards.map((x) => code(labels[x.index] ?? x.instr)).join('; ')}`);
   blocks.push(uopTable(r, { shown: labels }));
   if (meta.code) blocks.push(fence(meta.code, meta.lang ?? 'asm'));
   if (meta.link) blocks.push(`[open in wuica](${meta.link})`);

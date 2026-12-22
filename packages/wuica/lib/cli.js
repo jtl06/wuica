@@ -396,7 +396,9 @@ function diagnosis(ins, r) {
 }
 // "Memory chain: 6.00 cycles/iteration through [rbp+0x20]: mov ... (4) -> inc rax (1) -> ..." per chain through memory
 // that accounts for the throughput (the simulation's; the Dependencies limit does not see store forwarding)
-const memoryChainLines = (ins) => (ins?.memoryChains ?? []).map((c) => `Memory chain: ${memoryChainText(c)}`);
+// (or, without one, "Failed store forwarding: mov ...": the loads that wait until a store is written)
+const memoryChainLines = (ins) => (ins?.memoryChains ?? []).map((c) => `Memory chain: ${memoryChainText(c)}`)
+  .concat(ins?.failedForwards ? `Failed store forwarding: ${ins.failedForwards.map((x) => x.instr).join('; ')}` : []);
 // the Bottlenecks column of a table: uiCA's, else the chain through memory, else the nearest limit
 const bottleneckCell = (r, ins) => r.bottlenecks.join(', ') || (ins?.memoryChains ? `- (${memoryChainName(ins.memoryChains[0])})` : ins?.largest ? `- (nearest ${ins.largest.join(', ')})` : '-');
 
