@@ -113,8 +113,8 @@ models: `a[i+1] = a[i] + 1` takes 6.0 cycles on `ICX`, measured 6.6 (1.4 before)
 Treat a prediction as an estimate to reason with, not as a measurement. It says where the limit is and whether a change
 should help; check the changes that matter with `perf`. The model assumes data in the L1 cache and perfectly predicted
 branches. Pointers are taken to be different unless the code in the loop shows that they are related. The Zen 3 model has only
-been checked on a Zen 3+ laptop chip, and its front end is only the op cache: it has no instruction fetch and no decoders, so
-code that does not fit the op cache can be predicted too fast. The method, the development-set numbers and the
+been checked on a Zen 3+ laptop chip, and its front end is the op cache and, for loops that do not fit in it, a simple model of the
+decoders: branch prediction and instruction fetch are not modeled. The method, the development-set numbers and the
 known errors are in [docs/ACCURACY.md](docs/ACCURACY.md).
 
 ## Measure your own CPU

@@ -553,7 +553,9 @@ Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 
 
 ## The reference
 
-The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `addr-match` (commit `cc1d425`, not pushed yet; worktree
+The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA) at `761a4b3` (branch `r17-zen3`, not pushed; `docs/DESIGN.md`,
+"Reference"): ZEN3's op cache (`fa42ad4`), a copy of the port data (`bcdd442`), ZEN3's table (`50f0b9c`) and its stores
+(`761a4b3`), on top of branch `addr-match` (commit `cc1d425`; worktree
 `/data/projects/addr-match/uica` on the reference machine): loads find their store by the canonical address (`119c286`, `aafa9da`,
 `cc1d425`; `docs/DESIGN.md`, "Reference"), on top of `improve-r15` (`8b49ef2`, pushed; worktree
 `/data/projects/gracemont/uica-r15`): the new ADL-E model (`27366e1`, `6de47d2`, `80cf4ea`, `9f26f27`,
@@ -625,7 +627,17 @@ options, each with the `-json` output; made with `REPLAY=<the previous file> too
 simulation fixture test reads it with `WUICA_SET=more WUICA_MORE_SIM_FIXTURES=<path>`; `scripts/check.sh full` runs it if the file
 is present.
 
-Current sets: exported from the fork's `addr-match` (`cc1d425`) on the reference machine with `/data/projects/wuica-r16/export_r16.sh`
+Current sets: exported from `761a4b3` on diomedea in `/data/projects/wuica-r17` (Python 3.12, `PYTHONHASHSEED=0`), with two scripts in
+its folder `tools`. `mkref.sh COMMIT` (run on the Mac) makes the reference tree `ref/COMMIT`: a `git archive` of the commit, the `xed` module of
+round 16, and `instrData/` made from `instructions.xml` with the commit's own `convertXML.py`. `export17.sh COMMIT data main extra more
+decode cases old` writes `out/COMMIT/{data,fix,cases}`; `old` makes the case files of rounds 11 to 16 again. Of the 16 tables only `ZEN3.json`
+differs from round 16's; `uarch.json` has the seven new keys in every configuration and ZEN3's values. Against round 16 only cases of
+ZEN3 differ: 152 of the 8,480 instruction-object cases and 164 of the 10,420 simulation
+cases of the main set, 150 of 7,300 and 226 of 13,140 of the extra set, and 29 of 3,419 of the set `more`. The four new blocks add 400
+instruction-object, 720 simulation and 48 decoder cases. The new blocks are `x_r17_bytes.s`, `x_r17_blocks.s`, `x_r17_code.s` and
+`x_r17_loaded.s` (stores). CI needs the new files as a data asset, which is not made yet: `ci/data-asset.txt` still names round 16's.
+
+Round 16's sets were exported from the fork's `addr-match` (`cc1d425`) on the reference machine with `/data/projects/wuica-r16/export_r16.sh`
 (`PYTHONHASHSEED=0`) into `/data/projects/wuica-r16/r16` (`data/`, `fix/`, the accuracy table in `/data/projects/wuica-r16/acc`, the
 one-parameter case files in `cases` and `r11cases`; a copy on the development Mac in `~/Documents/blackedge/wuica-r16-exports/r16`,
 with the archive of the data asset beside it). The uiCA tree is `/data/projects/wuica-r16/uica`, a `git archive` of `cc1d425` with the
@@ -824,6 +836,21 @@ every instruction string too: the unit test of the instruction classes (`crates/
 scalar moves, 2,214 FMAs; `tools/export_instr_classes.py` writes the letters 's' and 'f' now). ADL-E adds no instruction string:
 the string lists of `vector_domain.txt.gz` and `instr_classes.txt.gz` are those of round 14.
 
+**Model round 17** (`crates/wuica/tests/model_r17.rs`; `model_r17.jsonl.gz` and `model_r17_boundary.jsonl.gz`, both made by
+`tools/gen_model_r17_cases.py UICA_DIR EXTRA_OBJ_DIR OUT_DIR`, each case in a new process). The generator has one section per
+mechanism, each with its blocks, its CASES and its BOUNDARY; a later commit of the reference adds a section. The first file has 47
+cases, each with the parameters `set` and other parameters `against` that must give another result; among them are three loops of
+5 to 31 KB that do not fit in ZEN3's op cache as it is. The boundary file has 2,378: 23 loops with 14 small op caches and decoders of
+other widths, at two offsets, and 400 random settings; 63 blocks of stores with 11 rules, options and other CPUs; the older rules
+`storeLineRestrictedPorts` and `narrowStorePenalty`; and the new latencies of ZEN3's table. With each of the 47 deliberate changes of the port in
+`tools/r17_breaks/` the tests fail.
+
+To add a later commit of the reference: (1) make its tree with `mkref.sh`; if several branches have commits, merge them first,
+since a fixture set comes from one tree. (2) Port the change, one commit per change; a new parameter gets the reference's name and default in `config.rs`,
+and a new attribute of `Instr` goes to `model.rs` and to `instrToDict` of `tools/export_fixtures.py`, written only when it is set, so that older cases keep their
+form. (3) Add a section to `gen_model_r17_cases.py`, breaks to `tools/r17_breaks/breaks.py` and the parameter to `REACH_PARAMS` of
+`tools/fuzz/fuzz.py`. (4) Run `export17.sh`, copy `out/COMMIT` here, accept the accuracy values and run `scripts/check.sh full`.
+
 **Model round 16, one parameter at a time** (`crates/wuica/tests/model_r16.rs`; `model_r16.jsonl.gz` and `model_r16_boundary.jsonl.gz`,
 both made by `tools/gen_model_r16_cases.py UICA_DIR EXTRA_OBJ_DIR OUT_DIR` on the reference machine, each case in a new process;
 `EXTRA_OBJ_DIR`: the object files of `x_r16_*.s`). The first file has 49 cases: `canonicalAddresses` switched on in SKL, HSW, ICL and TGL
@@ -924,7 +951,7 @@ run it under `perfq ssh aethia --mode shared --resumable`. A rerun with the same
 - Reference: worker processes (as in the exporter), an alarm per case (120 s), a fork per case with ZMM registers (the reference
   changes its tables in place for them). `fuzz.py calibrate UICA_DIR FIXTURES N` checks that the runner reproduces the fixture lines
   (all fields, compared as values). A `-json` output above 4 MB (about one case in ten: long simulations of large blocks) is not compared (counted as such; throughput and text still are).
-- `--reach`: for each parameter of model rounds 11 and 16 (`REACH_PARAMS` in `fuzz.py`: the 14 of round 11, the free delays included, and the six of round 16)
+- `--reach`: for each parameter of model rounds 11, 16 and 17 (`REACH_PARAMS` in `fuzz.py`: the 14 of round 11, the free delays included, the six of round 16 and three of round 17)
   that a configuration of the run sets to something other than its default, wuica compares each chunk again with that parameter reset
   to its default (a data directory per parameter in `DIR/reach`). The cases whose verdict then changes reach the parameter
   (`reach CPU PARAMETER` among the features of `summary.json`). The shipped configurations of round 11 set 22 of round 11's (ZEN3 8, ICX 7, ADL-P 7;
@@ -969,6 +996,11 @@ run it under `perfq ssh aethia --mode shared --resumable`. A rerun with the same
   16209): `canonicalAddresses` ZEN3 4,213, ICX 3,488, ADL-P 4,118, ADL-E 3,894; `memRenamingLatestStore` ZEN3 42, ADL-P 133, ADL-E 106;
   `memRenamingAddressForms` ADL-P 626, ADL-E 237; `memRenamingMaxStores` ZEN3 264; `memRenamingRulesForAll` ZEN3 212.
   `canonicalMatchRenamed` has its default on every CPU, so only `wuica:model_r16` tests it.
+
+- Model round 17 (`model-r17`): `--reach` also resets `opCacheSets`, `opCacheFillEntries` and `storeCommitRule`. The blocks are too small for ZEN3's
+  op cache, so half of the runs use a copy of the reference and of the data in which ZEN3 has 2 sets, 2 ways and 5 filled entries. Every case
+  is `same`: seed 17001 (2,000 cases, ZEN3; 326 reach `storeCommitRule`) and 17012 (1,000 with the small op cache; 490 reach `opCacheSets`,
+  93 `opCacheFillEntries`).
 
 ## Shared code
 

@@ -18,6 +18,27 @@ exception, in the branch `crash-fixes` (`docs/DEVIATIONS.md`, `docs/PORTING.md`)
 determinism fix `9b69d9d`. The port depends on that fix: before it, the scheduler iterated over a set of objects, so results could
 differ between runs. The current fixtures are exported from the shipped reference above.
 
+On the branch `model-r17`, the reference is the fork at `761a4b3` (branch `r17-zen3`, not pushed), on top of `cc1d425`. Only ZEN3
+changes. New parameters, off by default:
+
+- `opCacheSets` (ZEN3: 64), `opCacheWays` (8), `opCacheFillEntries` (127), `decodeInstrs` (4), `decodeBytes` (16),
+  `decodeLongInstrBytes` (8): **a loop that does not fit in the op cache** (`fa42ad4`; `crates/wuica-core/src/sim/op_cache.rs`). An
+  iteration runs from the op cache up to the first entry that misses, and from the decoders behind it. The point of the first miss
+  follows a pattern over the iterations, which is worked out before the simulation; the throughput is measured over whole periods
+  of it, and at least 2 periods + 4 iterations are simulated. The front end creates the first round of a loop in its setup, whether
+  the loop fits or not: the numbers of the uops depend on that order.
+- `storeCommitRule` (ZEN3: 32, 4, 5, 4): **the cycles in which the stores of a loop leave the store queue** (`761a4b3`;
+  `crates/wuica-core/src/store_commit.rs`), one run of stores to an aligned 32-byte block per cycle. It is computed once from the
+  canonical addresses (always with `initPolicy` `diff` and value numbering) and limits the first store of the loop like a
+  throughput of its own, but does not delay its retirement (`Instr::store_commit_cycles`). It replaces `storeLineRestrictedPorts` and
+  `narrowStorePenalty`, which no configuration sets now; the code for them stays and `wuica:model_r17` tests it.
+- ZEN3's table (`50f0b9c`): POPCNT, LZCNT and TZCNT do not wait for their destination, and conversions wait 3 cycles for it.
+- The rule for ZMM registers changes a copy of the port data (`bcdd442`), as the port always did in effect: one analysis never
+  changed another one here.
+
+How the port differs without changing a result: the queue of stores keeps the runs of the last few cycles instead of a table of all
+writes, and the search over alignments stops when a lower bound shows that no better one is possible.
+
 On the branch `model-r16`, the reference is the fork's branch `addr-match` at `cc1d425` (not pushed yet), on top of `improve-r15`
 (`8b49ef2`): the mechanism (`119c286`), its use in the four models (`aafa9da`) and a fix for constants written to 8- and 16-bit
 registers with the entry in `CHANGES.md` (`cc1d425`). **A load finds the store it reads from by the address, not by how the address
