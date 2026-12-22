@@ -121,7 +121,8 @@ store-data uops take their weight from the first without waiting; a 256-bit oper
 17 mnemonics) takes 100 and waits while the account is not above 0. 256-bit loads and stores wait for the second account in the same way. A
 waiting uop lets younger ones of its port pass. The memory ports are served before 0, 1 and 5, each group by the age of the oldest ready
 uop. The port computes the cost of a uop once per block, and leaves all of this out if no uop of the block waits for an account: the
-accounts then decide nothing, and the order of the ports has no effect. The page names the new holds for an idle port (`web/js/trace-idle.js`).
+accounts then decide nothing, and the order of the ports has no effect (with `gprReadPorts` it has one, so the budget code then always
+runs). A cycle in which no uop is ready only refills the accounts; the ports are skipped, on every CPU. The page names the new holds for an idle port (`web/js/trace-idle.js`).
 
 Every instruction table is byte-identical to round 15's, and `uarch.json` differs only in the six new keys (in every configuration).
 No configuration other than the four above changes its result.
