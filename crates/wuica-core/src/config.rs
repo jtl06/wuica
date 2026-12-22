@@ -355,6 +355,10 @@ pub struct UArchConfig {
     /// cycles; after that, the port waits for it (None: no limit; `wbMaxOvertakes`)
     #[serde(rename = "wbMaxOvertakes", default)]
     pub wb_max_overtakes: Option<i64>,
+    /// `fastAddBypassDelay`: if true, a consumer that is not a fast FP add/sub gets all of its inputs that much later when any of its
+    /// register inputs was written by one; if false, only the input that the add/sub wrote is late (`fastAddDelaysAllInputs`)
+    #[serde(rename = "fastAddDelaysAllInputs", default)]
+    pub fast_add_delays_all_inputs: bool,
     /// read only by the reference's `convertXML.py`, which synthesizes the ports of the instruction table from these rules (ADL-E;
     /// kept so that a configuration is written back as it was read; `gmPortTable`)
     #[serde(rename = "gmPortTable", default, skip_serializing_if = "Option::is_none")]

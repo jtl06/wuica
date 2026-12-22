@@ -1008,6 +1008,8 @@ impl<'a> Sim<'a> {
     /// `Scheduler.getReadyForDispatchCycle`
     fn get_ready_for_dispatch_cycle(&mut self, clock: i64, u: u32) -> Result<Option<i64>, SimError> {
         let mut op_ready_cycle = -1;
+        // fastAddDelaysAllInputs: an input was written by a fast FP add/sub
+        let mut fast_add_input = false;
         let folded_in = self.uops[u as usize].folded_in;
         // (only shifts and rotates have folded inputs)
         let fold_delay = self.cfg.folded_shift_delay;
@@ -1084,7 +1086,11 @@ impl<'a> Sim<'a> {
                                 && self.prep.info[prod.instr as usize].has(inf::FAST_ADD)
                                 && !self.prep.info[cons.instr as usize].has(inf::FAST_ADD)
                             {
-                                c += delay;
+                                if self.cfg.fast_add_delays_all_inputs {
+                                    fast_add_input = true;
+                                } else {
+                                    c += delay;
+                                }
                             }
                         }
                     }
@@ -1093,6 +1099,9 @@ impl<'a> Sim<'a> {
                     }
                 }
             }
+        }
+        if fast_add_input {
+            op_ready_cycle += self.cfg.fast_add_bypass_delay.unwrap_or(0);
         }
         // unreachable: uops reach checkUopReady only after addNewUops, which gets the uops issued in this cycle
         let issued = opt(self.fused[self.uops[u as usize].fused_uop as usize].issued).ok_or_else(|| crash("TypeError: issued is None"))?;
