@@ -2,8 +2,8 @@
 // options in the toolbar above it, which is A's row); this module adds the "single / A–B" switch, side B under A (one
 // row of its own: format, cpu, elements per iteration), swap and copy, and the comparison view: a two-line headline,
 // the table of A and B per checked CPU (ab-cpus.js, from app.js), and the "diff" tab of the result workspace
-// (workspace.js): the uop tables of A and B stacked, the instruction-by-instruction difference, the limits, the issue
-// slots and the text reports. The other tabs are the page's views, of one side at a time (app.js).
+// (workspace.js): what differs, instruction by instruction (open), the uop tables of A and B, the limits, the issue slots
+// and the text reports; the tables first where nothing differs. The other tabs are the page's views, of one side at a time (app.js).
 //
 // Elements per iteration (aWork, bWork): the elements (or bytes) one iteration of each side processes. Given, A and B
 // are compared per element: the headline, the limits and the table per CPU. They apply as they are typed, without a new
@@ -55,7 +55,9 @@ const workTitle = (ab) => `elements per iteration: the elements (or bytes) one i
 export function createAB(api) {
   const { state } = api;
   const buffers = { hex: '', asm: '' }; // B's text of each input mode
-  const ui = { onlyChanges: false, open: {} }; // open: the collapsed parts of the view that are open, by name
+  // open: the parts of the diff tab the user opened or closed, by name (not set: the page decides); last: the one of Δ and
+  // tables opened last; roomy: whether both had room (workspace.js arrange), for the next drawing
+  const ui = { onlyChanges: false, open: /** @type {Record<string, boolean>} */ ({}), last: 'diff', roomy: true };
   let shown = null; // the view on the page
 
   // ---- the switch ----------------------------------------------------------------------------------------------
@@ -118,8 +120,12 @@ export function createAB(api) {
     const fitBeside = () => {
       t = 0;
       resultBody.classList.add('ab-beside');
-      const cut = [...resultBody.querySelectorAll(':scope > .row.lead .ab-meta, :scope > .row.lead .ab-delta')].some((e) => e.scrollWidth > e.clientWidth + 1);
-      if (cut) resultBody.classList.remove('ab-beside');
+      const line = resultBody.querySelector(':scope > .row.lead .ab-tp');
+      line?.classList.remove('ab-wrap');
+      const over = (e) => e.scrollWidth > e.clientWidth + 1;
+      if ([...resultBody.querySelectorAll(':scope > .row.lead .ab-meta, :scope > .row.lead .unit'), line].some((e) => e && over(e))) resultBody.classList.remove('ab-beside');
+      // (the unit gave way first; a verdict that still does not fit goes on a line of its own, never cut)
+      if (line && over(line)) line.classList.add('ab-wrap');
     };
     const later = () => { if (!t) t = requestAnimationFrame(fitBeside); };
     new ResizeObserver(later).observe(resultBody);
@@ -398,8 +404,8 @@ export function createAB(api) {
 
   // ---- the view -----------------------------------------------------------------------------------------------------------
   // On top, two lines: A → B and the verdict; the sides' cpus and the bottlenecks. Under it the result's tabs; this
-  // module draws the first one, "diff": the uop tables of A and B stacked, then the difference, the limits, the slots and
-  // the reports, collapsed (ui.open keeps them open).
+  // module draws the first one, "diff": what differs, the uop tables of A and B, the limits, the slots and the reports (the
+  // last three collapsed; ui.open keeps what the user opened or closed).
   const row = (label, ...content) => h('div', { class: 'row' }, h('div', { class: 'label', text: label }), h('div', { class: 'field' }, ...content));
   // a row whose content says what it is: its label is for screen readers only
   const lead = (label, ...content) => h('div', { class: 'row lead' }, h('div', { class: 'label', text: label }), h('div', { class: 'field' }, ...content));
@@ -407,19 +413,52 @@ export function createAB(api) {
   const tag = (t) => h('span', { class: `ab-tag${t === 'B' ? ' b' : ''}`, text: t });
   const ms = (s) => `${s.elapsedMs < 10 ? s.elapsedMs.toFixed(1) : Math.round(s.elapsedMs)} ms`;
 
-  // where the page does not scroll (from 1200 × 700): a fold opened (its summary clicked, or Enter or Space on it) closes
-  // the others, so the tables keep room (workspace.js fits them into the pane)
+  // The parts of the diff tab. Δ and the tables: where the pane has no room for both, one of them, Δ unless the user opened
+  // the tables (arrange, below). The others, where the page does not scroll (from 1200 × 700), one at a time.
+  const MAIN = ['diff', 'tables'];
   const still = window.matchMedia?.('(min-width: 1200px) and (min-height: 700px)');
+  const folds = () => /** @type {HTMLDetailsElement[]} */ ([...document.querySelectorAll('#ab-main details.ab-fold')]);
+  const given = new WeakMap(); // a fold -> its state as last given by the page or noted; another one is the user's choice
+  const put = (d, open) => { given.set(d, open); d.open = open; };
+  const note = (d) => {
+    if (d.open === given.get(d)) return;
+    const name = d.dataset.fold;
+    given.set(d, d.open);
+    ui.open[name] = d.open;
+    if (d.open && MAIN.includes(name)) ui.last = name;
+  };
+  // (in the click, before the fold opens: the page is never drawn with both)
   document.addEventListener('click', (e) => {
     const d = e.target instanceof Element ? /** @type {HTMLDetailsElement | undefined} */ (e.target.closest('#ab-main details.ab-fold > summary')?.parentElement) : null;
-    if (!still?.matches || !d || d.open) return;
-    for (const o of /** @type {NodeListOf<HTMLDetailsElement>} */ (document.querySelectorAll('#ab-main details.ab-fold[open]'))) if (o !== d) o.open = false;
+    if (!d || d.open) return;
+    const isMain = (x) => !!arranged && MAIN.includes(x.dataset.fold ?? ''); // (nothing differs: Δ is one of the others)
+    const main = isMain(d);
+    if (main ? ui.roomy : !still?.matches) return;
+    for (const o of folds()) if (o !== d && o.open && isMain(o) === main) { if (main) put(o, false); else o.open = false; }
   }, true);
 
   function fold(name, label, summary, ...content) {
-    const d = h('details', { class: 'ab-fold', open: !!ui.open[name] }, h('summary', null, summary), ...content);
-    d.addEventListener('toggle', () => { ui.open[name] = d.open; });
+    const d = h('details', { class: 'ab-fold', 'data-fold': name }, h('summary', null, summary), ...content);
+    put(d, !!ui.open[name]);
+    d.addEventListener('toggle', () => { note(d); if (MAIN.includes(name)) arranged?.set(ui.roomy); });
     return row(label, d);
+  }
+
+  // Δ and the tables in the drawn view (`arrange` of #ab-main, for workspace.js, which measures): {diff, tables: the folds,
+  // set(roomy): the pane has room for both or not, both(f): f with both open, show(): the tables are asked for (a jump to
+  // one of their rows)}. The user's choice comes first, then Δ.
+  let arranged = null;
+  function arrange(diffFold, tablesFold) {
+    const set = (roomy) => {
+      note(diffFold); note(tablesFold);
+      ui.roomy = roomy;
+      let d = ui.open.diff ?? true, t = ui.open.tables ?? (roomy || !d);
+      if (d && t && !roomy) { if (ui.last === 'tables' && ui.open.tables) d = false; else t = false; }
+      put(diffFold, d); put(tablesFold, t);
+    };
+    const both = (f) => { note(diffFold); note(tablesFold); const was = [diffFold.open, tablesFold.open]; put(diffFold, true); put(tablesFold, true); f(); put(diffFold, was[0]); put(tablesFold, was[1]); };
+    set(ui.roomy);
+    return { diff: diffFold, tables: tablesFold, set, both, show() { ui.open.tables = true; ui.last = 'tables'; set(ui.roomy); } };
   }
 
   // the cpu and loop/unrolled of a side; the rest in the tooltip
@@ -503,7 +542,7 @@ export function createAB(api) {
       tag('A'), val(a, okA ? rawA / cmp.workA : null, rawA, cmp.workA),
       h('span', { class: 'ab-arrow', 'aria-hidden': 'true', text: '→' }),
       tag('B'), val(b, okB ? rawB / cmp.workB : null, rawB, cmp.workB),
-      h('span', { class: `unit${flag ? ' caveat' : ''}`, title: flag ? 'a side\'s code changed since its elements per iteration were set' : (per ? `A: ${cmp.workA}, B: ${cmp.workB} elements per iteration` : null), text: `${unitOf(view)}${flag ? '?' : ''}` }));
+      h('span', { class: `unit${flag ? ' caveat' : ''}`, title: flag ? 'a side\'s code changed since its elements per iteration were set' : (per ? `cycles/element (A: ${cmp.workA}, B: ${cmp.workB} elements per iteration)` : unitOf(view)), text: `${unitOf(view)}${flag ? '?' : ''}` }));
     if (t && bad.length) {
       line.append(h('span', { class: 'ab-delta ab-invalid caveat', 'data-verdict': 'invalid', title: bad.map(([k, s]) => `${k}: ${s.invalid.title}`).join('\n') },
         `not comparable: ${bad.map(([k, s]) => `${k} ${s.invalid.reason} on ${s.archKey}`).join(', ')}`));
@@ -560,12 +599,13 @@ export function createAB(api) {
     const extras = u.extras.length ? h('span', { class: 'ab-x', title: `includes ${u.extras.length} uop${u.extras.length === 1 ? '' : 's'} the renamer inserts before it (${u.extras.join(', ')})`, text: ` +${u.extras.length}` }) : null;
     const note = u.notes ? h('span', { class: 'ab-note', title: NOTES[u.notes] ?? null, text: ` ${u.notes}` }) : null;
     const text = shownLabel?.get(u.row) ?? u.label;
-    return h('td', { class: 'ab-i' }, colorInstr(h('span', { title: text !== u.label ? u.label : null }), text), note, extras);
+    return h('td', { class: 'ab-i' }, colorInstr(h('span', { title: u.label }), text), note, extras); // (the column can be cut: the whole text)
   }
 
+  const changes = (d) => Object.entries(d.counts).filter(([k]) => k !== 'same').reduce((n, [, c]) => n + c, 0);
   function diff(view, archA, archB) {
     const d = view.cmp.diff;
-    const changed = Object.entries(d.counts).filter(([k]) => k !== 'same').reduce((n, [, c]) => n + c, 0);
+    const changed = changes(d);
     const counts = changed ? `${changed} changed` : '';
     const detail = Object.entries(d.counts).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${STATUS_TEXT[k]}`).join(', ');
     const only = h('input', { type: 'checkbox', id: 'ab-only-changes', checked: ui.onlyChanges });
@@ -615,7 +655,7 @@ export function createAB(api) {
       d.portsComparable ? null : h('p', { class: 'hint', text: `${archA} and ${archB} have different ports: uop counts only` }));
   }
 
-  // the uop tables of A and B, one above the other, each the whole width (its instruction column stays in view)
+  // the uop tables of A and B, next to each other or one above the other (workspace.js sideBySide)
   function tables(view) {
     const side = (t, s) => {
       const col = h('div', { class: 'ab-col', 'data-side': t.toLowerCase() });
@@ -725,11 +765,24 @@ export function createAB(api) {
     shown = view;
     if (!view) return;
     const both = view.cmp.okA && view.cmp.okB;
+    // something differs: Δ first, open, then the tables, a fold too (closed where the pane has no room for both: arrange);
+    // else the tables, and Δ closed under them
     const parts = [tables(view)];
-    if (both) parts.push(diff(view, view.a.archKey, view.b.archKey), limits(view));
+    arranged = null;
+    if (both) {
+      const delta = diff(view, view.a.archKey, view.b.archKey);
+      if (changes(view.cmp.diff)) {
+        const full = fold('tables', 'tables', 'uops of A and B', parts[0]);
+        parts.splice(0, 1, delta, full);
+        for (const r of parts) r.classList.add('ab-part');
+        arranged = arrange(delta.querySelector('details'), full.querySelector('details'));
+      } else parts.push(delta);
+      parts.push(limits(view));
+    }
     parts.push(h('div', { class: 'ab-slots-slot', hidden: true }), reports(view));
     // the first tab of the result (workspace.js): its content says what it is
     const main = h('div', { class: 'row lead ws-main', id: 'ab-main', 'data-tab': 'diff' }, h('div', { class: 'label', text: 'uops' }), h('div', { class: 'field' }, ...parts));
+    Object.assign(main, { arrange: arranged }); // (for workspace.js)
     // the tab row (workspace.js) and the table per CPU stay in the page, and the focus with them (a tab, a row's button)
     const keep = api.el.body.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement) : null;
     const strip = api.el.body.querySelector(':scope > .view-tabs');

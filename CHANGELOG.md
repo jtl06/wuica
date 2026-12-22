@@ -21,6 +21,9 @@ What changed for a user of the page, the npm package and the API. The model's hi
 - **The page uses the whole width of a wide window.** The trace gets it, and instructions are cut less: in the trace, in A–B's
   tables next to each other. The divider between the input and the result is dragged, or moved with the arrow keys, Home and
   End; a double click goes back to the default. The width is remembered, for single mode and for A–B.
+- **A–B shows what differs first.** The aligned list of changes is open above the two full tables; in a window too short for
+  both, the tables are closed under it, and what you open or close stays so for the next results. The headline always shows
+  the difference, the percent and the factor in full.
 - **A chain through memory is named.** When a loop's throughput is set by a value that goes through memory from one iteration
   to the next (a store that a later load reads), the report has a `Memory chain:` line with its cycles per iteration, the
   address and the instructions on it. uiCA's own lines are unchanged. It is also in `insights.memoryChains` (`-json`, the

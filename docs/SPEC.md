@@ -168,6 +168,13 @@ The reference commit whose model and data are shipped is recorded once, in `ci/d
   holds it between the panes' least widths (`--input-min`, `--result-min`) at any window width. Past 1680 px of content the
   trace takes the rest, its instruction column up to the longest instruction (`gutterWidth`, `web/js/trace.js`), and a table
   stays as wide as its columns need, at least 1200 px or its pane (`tests-js/web_wide_browser.mjs`).
+- A–B's diff tab (`web/js/ab.js`): when something differs, Δ comes first, open, then the uop tables of A and B, a fold too.
+  In the layout that does not scroll (from 1200 × 700) both are open when the pane holds 12 rows of Δ and 8 of each table
+  under each other (all of a shorter one; the tables count once when they are side by side, else twice), with heads, totals
+  and the line of closed folds; else only Δ, and opening the tables closes it (`arrange`, `web/js/workspace.js`). With both
+  open, Δ gets up to one and a half times the height of the tables. What the user opened or closed comes before these rules
+  while the page is open. Nothing differs: the tables, and Δ closed under them. In the headline the unit gives way, then the
+  verdict goes on a line of its own; delta, percent and factor are never cut (`tests-js/web_ab_changes_browser.mjs`).
 - Copying as text (`web/js/copy-view.js`): a control at the end of the tab row copies the shown view as Markdown
   (Shift+click CSV, Alt+click JSON where the view has them; the key `c` does the same), and one next to the headline
   copies the whole result. The text comes from each view's model through `web/js/markdown.js` (shared with the npm

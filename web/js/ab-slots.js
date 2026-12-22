@@ -69,7 +69,7 @@ export function createABSlots(env) {
       if (!okA && !okB) return;
       const summary = h('span', { title: 'issue slots of the steady state: issued, or lost and why', text: 'issue slots' });
       const body = h('div', { class: 'ab-slots bd-body' });
-      const fold = h('details', { class: 'ab-fold', id: 'ab-slots' }, h('summary', null, summary), body);
+      const fold = h('details', { class: 'ab-fold', id: 'ab-slots', 'data-fold': 'slots' }, h('summary', null, summary), body);
       fold.open = open;
       fold.addEventListener('toggle', () => {
         open = fold.open;

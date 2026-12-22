@@ -62,13 +62,17 @@ body.ab-on .toolbar .choice, .ab-head .choice { gap: 0.25rem 0.8rem; }
 .ab-side-error { margin-top: 0.3rem; }
 .ab-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ab-tp + .meta { margin-top: 0.1rem; }
-/* two lines, whatever the font and the scrollbars take: the second is cut with … (its whole text in its title), the
-   first's verdict too; phones wrap */
+/* two lines, whatever the font and the scrollbars take: the second is cut with … (its whole text in its title); in the
+   first the unit gives way, never the verdict: it goes on a line of its own when it still does not fit (ab.js: .ab-wrap);
+   phones wrap */
 @media (min-width: 641px) {
   .ab-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ab-tp { flex-wrap: nowrap; min-width: 0; }
   .ab-tp > * { flex: none; }
-  .ab-tp > .ab-delta { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ab-tp > .unit { flex: 0 1 auto; min-width: 7ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ab-tp > .ab-delta { white-space: nowrap; }
+  .ab-tp.ab-wrap { flex-wrap: wrap; }
+  .ab-tp.ab-wrap > .ab-delta { flex: 0 1 auto; white-space: normal; }
 }
 .meta .ab-tag { min-width: 1.4em; line-height: 1.25; }
 
@@ -124,7 +128,13 @@ table.grid.ab-limits { width: auto; min-width: min(100%, 36rem); }
 .ab-diff tr.ab-removed .ab-i:not(.ab-empty) span:first-child { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--caveat) 60%, transparent); }
 .ab-diff tfoot .ab-i { color: var(--description); }
 
-/* the diff tab: the uop tables of A and B, one above the other, each the whole width */
+/* the diff tab: what differs, then the uop tables of A and B (each a fold: ab.js; its label on the summary's line); the
+   tables one above the other, each the whole width */
+.ab-part { position: relative; display: block; }
+.ab-part > .label { float: left; margin-right: 0.8ch; }
+.ab-part > .field > details > summary { width: max-content; overflow: hidden; } /* (hidden: beside the label, not under it) */
+.ab-part > .field > details > :not(summary) { clear: left; }
+.ab-part .ab-stack { margin-top: 0.2rem; }
 .ab-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; margin-bottom: 0.3rem; }
 .ab-col { min-width: 0; }
 .ab-cap { color: var(--description); margin-bottom: 0.2rem; }
@@ -158,8 +168,8 @@ table.grid.ab-limits { width: auto; min-width: min(100%, 36rem); }
 }
 
 /* wide: the diff tab in the pane's height (workspace.js fits its scrollers): A and B side by side when each half has
-   room for its columns (workspace.js sets .ab-side), else stacked; the folds (Δ, limits, slots, text) closed are one
-   line under the tables, an open one takes the width below that line */
+   room for its columns (workspace.js sets .ab-side), else stacked; Δ and the tables open each take the width; the folds
+   closed are one line under them, an open one of limits, slots and text takes the width below that line */
 @media (min-width: 1200px) {
   .ab-stack.ab-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1rem; }
   /* past 1680 px of content: as wide as the tables need (workspace.js: --ab-col), next to each other */
@@ -167,5 +177,6 @@ table.grid.ab-limits { width: auto; min-width: min(100%, 36rem); }
   #ab-main > .field { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 2.5ch; }
   #ab-main > .field > * { flex: 1 0 100%; min-width: 0; }
   #ab-main > .field > .row:has(> .field > details.ab-fold:not([open])) { flex: 0 0 auto; display: flex; column-gap: 0.8ch; }
-  #ab-main > .field > .row:has(> .field > details.ab-fold[open]) { order: 1; }
+  #ab-main > .field > .row:not(.ab-part):has(> .field > details.ab-fold[open]) { order: 1; }
+  .ab-part .table-tools { position: absolute; top: 0.12rem; left: 20ch; margin: 0; } /* (on the summary's line: the rows keep its height) */
 }

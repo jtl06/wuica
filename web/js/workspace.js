@@ -69,6 +69,7 @@
   var still = window.matchMedia ? window.matchMedia('(min-width: 1200px) and (min-height: 700px)') : null;
   var SCROLLERS = '.trace-scroll, .dp-wrap, .ly-wrap, .mca-out, .table-wrap, details[open] > pre, .ab-pair pre';
   var MIN_H = 120, MIN_STILL = 48; // (the floor of a scroller's height; where the page does not scroll, a lower one)
+  var DELTA_SHARE = 1.5; // (A–B: Δ gets one and a half times the height of the tables under it)
   var fitted = [], fitFrame = 0; // (while the divider is dragged each new width fits by itself: bindDivider)
   function fitSoon() { if (!fitFrame && !dragging) fitFrame = requestAnimationFrame(function () { fitFrame = 0; fit(); }); }
   function shownParts() {
@@ -88,9 +89,9 @@
   // A–B's two tables side by side when each half has room for its columns and the instruction column at the narrowest
   // the port fit cuts it to (render.js fitInstr: 120 px of text, and the cell's padding)
   var MIN_INSTR = 140;
-  function sideBySide() {
-    var stack = document.querySelector('#ab-main .ab-stack');
-    if (!stack) return;
+  /** @typedef {HTMLElement & {need?: number}} Stack */
+  // what the two tables need (need: their columns without the instruction's; --ab-col: with every instruction whole)
+  function measureTables(/** @type {Stack} */ stack) {
     var need = 0, whole = 0;
     /** @type {NodeListOf<HTMLTableElement>} */ (stack.querySelectorAll(':scope > .ab-col table.uops')).forEach(function (t) {
       var first = t.querySelector('thead th.first');
@@ -105,16 +106,51 @@
       t.style.width = w0;
       if (cut) t.style.setProperty('--ins-max', cut);
     });
-    var gap = parseFloat(getComputedStyle(stack).columnGap) || 0;
-    var on = need > 0 && (stack.clientWidth - gap) / 2 >= need + MIN_INSTR;
-    stack.classList.toggle('ab-side', on);
-    /** @type {HTMLElement} */ (stack).style.setProperty('--ab-col', Math.ceil(whole) + 2 + 'px'); // (every instruction whole: ab.css)
+    stack.need = need;
+    stack.style.setProperty('--ab-col', Math.ceil(whole) + 2 + 'px'); // (ab.css)
+  }
+  function canSide(/** @type {Stack} */ stack, width) {
+    return stack.need > 0 && (width - (parseFloat(getComputedStyle(stack).columnGap) || 0)) / 2 >= stack.need + MIN_INSTR;
+  }
+  function sideBySide() {
+    var stack = /** @type {Stack | null} */ (document.querySelector('#ab-main .ab-stack'));
+    if (!stack || !stack.getClientRects().length) return; // (in a closed fold: when it opens)
+    if (!dragging || !stack.need) measureTables(stack);
+    stack.classList.toggle('ab-side', canSide(stack, stack.clientWidth));
+  }
+  // A–B's diff tab: the changes and the full tables, or only the changes. Both when the pane shows, under each other, 12 rows
+  // of Δ and 8 of each table (all of a shorter one), with their heads and totals, and the line of closed folds. Measured
+  // once per drawn view with both open; the pages that scroll (under 1200 px) show both. (ab.js arrange: what opens)
+  var ROWS_DELTA = 12, ROWS_TABLE = 8;
+  /** @typedef {{diff: HTMLElement, tables: HTMLElement, set: (roomy: boolean) => void, both: (f: () => void) => void, show: () => void, size?: {delta: number, one: number, extra: number}}} Arrange */
+  function arrange(pane) {
+    var main = /** @type {(HTMLElement & {arrange?: Arrange | null}) | null} */ (document.getElementById('ab-main')), a = main && main.arrange;
+    if (!a || !main.getClientRects().length) return;
+    if (!pane) { a.set(true); return; }
+    var stack = /** @type {Stack} */ (a.tables.querySelector('.ab-stack'));
+    if (!a.size) a.both(function () {
+      var h = function (e) { return e.getBoundingClientRect().height; };
+      // the least height of a table's wrap: its head, its total and n rows (all, if it has fewer)
+      var least = function (wrap, n) {
+        var t = wrap.querySelector('table'), body = t.tBodies[0], count = (t.vr || body.vr).count, rows = h(body);
+        return h(t) + 2 - rows + (rows / count) * Math.min(n, count);
+      };
+      var head = function (d) { return h(d.querySelector('summary')) + 8; };
+      var one = 0;
+      stack.querySelectorAll('.ab-col > .table-wrap').forEach(function (w) { one = Math.max(one, least(w, ROWS_TABLE) + h(w.previousElementSibling) + 8); });
+      a.size = { delta: head(a.diff) + least(a.diff.querySelector('.table-wrap'), ROWS_DELTA), one: one, extra: 2 * head(a.tables) }; // (the tables' line, and the closed folds')
+      measureTables(stack);
+    });
+    var top = main.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+    var have = pane.clientHeight - top - (parseFloat(getComputedStyle(pane).paddingBottom) || 0);
+    a.set(a.size.delta + a.size.extra + (canSide(stack, main.clientWidth) ? 1 : 2) * a.size.one <= have);
   }
   function fit() {
     var top = /** @type {HTMLElement | null} */ (document.querySelector('.top'));
     if (top) root.style.setProperty('--top-h', top.offsetHeight + 'px');
     var pane = document.getElementById('results');
-    if (!pane || !wide || !wide.matches) { fitted.forEach(function (e) { e.style.removeProperty('max-height'); }); fitted = []; return; }
+    if (!pane || !wide || !wide.matches) { fitted.forEach(function (e) { e.style.removeProperty('max-height'); }); fitted = []; arrange(null); return; }
+    arrange(pane);
     sideBySide();
     if (boxed) { boxed.style.removeProperty('max-height'); boxed.style.removeProperty('overflow-y'); boxed = null; }
     var parts = shownParts();
@@ -139,26 +175,26 @@
         var r = e.getBoundingClientRect();
         var nat = e.scrollHeight + (e.offsetHeight - e.clientHeight);
         var row = rows.filter(function (x) { return Math.abs(x.top - r.top) < 4; })[0];
-        if (!row) { row = { top: r.top, h: 0, nat: 0, els: [] }; rows.push(row); }
+        if (!row) { row = { top: r.top, h: 0, nat: 0, w: e.querySelector(':scope > table.ab-diff') ? DELTA_SHARE : 1, els: [] }; rows.push(row); }
         row.h = Math.max(row.h, r.height); row.nat = Math.max(row.nat, nat); row.els.push([e, nat]);
       });
       var target = rows.reduce(function (a, x) { return a + x.h; }, 0) + delta;
       // the share: rows shorter than it keep their content's height
       var cap = Infinity, sumNat = rows.reduce(function (a, x) { return a + x.nat; }, 0);
       if (sumNat > target) {
-        var sorted = rows.map(function (x) { return x.nat; }).sort(function (a, b) { return a - b; });
-        var rest = target, n = sorted.length;
+        var sorted = rows.slice().sort(function (a, b) { return a.nat / a.w - b.nat / b.w; });
+        var rest = target, n = sorted.reduce(function (a, x) { return a + x.w; }, 0);
         cap = rest / n;
         for (var k = 0; k < sorted.length; k++) {
-          if (sorted[k] > cap) break;
-          rest -= sorted[k]; n--; cap = n ? rest / n : Infinity;
+          if (sorted[k].nat > cap * sorted[k].w) break;
+          rest -= sorted[k].nat; n -= sorted[k].w; cap = k + 1 < sorted.length ? rest / n : Infinity;
         }
-        cap = Math.max(still && still.matches ? MIN_STILL : MIN_H, Math.floor(cap));
       }
       var changed = false;
       rows.forEach(function (x) {
+        var most = Math.max(still && still.matches ? MIN_STILL : MIN_H, Math.floor(cap * x.w));
         x.els.forEach(function (en) {
-          var want = en[1] > cap ? cap + 'px' : '';
+          var want = en[1] > most ? most + 'px' : '';
           if (en[0].style.maxHeight !== want) { en[0].style.maxHeight = want; changed = true; }
         });
       });
@@ -481,7 +517,12 @@
     bindAbout();
     // a view points at a row of the table (rowjump.js): the table tab
     // (a jump to a row: the table shown and fitted now, so the row it scrolls to stays in view: rowjump.js)
-    document.addEventListener('wuica:show-table', function () { if (opened[0]) choose(null); fit(); });
+    document.addEventListener('wuica:show-table', function () {
+      if (opened[0]) choose(null);
+      var main = /** @type {(HTMLElement & {arrange?: Arrange | null}) | null} */ (document.getElementById('ab-main'));
+      if (main && main.arrange) main.arrange.show(); // (A–B: the tables may be closed under Δ)
+      fit();
+    });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
   else bind();

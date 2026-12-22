@@ -159,6 +159,7 @@ try {
     await p.ready();
     const r = await p.eval(`${PRE}
       await until(() => document.querySelectorAll('#ab-main .ab-col > .table-wrap table.uops').length === 2, 120000); await settle();
+      const fold = document.querySelector('#ab-main details[data-fold="tables"]'); if (!fold.open) { fold.querySelector('summary').click(); await settle(); } // (closed under what differs in a window this high)
       const [wa, wb] = [...document.querySelectorAll('#ab-main .ab-col > .table-wrap')];
       const ta = wa.querySelector('table.uops'), tb = wb.querySelector('table.uops');
       const out = { rows: [ta.vr.count, tb.vr.count], windowed: [ta.vr.windowed, tb.vr.windowed], gaps: [] };
