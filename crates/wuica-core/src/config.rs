@@ -287,6 +287,10 @@ pub struct UArchConfig {
     /// waits, is written alone (`firstStoreWrittenAlone`)
     #[serde(rename = "firstStoreWrittenAlone", default)]
     pub first_store_written_alone: bool,
+    /// with `storeForwardFailCommit`: if set, only this many loads that wait for the same store are repeated when it is written; the values
+    /// of the others are ready `repeat` cycles later (`storeForwardFailLoads`)
+    #[serde(rename = "storeForwardFailLoads", default)]
+    pub store_forward_fail_loads: Option<u32>,
     /// if set: the ports of conditional and unconditional branches (their uops without a memory port), replacing those of the
     /// instruction data (`branchPorts`)
     #[serde(rename = "branchPorts", default)]

@@ -630,6 +630,10 @@ impl<'a> Sim<'a> {
                     let (true, Some(d)) = (sb.written != UNSET, sb.data_ready_cycle) else { return None };
                     if dispatched < sb.written + visible {
                         ready = ready.max(dispatched + lat + repeat).max(sb.written + latency).max(d + forward_delay + forward_fail_delay);
+                        if self.cfg.store_forward_fail_loads.is_some_and(|n| sb.waiting_loads >= n) {
+                            ready += repeat;
+                        }
+                        self.rn.sbes[waits_for as usize].waiting_loads += 1;
                     }
                 }
                 self.ren_ops[ren_op as usize].ready = ready;

@@ -93,6 +93,8 @@ pub(crate) struct StoreBufferEntry {
     pub seq: u64,
     /// `storeForwardFailCommit`: the cycle in which the store is written to the cache (UNSET: not known yet)
     pub written: i64,
+    /// `storeForwardFailLoads`: the loads that waited for `written` so far
+    pub waiting_loads: u32,
 }
 
 /// `storeBufferByBase` (`storeForwardOverlap`): (base, index, scale) -> {displacement: store buffer entry}. Each (base, index,
@@ -971,6 +973,7 @@ impl<'a> Sim<'a> {
                     address_ready_cycle: None,
                     data_ready_cycle: None,
                     written: UNSET,
+                    waiting_loads: 0,
                     width: instr_mem_width,
                     renamable: true,
                     seq: 0,
