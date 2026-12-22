@@ -775,6 +775,7 @@ impl<'a> Sim<'a> {
         let mut n_branches = 0;
         // the entries of the IDQ that are issued in this cycle (without merge uops)
         let mut n_entries: i64 = 0;
+        self.sched.dispatch_slots.clear();
         while let Some(&lam) = self.idq.front() {
             let first_unfused_uop = self.lams[lam as usize].first_uop;
             if self.prep.any_microcode_dispatch {
@@ -811,6 +812,7 @@ impl<'a> Sim<'a> {
                         let holds = self.prep.fused_holds(&self.uops[u as usize..u as usize + 1]);
                         self.fused.push(SFused { first_uop: u, n_uops: 1, laminated_uop: merge_lam, issued: UNSET, retired: UNSET, retire_idx: UNSET, holds });
                         self.uops[u as usize].fused_uop = merge_uop;
+                        self.sched.dispatch_slots.push(renamer_uops.len() as u8);
                         renamer_uops.push(merge_uop);
                         self.lams.push(SLam {
                             first_fused_uop: merge_uop,
@@ -835,6 +837,7 @@ impl<'a> Sim<'a> {
             if self.group_is_full(lam, renamer_uops.len() as i64 + n_extra_slots, n_mem_ops) {
                 break;
             }
+            let first_slot = renamer_uops.len() + n_extra_slots as usize; // (its own extra slots come after it)
             if cfg.dispatch_branches > 0
                 && flags & pf::FIRST != 0
                 && (self.instrs[ii].is_branch_instr || self.instrs[ii].macro_fused_with_next_instr)
@@ -856,6 +859,7 @@ impl<'a> Sim<'a> {
                 break; // unlaminatedStartEntries
             }
             n_entries += 1;
+            self.sched.dispatch_slots.extend((0..fused_uops.len()).map(|i| (first_slot + i) as u8));
             renamer_uops.extend(fused_uops);
             self.idq.pop_front();
         }

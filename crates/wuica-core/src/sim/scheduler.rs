@@ -84,6 +84,9 @@ pub(crate) struct Scheduler {
     /// `aguGroupPort`: the preferred load port, and the uops of the current issue group on each port
     agu_first: usize,
     agu_in_group: Vec<i64>,
+    /// the dispatch slot of each fused uop issued in this cycle (all slots count, also the extra ones of `twoSlotIndexedMem` and
+    /// `microcodeDispatch`)
+    pub(super) dispatch_slots: Vec<u8>,
     /// `loadQueueSize`: the entries in use, and the cycles in which those of the dispatched loads are freed
     pub(crate) load_queue_used: i64,
     pub(crate) load_queue_free: BinaryHeap<Reverse<i64>>,
@@ -296,6 +299,7 @@ impl Scheduler {
             agu_mask: (0..n_ports).filter(|&p| cfg.load_ports.as_bytes().contains(&prep.ports[p])).map(|p| 1u32 << p).sum(),
             agu_first: (0..n_ports).find(|&p| cfg.agu_group_port.as_bytes().first() == Some(&prep.ports[p])).unwrap_or(usize::MAX),
             agu_in_group: vec![0; n_ports],
+            dispatch_slots: Vec::new(),
             load_queue_used: 0,
             load_queue_free: BinaryHeap::new(),
             uops_ready_in_cycle: CycleBuckets::new(),
@@ -1023,7 +1027,7 @@ impl<'a> Sim<'a> {
                 if !self.cfg.fp_schedulers.is_empty() && self.sched.fp_sched_of_port[prop.port0 as usize] != NONE {
                     // bound to a scheduler by the parity of the dispatch slot, or later (non-scheduling queue)
                     self.sched.n_uops += 1;
-                    let q = self.fp_eligible(u, issue_slot & 1);
+                    let q = self.fp_eligible(u, self.sched.dispatch_slots[issue_slot] as usize & 1);
                     if self.sched.fp_non_scheduling_queue.is_empty()
                         && self.sched.fp_sched_count[q] < self.cfg.fp_schedulers[q].1 - self.cfg.issue_width
                     {
