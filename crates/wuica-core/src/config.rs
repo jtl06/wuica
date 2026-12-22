@@ -359,6 +359,10 @@ pub struct UArchConfig {
     /// register inputs was written by one; if false, only the input that the add/sub wrote is late (`fastAddDelaysAllInputs`)
     #[serde(rename = "fastAddDelaysAllInputs", default)]
     pub fast_add_delays_all_inputs: bool,
+    /// if > 0: a shift or rotate that reads a register whose value was computed by the renamer (`foldedShiftDelay`) occupies its port
+    /// for this many cycles (`foldedShiftPortCycles`)
+    #[serde(rename = "foldedShiftPortCycles", default)]
+    pub folded_shift_port_cycles: i64,
     /// read only by the reference's `convertXML.py`, which synthesizes the ports of the instruction table from these rules (ADL-E;
     /// kept so that a configuration is written back as it was read; `gmPortTable`)
     #[serde(rename = "gmPortTable", default, skip_serializing_if = "Option::is_none")]

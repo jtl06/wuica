@@ -425,8 +425,8 @@ impl<'a> Sim<'a> {
                     }
                 }
             }
-            // (a port is only blocked with slow256BitMemAcc, splitLoadCycles or a TP key named after it)
-            if (cfg.slow_256bit_mem_acc || cfg.split_load_cycles != 0 || self.prep.tp_key_blocks_port)
+            // (a port is only blocked with slow256BitMemAcc, splitLoadCycles, foldedShiftPortCycles or a TP key named after it)
+            if (cfg.slow_256bit_mem_acc || cfg.split_load_cycles != 0 || cfg.folded_shift_port_cycles != 0 || self.prep.tp_key_blocks_port)
                 && s.blocked_resources[1 + port] != 0.0
             {
                 continue;
@@ -524,6 +524,10 @@ impl<'a> Sim<'a> {
                         }
                     }
                 }
+            }
+            if cfg.folded_shift_port_cycles != 0 && self.uops[u as usize].folded_in != 0 {
+                s.blocked_resources[1 + port] = cfg.folded_shift_port_cycles as f64;
+                s.mark_blocked(1 + port);
             }
             if cfg.slow_256bit_mem_acc
                 && port == port4
