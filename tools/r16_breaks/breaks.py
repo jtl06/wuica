@@ -59,8 +59,8 @@ BREAKS = {
  # memory renaming
  'F34-latest': (COND, '(is_latest_store || !self.latest_store)', 'true', 'memRenamingLatestStore is ignored'),
  'F35-max': (COND, 'n_stores_between <= max', 'n_stores_between < max', 'one store less may be in between'),
- 'F36-base-disp': (COND, 'AddressForms::BaseDisp => is_base_disp(address),', 'AddressForms::BaseDisp => true,', "'baseDisp' only asks about the store"),
- 'F37-base-disp-store': (COND, 'self.forms != AddressForms::BaseDisp || is_base_disp(address)', 'let _ = address;\n        true', "'baseDisp' only asks about the load"),
+ 'F36-base-disp': (COND, 'AddressForms::BaseDisp => is_base_disp(address),\n            AddressForms::NoIndex => has_no_index(address),\n        }', 'AddressForms::BaseDisp => true,\n            AddressForms::NoIndex => has_no_index(address),\n        }', "'baseDisp' only asks about the store"),
+ 'F37-base-disp-store': (COND, 'AddressForms::BaseDisp => is_base_disp(address),\n            AddressForms::NoIndex => has_no_index(address),\n            _ => true,', 'AddressForms::NoIndex => has_no_index(address),\n            _ => true,', "'baseDisp' only asks about the load"),
  'F38-base-disp-rip': (COND, '.is_some_and(|b| b != "RIP")', '.is_some()', "RIP is a base register for 'baseDisp'"),
  'F39-rmw': (COND, 'load.output_mem_operands.is_empty() || address.index.is_none()', 'true', "'noIndexedRMW' is ignored"),
  'F40-for-all': (RENAMER, 'if canonical_only || order.for_all {', 'if canonical_only {', 'memRenamingRulesForAll is ignored'),

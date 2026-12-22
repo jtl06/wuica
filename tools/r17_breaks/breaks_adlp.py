@@ -18,12 +18,12 @@ BREAKS_ADLP = {
  'F2-twice': (SCHED, '                                    fast_add_input = true;\n', '                                    fast_add_input = true;\n                                    c += delay;\n', 'the input of the add is late twice'),
  # foldedShiftPortCycles
  'H1-one-less': (SCHED, 's.blocked_resources[1 + port] = cfg.folded_shift_port_cycles as f64;', 's.blocked_resources[1 + port] = cfg.folded_shift_port_cycles as f64 - 1.0;', 'one cycle fewer'),
- 'H2-all': (SCHED, 'if cfg.folded_shift_port_cycles != 0 && self.uops[u as usize].folded_in != 0 {', 'if cfg.folded_shift_port_cycles != 0 {', 'every uop occupies its port'),
- 'H3-condition': (SCHED, '|| cfg.folded_shift_port_cycles != 0 || self.prep', '|| self.prep', 'the port is only checked if split loads or 256-bit accesses can block it (ADL-P has split loads)'),
+ 'H2-all': (SCHED, 'if cfg.folded_shift_port_cycles != 0 && uop.folded_in != 0 && prop.has(pf::FOLD_SHIFT) && gets_register_later() {', 'if cfg.folded_shift_port_cycles != 0 && prop.has(pf::FOLD_SHIFT) {', 'every shift occupies its port'),
+ 'H3-condition': (SCHED, '                || cfg.folded_shift_port_cycles != 0\n                || prep.tp_key_blocks_port', '                || prep.tp_key_blocks_port', 'the port is only checked if split loads or 256-bit accesses can block it (ADL-P has split loads)'),
  # unlaminatedStartEntries
  'U1-later': (RENAME, 'n_entries >= cfg.unlaminated_start_entries', 'n_entries > cfg.unlaminated_start_entries', 'one entry later'),
  'U2-laminated': (RENAME, 'cfg.unlaminated_start_entries != 0 && fused_uops.len() > 1 &&', 'cfg.unlaminated_start_entries != 0 &&', 'all entries have the limit'),
- 'U3-uops': (RENAME, '            n_entries += 1;\n            renamer_uops.extend(fused_uops);', '            n_entries += fused_uops.len() as i64;\n            renamer_uops.extend(fused_uops);', 'uops are counted, not entries'),
+ 'U3-uops': (RENAME, '            n_entries += 1;\n            self.sched', '            n_entries += fused_uops.len() as i64;\n            self.sched', 'uops are counted, not entries'),
  # vecMemBudget: the class
  'B1-latency': (PREP, '<= 1 || is_budget_op(instr_str))', '<= 1)', 'only operations with a latency of 1'),
  'B2-all-latencies': (PREP, '&& ((if lat == NO_WB { 1 } else { lat }) <= 1 || is_budget_op(instr_str))', '', 'operations with any latency'),
@@ -41,12 +41,12 @@ BREAKS_ADLP = {
  # the accounts
  'B13-cap': (SCHED, '(*b + cfg.vec_mem_budget).min(cfg.vec_mem_budget_cap)', '*b + cfg.vec_mem_budget', 'no cap'),
  'B14-zero': (SCHED, 'budgets[a as usize] > 0)', 'budgets[a as usize] >= 0)', 'an account of 0 is enough'),
- 'B15-first': (SCHED, 'filter(|&u| may_dispatch(&self.prep, &self.uops, &budgets, u)).min()', 'filter(|&u| may_dispatch(&self.prep, &self.uops, &budgets, u)).max()', 'the youngest uop that does not wait'),
- 'B16-block': (SCHED, 'let Some(u) = queue.iter().map(|&Reverse(u)| u).filter(|&u| may_dispatch(&self.prep, &self.uops, &budgets, u)).min() else { continue };', 'let Some(u) = None::<u32> else { continue };', 'the port waits with its oldest uop'),
- 'B17-port-order': (SCHED, 'while j > 0 && key(port_order[j - 1]) > key(i as u8) {', 'while false && j > 0 && key(port_order[j - 1]) > key(i as u8) {', 'the ports go in their usual order'),
+ 'B15-first': (SCHED, 'filter(|&u| may(u)).min()', 'filter(|&u| may(u)).max()', 'the youngest uop that does not wait'),
+ 'B16-block': (SCHED, 'let Some(u) = queue.iter().map(|&Reverse(u)| u).filter(|&u| may(u)).min() else { continue };', 'let Some(u) = None::<u32> else { continue };', 'the port waits with its oldest uop'),
+ 'B17-port-order': (SCHED, 'while j > 0 && key(port_order[j - 1]) > k {', 'while false && j > 0 && key(port_order[j - 1]) > k {', 'the ports go in their usual order'),
  'B18-memory-first': (SCHED, '(self.prep.p015 >> p & 1, self.sched', '(0, self.sched', 'loads and stores do not go first'),
  'B19-age': (SCHED, '.peek().map_or(0, |&Reverse(u)| u));', '.peek().map_or(0, |_| 0u32));', 'the ports of a group go in their usual order'),
- 'B20-wb': (SCHED, 'if use_budget && !may_dispatch(&self.prep, &self.uops, &budgets, u) {', 'if false {', 'ports with write-back conflicts have no budget'),
+ 'B20-wb': (SCHED, 'if !accounts || may(u) {', 'if true {', 'ports with write-back conflicts have no budget'),
  # secondTakenBranchPort
  'T1-third': (SCHED, 'if n_taken_branches % 2 == 1 {', 'if n_taken_branches == 1 {', 'only the second branch of a cycle'),
  'T2-usage': (SCHED, 'if usage < self.sched.port_usage[port] {', 'if usage <= self.sched.port_usage[port] {', 'also with equal usage'),

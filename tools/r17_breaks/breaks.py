@@ -53,7 +53,7 @@ BREAKS = {
  'S16-width': (STORE, 'if size != 0 {', 'if size != 0 && size <= 32 {', 'stores of more than 32 bytes are left out'),
  'S17-code': (STORE, 'InitPolicy::Diff, true, alignment_offset)', 'InitPolicy::Diff, true, 0)', 'the code starts at a multiple of 64'),
  'S18-loaded': (STORE, 'InitPolicy::Diff, true, alignment_offset)', 'InitPolicy::Diff, false, alignment_offset)', 'two loads of one pointer give two pointers'),
- 'S19-first-store': (BUILD, 'position(|i| !i.output_mem_operands.is_empty()) {\n            list', 'rposition(|i| !i.output_mem_operands.is_empty()) {\n            list', 'the limit is at the last store'),
+ 'S19-first-store': (BUILD, 'position(|i| !i.output_mem_operands.is_empty()) {\n            let blocks_loads', 'rposition(|i| !i.output_mem_operands.is_empty()) {\n            let blocks_loads', 'the limit is at the last store'),
  # the alignments that the search leaves out
  'S22-shape-split': (STORE, 'if pos % block + s.size > block {', 'if false && pos % block + s.size > block {', 'alignments that split other stores are left out'),
  'S23-shape-follows': (STORE, '(follows && first == last_block) as u8', '(follows && first < last_block) as u8', 'alignments that join other stores are left out'),
