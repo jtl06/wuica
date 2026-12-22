@@ -1183,6 +1183,16 @@ impl<'a> Sim<'a> {
                             && prop_flags & (pf::PARTIAL_GPR | pf::PARTIAL_XMM) != 0
                             && overlap_offset == 0
                             && store_width >= min_width;
+                    } else if cfg.store_forward_wide_cross
+                        && cfg.store_forward_fail_commit.is_some()
+                        && store_width > 64
+                        && load_width != 0
+                    {
+                        // storeForwardWideCross
+                        let block = (load_width / 8).max(8);
+                        if overlap_offset / block != (overlap_offset + load_width / 8 - 1) / block {
+                            uop.forward_fails = true;
+                        }
                     }
                     if cfg.mem_renaming_widths.as_ref().is_some_and(|w| !w.is_empty()) {
                         uop.mem_renaming_blocked = !sb.renamable || load_width > sb.width.unwrap_or(0) || overlap_offset > 0;

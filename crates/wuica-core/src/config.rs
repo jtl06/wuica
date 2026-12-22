@@ -330,6 +330,10 @@ pub struct UArchConfig {
     /// (`storeWriteBuffer`)
     #[serde(rename = "storeWriteBuffer", default)]
     pub store_write_buffer: Option<(i64, i64, i64, i64, i64, i64, i64, i64)>,
+    /// with `storeForwardFailCommit`: a store of more than 8 bytes does not forward to a load that crosses a multiple of 8 bytes, or of the
+    /// bytes of the load if they are more, counted from the first byte of the store (`storeForwardWideCross`)
+    #[serde(rename = "storeForwardWideCross", default)]
+    pub store_forward_wide_cross: bool,
     /// if set: the ports of conditional and unconditional branches (their uops without a memory port), replacing those of the
     /// instruction data (`branchPorts`)
     #[serde(rename = "branchPorts", default)]
