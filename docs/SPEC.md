@@ -348,6 +348,7 @@ Counts from the last local `scripts/check.sh full` run (development machine, 202
 | The parameters of model round 15, one at a time, against the reference | `wuica:model_r15` | 43 cases, and 1,132 at the boundaries of each mechanism |
 | Scalar moves and FMAs among the instructions (model round 15), against the reference | `rust:unit` (`is_scalar_vec_move`, `is_fma` in `wuica-core`) | all 15,990 instruction strings of the tables |
 | The parameters of model round 16, one at a time, against the reference | `wuica:model_r16` | 49 cases, and 6,177 at the boundaries of each mechanism |
+| The parameters of model round 17 of ADL-P and ADL-E, one at a time, against the reference | `wuica:model_r17` | 82 cases, and 5,051 at the boundaries of each mechanism |
 | The store that each load reads (model round 16), against the reference | `rust:unit` (`canonical` in `wuica-core`) | 1,891 blocks, 19,878 loads |
 | npm package; server | `node --test` | 151; 81 tests |
 | Page logic in Node (38 suites) | `tests-js/web_*.mjs` without a browser | 22,115 checks |
