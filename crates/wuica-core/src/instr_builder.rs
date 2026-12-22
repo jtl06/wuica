@@ -343,15 +343,26 @@ fn affine_delta(instr: &Instr, operands: &[Operand], reg: usize, lea: bool) -> O
 /// (version, offset) of each general-purpose register (index of [`gp_reg_index`]), relative to the start of an iteration
 type RegState = [(i64, i64); 16];
 
+/// the index of RSP ([`gp_reg_index`])
+const RSP: usize = 4;
+
+/// the instruction moves RSP by a constant (`Instr::implicit_rsp_change`) and does nothing else to it
+fn is_stack_operation(instr: &Instr) -> bool {
+    ["PUSH", "POP", "CALL", "RET"].iter().any(|m| instr.instr_str.starts_with(m))
+}
+
 /// `registerVersions`: the values of the general-purpose registers in one iteration, relative to their values at its start, as
-/// (version, offset): adding an immediate (ADD, SUB, INC, DEC) changes the offset, any other write gives a new version. Returns the
-/// state before each instruction and the state at the end of the iteration.
+/// (version, offset): adding an immediate (ADD, SUB, INC, DEC) changes the offset, also what PUSH, POP, CALL and RET add to RSP; any other
+/// write gives a new version. Returns the state before each instruction and the state at the end of the iteration.
 fn register_versions(instructions: &[Instr], operands: &[Operand], lea: bool) -> (Vec<RegState>, RegState) {
     let mut state: RegState = [(0, 0); 16];
     let mut before = Vec::with_capacity(instructions.len());
     let mut n_versions = 0;
     for instr in instructions {
         before.push(state);
+        if is_stack_operation(instr) {
+            state[RSP].1 += instr.implicit_rsp_change;
+        }
         for &op in &instr.output_reg_operands {
             let Some(reg) = gp_reg_index(reg_of(operands, op)) else { continue };
             match affine_delta(instr, operands, reg, lea) {
@@ -438,7 +449,12 @@ fn bank_limited_loads(
             continue;
         }
         for &op in &instr.output_mem_operands {
-            if let Some((regs, offset, _)) = address(i, next_addrs[i], mem_addr_of(operands, op)) {
+            let m = mem_addr_of(operands, op);
+            if let Some((regs, mut offset, _)) = address(i, next_addrs[i], m) {
+                // (PUSH and CALL move RSP before they store, POP before it computes the address of a store)
+                if is_stack_operation(instr) && m.base.as_deref() == Some("RSP") {
+                    offset += instr.implicit_rsp_change;
+                }
                 stores.push((i, regs, offset, width(instr)));
             }
         }
