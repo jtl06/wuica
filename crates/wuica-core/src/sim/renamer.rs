@@ -675,6 +675,7 @@ impl<'a> Sim<'a> {
         let mut n_mem_ops = 0; // memOpsPerGroup
         let mut n_extra_slots = self.rn.microcode_slots; // twoSlotIndexedMem, microcodeDispatch
         let mut microcoded = false;
+        let mut n_branches = 0;
         // the entries of the IDQ that are issued in this cycle (without merge uops)
         let mut n_entries: i64 = 0;
         while let Some(&lam) = self.idq.front() {
@@ -734,6 +735,15 @@ impl<'a> Sim<'a> {
             let fused_uops = self.lams[lam as usize].fused_uops();
             if self.group_is_full(lam, renamer_uops.len() as i64 + n_extra_slots, n_mem_ops) {
                 break;
+            }
+            if cfg.dispatch_branches > 0
+                && flags & pf::FIRST != 0
+                && (self.instrs[ii].is_branch_instr || self.instrs[ii].macro_fused_with_next_instr)
+            {
+                if n_branches == cfg.dispatch_branches {
+                    break;
+                }
+                n_branches += 1;
             }
             n_extra_slots += self.extra_issue_slots(lam);
             n_mem_ops += self.lam_mem_ops(lam);

@@ -178,6 +178,10 @@ pub struct UArchConfig {
     /// instruction is dispatched, dispatch slots that it takes from the next cycle) (`microcodeDispatch`)
     #[serde(rename = "microcodeDispatch", default)]
     pub microcode_dispatch: Vec<(Vec<String>, i64, i64)>,
+    /// > 0: at most this many branches are dispatched in one cycle; an instruction and the branch fused with it are one
+    /// (`dispatchBranches`)
+    #[serde(rename = "dispatchBranches", default)]
+    pub dispatch_branches: i64,
     /// the second issue slot of `twoSlotIndexedMem` and `twoSlotFusedMem` is also one in the op-cache entry (`twoSlotOpCache`)
     #[serde(rename = "twoSlotOpCache", default)]
     pub two_slot_op_cache: bool,
