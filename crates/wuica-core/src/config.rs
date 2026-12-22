@@ -201,6 +201,9 @@ pub struct UArchConfig {
     /// and loops that write a high 8-bit register (AH); only microcode keeps a loop out of it
     #[serde(rename = "lsdStackAndHigh8", default)]
     pub lsd_stack_and_high8: bool,
+    /// `memRenamingNotFromVector`: a load does not get its value at rename from a store that writes (a part of) a vector register
+    #[serde(rename = "memRenamingNotFromVector", default)]
+    pub mem_renaming_not_from_vector: bool,
     /// microcoded instructions that hold the front end longer than their uops need: (prefix of the instruction string, extra cycles after
     /// the uop cache, extra cycles after the decoders) (`microcodeExtraCycles`)
     #[serde(rename = "microcodeExtraCycles", default)]

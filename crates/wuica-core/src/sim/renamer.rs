@@ -88,6 +88,8 @@ pub(crate) struct StoreBufferEntry {
     /// width of the store (bits)
     pub width: Option<i64>,
     pub renamable: bool,
+    /// the store reads (a part of) a vector register
+    pub vector: bool,
     /// `seq`: the order of the stores (`storeForwardOverlap`, `canonicalAddresses` or `memRenamingRulesForAll`; 0 for stores without
     /// an address or without one of the parameters)
     pub seq: u64,
@@ -1129,6 +1131,7 @@ impl<'a> Sim<'a> {
                     buffer_entry: NONE,
                     width: instr_mem_width,
                     renamable: true,
+                    vector: self.prep.info[ii].has(inf::VEC_OP),
                     seq: 0,
                 };
                 self.rn.cur_store_buffer_entry = sbe_id;
@@ -1168,6 +1171,9 @@ impl<'a> Sim<'a> {
                     if !sbe.width.is_some_and(|w| widths.iter().any(|&x| x as i64 == w)) {
                         sbe.renamable = false;
                     }
+                }
+                if cfg.mem_renaming_not_from_vector && sbe.vector {
+                    sbe.renamable = false;
                 }
                 if cfg.mem_renaming_folded_check {
                     if let Some(width) = sbe.width.filter(|&w| w != 0) {
