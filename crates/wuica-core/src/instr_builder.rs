@@ -308,7 +308,8 @@ fn reg_of(operands: &[Operand], id: OpId) -> &str {
 
 /// `affineDelta(instr, reg)`: the constant that the instruction adds to the 32- or 64-bit general-purpose register `reg` (index of
 /// [`gp_reg_index`]), or `None` if it changes it otherwise
-fn affine_delta(instr: &Instr, operands: &[Operand], reg: usize) -> Option<i64> {
+/// (`lea`: also LEA of the register plus a displacement)
+fn affine_delta(instr: &Instr, operands: &[Operand], reg: usize, lea: bool) -> Option<i64> {
     let mnemonic = instr.instr_str.split(' ').next().unwrap_or("");
     if !instr.output_reg_operands.iter().any(|&op| {
         let r = reg_of(operands, op);
@@ -327,6 +328,13 @@ fn affine_delta(instr: &Instr, operands: &[Operand], reg: usize) -> Option<i64> 
     if (mnemonic == "INC" || mnemonic == "DEC") && instr.input_mem_operands.is_empty() && instr.output_mem_operands.is_empty() {
         return Some(if mnemonic == "INC" { 1 } else { -1 });
     }
+    if lea && mnemonic.starts_with("LEA") {
+        let m = mem_addr_of(operands, *instr.agen_operands.first()?);
+        let no_index = m.index.as_deref().is_none_or(str::is_empty);
+        if no_index && m.base.as_deref().and_then(gp_reg_index) == Some(reg) {
+            return Some(m.disp.unwrap_or(0));
+        }
+    }
     None
 }
 
@@ -336,7 +344,7 @@ type RegState = [(i64, i64); 16];
 /// `registerVersions`: the values of the general-purpose registers in one iteration, relative to their values at its start, as
 /// (version, offset): adding an immediate (ADD, SUB, INC, DEC) changes the offset, any other write gives a new version. Returns the
 /// state before each instruction and the state at the end of the iteration.
-fn register_versions(instructions: &[Instr], operands: &[Operand]) -> (Vec<RegState>, RegState) {
+fn register_versions(instructions: &[Instr], operands: &[Operand], lea: bool) -> (Vec<RegState>, RegState) {
     let mut state: RegState = [(0, 0); 16];
     let mut before = Vec::with_capacity(instructions.len());
     let mut n_versions = 0;
@@ -344,7 +352,7 @@ fn register_versions(instructions: &[Instr], operands: &[Operand]) -> (Vec<RegSt
         before.push(state);
         for &op in &instr.output_reg_operands {
             let Some(reg) = gp_reg_index(reg_of(operands, op)) else { continue };
-            match affine_delta(instr, operands, reg) {
+            match affine_delta(instr, operands, reg, lea) {
                 Some(d) => state[reg].1 += d,
                 None => {
                     n_versions += 1;
@@ -378,6 +386,94 @@ fn address_line_key(m: &MemAddr, state: &RegState) -> LineKey {
         m.scale,
         (ob + m.scale.unwrap_or(0) * oi + m.disp.unwrap_or(0)).div_euclid(64),
     )
+}
+
+/// `loadBanks`: which instructions have a load that cannot use a third load port. A bank (4 bytes of a cache line, the same bank for all
+/// lines) is read at most twice per cycle. Only loads whose address is the same modulo 64 in every iteration can keep a bank busy: the
+/// address registers are only changed by adding immediates, and the stride is a multiple of 64. (Loads of other streams and of
+/// data-dependent addresses meet the bank of another load only now and then.) If more than two thirds of all loads read the same bank, that
+/// bank limits the loop, and its loads get two ports. Software prefetches and loads that memory renaming serves use a load port, but no bank.
+fn bank_limited_loads(
+    instructions: &[Instr],
+    operands: &[Operand],
+    before: &[RegState],
+    end: &RegState,
+    same_alignment: bool,
+    alignment_offset: i64,
+) -> Vec<bool> {
+    // (address registers, offset, stride) of an access of instruction i, whose next instruction is at next_addr; None: not known
+    let address = |i: usize, next_addr: i64, m: &MemAddr| -> Option<(Vec<(String, i64)>, i64, i64)> {
+        let (mut regs, mut offset, mut stride) = (Vec::new(), m.disp.unwrap_or(0), 0);
+        let base = m.base.as_deref().filter(|b| !b.is_empty()).map(|b| (b, 1));
+        let index = m.index.as_deref().filter(|x| !x.is_empty()).map(|x| (x, m.scale.filter(|&s| s != 0).unwrap_or(1)));
+        for (r, c) in base.into_iter().chain(index) {
+            regs.push((canonical_reg(r), c));
+            match gp_reg_index(r) {
+                Some(k) if before[i][k].0 == 0 && end[k].0 == 0 => {
+                    offset += c * before[i][k].1;
+                    stride += c * end[k].1;
+                }
+                Some(_) => return None,
+                None => offset += next_addr, // RIP
+            }
+        }
+        regs.sort();
+        Some((regs, offset, stride))
+    };
+    let next_addrs: Vec<i64> = instructions
+        .iter()
+        .scan(alignment_offset, |a, instr| {
+            *a += (instr.opcode.len() / 2) as i64;
+            Some(*a)
+        })
+        .collect();
+    let width = |instr: &Instr| mem_width(&instr.instr_str).unwrap_or(32).div_euclid(8).clamp(1, 64);
+    // (instruction, registers, offset, bytes) of the stores of general-purpose registers with a known address
+    let mut stores = Vec::new();
+    for (i, instr) in instructions.iter().enumerate() {
+        // (the value of a vector register or an immediate is not renamed)
+        if instr.instr_str.contains("MM") || (instr.instr_str.starts_with("MOV ") && instr.immediate.is_some()) {
+            continue;
+        }
+        for &op in &instr.output_mem_operands {
+            if let Some((regs, offset, _)) = address(i, next_addrs[i], mem_addr_of(operands, op)) {
+                stores.push((i, regs, offset, width(instr)));
+            }
+        }
+    }
+    // (instruction, address registers, bit mask of the banks) of the loads with a fixed address modulo 64
+    let mut fixed: Vec<(usize, Vec<(String, i64)>, u16)> = Vec::new();
+    let mut n_loads = 0;
+    for (i, instr) in instructions.iter().enumerate() {
+        if instr.instr_str.starts_with("NOP") {
+            continue; // no load
+        }
+        for &op in &instr.input_mem_operands {
+            n_loads += 1;
+            let m = mem_addr_of(operands, op);
+            let Some((regs, offset, stride)) = address(i, next_addrs[i], m).filter(|a| a.2 % 64 == 0) else { continue };
+            let size = width(instr);
+            let renamed = instr.mem_renaming
+                && m.index.as_deref().is_none_or(str::is_empty)
+                && stores.iter().any(|(j, r, o, w)| (stride == 0 || *j < i) && *r == regs && *o == offset && *w >= size);
+            if renamed || instr.instr_str.starts_with("PREFETCH") {
+                continue;
+            }
+            let banks = (offset.div_euclid(4)..=(offset + size - 1).div_euclid(4)).fold(0u16, |b, k| b | 1 << k.rem_euclid(16));
+            fixed.push((i, regs, banks));
+        }
+    }
+    let mut limited = vec![false; instructions.len()];
+    for bank in 0..16 {
+        let reads = |f: &&(usize, Vec<(String, i64)>, u16)| f.2 & (1 << bank) != 0;
+        for f in fixed.iter().filter(reads) {
+            let n = fixed.iter().filter(reads).filter(|g| same_alignment || g.1 == f.1).count();
+            if 3 * n > 2 * n_loads {
+                limited[f.0] = true;
+            }
+        }
+    }
+    limited
 }
 
 /// `splitLoadPatterns`: sets `split_load_pattern` of the loads that cross a 64-byte line in some iterations. Loads are grouped by their
@@ -762,8 +858,18 @@ fn get_instructions(
             })
             .collect();
         let restricted_ports: String = config.load_ports.chars().skip(load_line_slots as usize).collect();
+        let limited = if config.load_banks != 0 {
+            let (before, end) = register_versions(&instructions, operands, true);
+            Some(bank_limited_loads(&instructions, operands, &before, &end, config.load_banks == 1, alignment_offset))
+        } else {
+            None
+        };
         for (i, line, offset) in &loads {
-            if loads.iter().any(|(i2, l, o)| i2 != i && l == line && o != offset) {
+            if let Some(limited) = &limited {
+                if !limited[*i] {
+                    continue;
+                }
+            } else if loads.iter().any(|(i2, l, o)| i2 != i && l == line && o != offset) {
                 continue;
             }
             let dict = &mut port_data[*i];
@@ -786,7 +892,7 @@ fn get_instructions(
     if !config.store_line_restricted_ports.is_empty() {
         // two stores of an iteration write the same line if their address registers hold the same values (register versions, see
         // register_versions; e.g., 'inc [rsp+rdx*4]' twice with 'movzx edx, al' between them: different lines)
-        let before = &*reg_before.insert(register_versions(&instructions, operands).0);
+        let before = &*reg_before.insert(register_versions(&instructions, operands, false).0);
         let stores: Vec<(usize, LineKey)> = instructions
             .iter()
             .enumerate()
@@ -823,7 +929,7 @@ fn get_instructions(
     }
 
     if config.split_load_cycles != 0 {
-        let (before, end) = register_versions(&instructions, operands);
+        let (before, end) = register_versions(&instructions, operands, false);
         let before = reg_before.get_or_insert(before);
         split_load_patterns(&mut instructions, operands, before, &end);
     }
