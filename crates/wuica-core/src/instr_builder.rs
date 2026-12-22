@@ -1239,7 +1239,7 @@ fn known_instr(
         uops = 0;
         port_data = Ports::New(Dict::new());
         lat_data = Cow::Owned(LatData::default());
-    } else if config.experimental && is_reg_move && same_reg {
+    } else if config.experimental && is_reg_move && (same_reg || (movzx_special_case && config.movzx_low4_not_eliminated)) {
         // A move whose source and destination are the same register (e.g., 'mov eax, eax', 'movzx ebx, bl') is not eliminated;
         // for the experimental configurations, the instruction data does not always contain its same-register variant.
         may_be_eliminated = false;

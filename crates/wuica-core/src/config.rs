@@ -199,6 +199,9 @@ pub struct UArchConfig {
     /// with different address registers never share a bank
     #[serde(rename = "loadBanks", default)]
     pub load_banks: u32,
+    /// 'movzx r32, r8' from SPL, BPL, SIL, DIL and R12B to R15B is executed (`movzxLow4NotEliminated`)
+    #[serde(rename = "movzxLow4NotEliminated", default)]
+    pub movzx_low4_not_eliminated: bool,
     /// store-forwarding delay for the loads of load-op instructions (other uops, no memory output), `loadOpForwardDelay` (None:
     /// `storeForwardDelay`; also in data exported before the field existed)
     #[serde(rename = "loadOpForwardDelay", default)]
