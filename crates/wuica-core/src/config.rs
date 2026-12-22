@@ -249,7 +249,7 @@ pub struct UArchConfig {
     /// AMD: the two FP schedulers, (ports, entries) of each (`fpSchedulers`; empty: one pool of `fpSchedulerSize`, also in data exported
     /// before the field existed). A uop is bound to a scheduler and to a port when it enters the scheduler: at dispatch by the parity of
     /// its dispatch slot, or later when it leaves the non-scheduling queue
-    #[serde(rename = "fpSchedulers", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "fpSchedulers", default)]
     pub fp_schedulers: Vec<(String, i64)>,
     /// if > 0: additional latency when a vector instruction reads a value written by an instruction of another vector domain
     /// (integer, floating point, lane-crossing permutes; `domainBypassDelay`, 0 in data exported before the field existed)
@@ -449,11 +449,11 @@ pub struct UArchConfig {
     /// the old value of its destination register, in the row of the uop ([`crate::sim::prep::vr`]) and the column of the value
     /// ([`crate::sim::prep::vc`]), counted from the last operand that does not come from memory; a value from memory only waits for its own
     /// entry; a result of the multiply-add unit or an AES round arrives one cycle earlier than its latency says
-    #[serde(rename = "vecBypassCosts", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "vecBypassCosts", default)]
     pub vec_bypass_costs: Option<[[i64; 6]; 7]>,
     /// instructions (first words without a leading V) whose vector source that the code never writes is taken to be set by a zeroing
     /// idiom before it (`zeroLiveInOperands`)
-    #[serde(rename = "zeroLiveInOperands", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "zeroLiveInOperands", default)]
     pub zero_live_in_operands: Vec<String>,
     /// only results of different classes conflict: FMA (VFM..., VFNM...) and other uops (`wbFmaOnly`)
     #[serde(rename = "wbFmaOnly", default)]
@@ -667,14 +667,11 @@ pub(crate) mod tests {
             "movzxLow4NotEliminated": false, "foldedNarrowMoveExecutes": false, "fusedCompareNotUnlaminated": false,
             "renamerImmediateLimit": 0, "storeForwardFailCommit": null, "firstStoreWrittenAlone": false,
             "storeForwardFailLoads": null, "storeForwardPartialDelay": null, "intDividerPort": "", "intDividerPortCycles": 0,
-            "vecStoreBudget": [], "clusterBypassDelay": 0, "unlaminatedPerCycle": 0, "storeCommitBlocksLoads": false
+            "vecStoreBudget": [], "clusterBypassDelay": 0, "unlaminatedPerCycle": 0, "storeCommitBlocksLoads": false,
+            "fpSchedulers": [], "vecBypassCosts": null, "zeroLiveInOperands": []
         });
         for (name, value) in off.as_object().unwrap() {
-            assert_eq!(&config[name], value, "{name}");
-        }
-        // (left out if they are off)
-        for name in ["fpSchedulers", "vecBypassCosts", "zeroLiveInOperands"] {
-            assert!(config.get(name).is_none(), "{name}");
+            assert_eq!(config.get(name), Some(value), "{name}");
         }
     }
 
