@@ -5,7 +5,6 @@ use super::prep::{inf, pf, AvKind, Key, MemAddrInfo, KEY_NONE, NONE};
 use super::idx;
 use super::{crash, FxHashMap, InitPolicy, RenamedOperand, SFused, SLam, Sim, SimError, READY_UNSET, UNSET};
 use crate::config::Slots;
-use crate::fasthash::LookupMap;
 use crate::model::InstrList;
 
 /// `AbstractValue`
@@ -270,7 +269,10 @@ pub(crate) struct Renamer {
     rename_dict: Vec<Option<RenameDictEntry>>,
     // renamed operands written by the current instruction
     cur_instr_rnd_rename_dict: Vec<(Key, RenameDictEntry)>,
-    cur_instr_pseudo_op_dict: PseudoOps,
+    /// `curInstrPseudoOpDict`: the renamed operand of each pseudo operand, by its number in the listing (`OpId`; NONE: not written yet). A
+    /// table and not a list to search, since a microcoded instruction can have thousands of them. Not cleared after an instruction: a
+    /// uop only reads what an earlier uop of the same instance wrote.
+    pseudo_ops: Vec<u32>,
     n_gpr_move_elim_in_cycle: CycleCounter,
     /// renamed operand -> registers
     multi_use_gpr_dict: Vec<(u32, SmallKeys)>,
@@ -315,8 +317,8 @@ impl Renamer {
     }
 
     /// `window`: `moveEliminationPipelineLength`
-    /// `n_mem_addrs`: the number of address expressions (`Prep::mem_addrs`)
-    pub fn new(init_policy: InitPolicy, load_value_numbering: bool, n_keys: usize, window: i64, n_mem_addrs: usize) -> Renamer {
+    /// `n_mem_addrs`: the number of address expressions (`Prep::mem_addrs`); `n_operands`: of operands of the listing
+    pub fn new(init_policy: InitPolicy, load_value_numbering: bool, n_keys: usize, window: i64, n_mem_addrs: usize, n_operands: usize) -> Renamer {
         let mut g = AbstractValueGenerator {
             init_policy,
             load_value_numbering,
@@ -330,7 +332,7 @@ impl Renamer {
             abs_val_gen: g,
             rename_dict: vec![None; n_keys],
             cur_instr_rnd_rename_dict: Vec::new(),
-            cur_instr_pseudo_op_dict: PseudoOps::default(),
+            pseudo_ops: vec![NONE; n_operands],
             n_gpr_move_elim_in_cycle: CycleCounter::new(window),
             multi_use_gpr_dict: Vec::new(),
             multi_use_gpr_dict_use_in_cycle: CycleCounter::new(window),
@@ -398,55 +400,6 @@ impl CycleCounter {
 
 /// see `Sim::grow_large_ren_lists` (64 MB)
 const LARGE_REN_LISTS: usize = 1 << 24;
-
-/// `curInstrPseudoOpDict`: pseudo operand -> renamed operand. A list for most instructions; a microcoded one with
-/// thousands of uops also gets a hash map, since each of its uops looks up an operand.
-#[derive(Default)]
-struct PseudoOps {
-    list: Vec<(u32, u32)>,
-    /// (all entries of `list`, if there are more than `MAX_LIST`; otherwise empty)
-    map: LookupMap<u32, u32>,
-}
-
-impl PseudoOps {
-    const MAX_LIST: usize = 32;
-
-    #[inline]
-    fn get(&self, op: u32) -> Option<u32> {
-        if self.list.len() > Self::MAX_LIST {
-            return self.map.get(&op).copied();
-        }
-        self.list.iter().find(|e| e.0 == op).map(|e| e.1)
-    }
-
-    #[inline]
-    fn set(&mut self, op: u32, ren_op: u32) {
-        if self.list.len() >= Self::MAX_LIST {
-            return self.set_in_map(op, ren_op);
-        }
-        dict_set(&mut self.list, op, ren_op);
-    }
-
-    #[inline(never)]
-    fn set_in_map(&mut self, op: u32, ren_op: u32) {
-        if self.list.len() == Self::MAX_LIST {
-            for &(op, ren_op) in &self.list {
-                self.map.insert(op, ren_op);
-            }
-        }
-        // (the list only counts the entries now; an operand that is set twice counts twice)
-        self.list.push((op, ren_op));
-        self.map.insert(op, ren_op);
-    }
-
-    #[inline]
-    fn clear(&mut self) {
-        if self.list.len() > Self::MAX_LIST {
-            self.map.clear();
-        }
-        self.list.clear();
-    }
-}
 
 /// `d[key] = value` for the small insertion-ordered dicts
 fn dict_set<K: PartialEq, V>(d: &mut Vec<(K, V)>, key: K, value: V) {
@@ -931,12 +884,17 @@ impl<'a> Sim<'a> {
                 let k = &self.prep.in_key_list[i as usize];
                 let (op, is_pseudo, key) = (k.op, k.is_pseudo, k.key);
                 let ren_op = if is_pseudo {
-                    match self.rn.cur_instr_pseudo_op_dict.get(op) {
-                        Some(ren_op) => ren_op,
+                    let ren_op = self.rn.pseudo_ops[op as usize];
+                    if ren_op == NONE {
                         // unreachable: a pseudo operand is written by an earlier uop of the same instruction; only move
                         // elimination skips a write, and eliminable moves have a single uop (tables)
-                        None => return Err(crash("KeyError: curInstrPseudoOpDict")),
+                        return Err(crash("KeyError: curInstrPseudoOpDict"));
                     }
+                    debug_assert_eq!(
+                        self.uops[self.ren_ops[ren_op as usize].uop as usize].instr_instance, self.uops[u as usize].instr_instance,
+                        "a pseudo operand of another instance"
+                    );
+                    ren_op
                 } else {
                     if fold_delay && self.rn.folded_width[key as usize].is_some() && i - in_start < 32 {
                         folded_in |= 1 << (i - in_start);
@@ -957,7 +915,7 @@ impl<'a> Sim<'a> {
                 let ren_op = self.new_renamed_operand(u, READY_UNSET, lat);
                 self.ren_lists.push(ren_op);
                 if is_pseudo {
-                    self.rn.cur_instr_pseudo_op_dict.set(op, ren_op);
+                    self.rn.pseudo_ops[op as usize] = ren_op;
                 } else {
                     dict_set(&mut self.rn.cur_instr_rnd_rename_dict, key, RenameDictEntry { renamed_op: ren_op, renamed_by_elim_32bit_move: false });
                     if is_reg {
@@ -1037,7 +995,6 @@ impl<'a> Sim<'a> {
                 }
             }
             self.rn.cur_instr_rnd_rename_dict.clear();
-            self.rn.cur_instr_pseudo_op_dict.clear();
         }
         Ok(())
     }

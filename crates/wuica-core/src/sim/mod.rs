@@ -741,7 +741,7 @@ fn simulate_impl(list: &InstrList, config: &UArchConfig, uarch: &UArch, options:
         regs: frontend::RegFiles::new(config),
         retire_queue: VecDeque::new(),
         fe: frontend::FrontEnd::new(unroll, options.alignment_offset, prep.info.iter().map(|i| i.len).sum()),
-        rn: renamer::Renamer::new(options.init_policy, config.load_value_numbering, prep.keys.info.len(), config.move_elimination_pipeline_length, prep.mem_addrs.len()),
+        rn: renamer::Renamer::new(options.init_policy, config.load_value_numbering, prep.keys.info.len(), config.move_elimination_pipeline_length, prep.mem_addrs.len(), prep.n_operands),
         sched: scheduler::Scheduler::new(&prep, config),
         prep,
         issue_log: log_issue.then(|| IssueLog { width: config.issue_width, ..IssueLog::default() }),

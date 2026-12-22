@@ -418,6 +418,8 @@ pub(crate) struct Prep {
     /// the lists of ports, input keys and output keys of the uop properties (see `PropInfo`)
     pub port_lists: Vec<u8>,
     pub in_key_list: Vec<InKey>,
+    /// the number of operands of the listing (larger than every `InKey::op` and `OutKey::op` of a pseudo operand)
+    pub n_operands: usize,
     pub out_key_list: Vec<OutKey>,
     /// see `InstrInfo::out_regs` and `InstrInfo::in_regs`
     pub out_reg_list: Vec<(Key, i64)>,
@@ -1075,6 +1077,7 @@ impl Prep {
             group_fused,
             port_lists,
             in_key_list,
+            n_operands: list.operands.len(),
             out_key_list,
             out_reg_list,
             in_reg_list,
