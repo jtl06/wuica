@@ -37,6 +37,8 @@ struct Store {
     pos: i64,
     /// in bytes, not 0
     size: i64,
+    /// `streams` of its instruction (0 without `storeCommitBlocksLoads`)
+    stream: u32,
 }
 
 /// The iterations of the loop: which bytes its stores write (`follow`).
@@ -48,8 +50,7 @@ struct Follower<'a> {
     sizes: Vec<i64>,
     terms: LookupMap<Terms, u32>,
     n_terms: u32,
-    /// `storeCommitBlocksLoads` (else empty): the stream of each operand (`streams`) and of each set of terms
-    operand_streams: Vec<u32>,
+    /// for each instruction its stream (`streams`; empty without `storeCommitBlocksLoads`)
     streams: Vec<u32>,
     block: i64,
 }
@@ -102,15 +103,15 @@ impl<'a> Follower<'a> {
             of_instr.push(start..operands.len());
         }
         let streams = if blocks_loads { streams(list) } else { vec![] };
-        let operand_streams = operands.iter().filter_map(|o: &MemOperand| streams.get(o.instr).copied()).collect();
         // (always with initPolicy 'diff' and value numbering, whatever the options and the configuration are)
         let addresses = CanonicalAddresses::with_start(list, &operands, InitPolicy::Diff, true, alignment_offset);
-        Follower { addresses, operands, of_instr, sizes, terms: LookupMap::default(), n_terms: 0, operand_streams, streams: vec![], block }
+        Follower { addresses, operands, of_instr, sizes, terms: LookupMap::default(), n_terms: 0, streams, block }
     }
 
     /// the stores of the next iteration
     fn iteration(&mut self, stores: &mut Vec<Store>) {
         for i in 0..self.of_instr.len() {
+            let stream = self.streams.get(i).copied().unwrap_or(0);
             for k in self.of_instr[i].clone() {
                 let address = self.addresses.address(k);
                 self.addresses.record_store(address, self.operands[k].instr);
@@ -120,10 +121,7 @@ impl<'a> Follower<'a> {
                     let new = self.n_terms;
                     let terms = *self.terms.entry(address.terms).or_insert(new);
                     self.n_terms += (terms == new) as u32;
-                    if terms == new && !self.operand_streams.is_empty() {
-                        self.streams.push(self.operand_streams[k]);
-                    }
-                    stores.push(Store { terms, offset, block: offset.div_euclid(self.block), pos: offset.rem_euclid(self.block), size });
+                    stores.push(Store { terms, offset, block: offset.div_euclid(self.block), pos: offset.rem_euclid(self.block), size, stream });
                 }
             }
             self.addresses.finish_instr(i);
@@ -153,18 +151,13 @@ struct Queue {
     blocked: i64,
     /// the same for all runs after the warmup (`cycles`); 0 without `storeCommitBlocksLoads`
     all_blocked: i64,
-    /// for each set of terms its stream (empty without `storeCommitBlocksLoads`), and whether it occurs in more than one iteration
-    streams: Vec<u32>,
+    /// `storeCommitBlocksLoads`
+    blocks_loads: bool,
+    /// for each set of terms whether it occurs in more than one iteration
     known: Vec<bool>,
 }
 
 impl Queue {
-    /// whether the blocked cycles of the run `key` count (`storeCommitBlocksLoads`)
-    fn blocks_loads(&self, key: (u32, i64), previous_key: Option<(u32, i64)>) -> bool {
-        let stream = |key: (u32, i64)| self.streams[key.0 as usize];
-        !self.streams.is_empty() && (self.known[key.0 as usize] || previous_key.is_some_and(|p| stream(p) != stream(key)))
-    }
-
     /// a run to the block `key` that writes the bytes `bytes` leaves after `time`: returns its cycle
     fn commit(&mut self, time: i64, key: (u32, i64), previous_key: Option<(u32, i64)>, bytes: u64) -> i64 {
         let (block, unit, window, delay) = self.rule;
@@ -194,6 +187,8 @@ impl Queue {
         self.all_blocked = 0;
         let (mut time, mut begin) = (0, 0);
         let (mut key, mut previous_key) = (None, None);
+        // (the stream of a run is that of its first store)
+        let (mut stream, mut previous_stream) = (None, None);
         let mut bytes = 0u64;
         let mut wide = false;
         for (it, stores) in iterations.iter().enumerate() {
@@ -213,12 +208,12 @@ impl Queue {
                     if key != Some(new_key) || wide || s.size >= block {
                         if let Some(key) = key {
                             time = self.commit(time, key, previous_key, bytes);
-                            if self.blocks_loads(key, previous_key) {
+                            if self.blocks_loads && (self.known[key.0 as usize] || stream != previous_stream) {
                                 self.all_blocked += self.blocked;
                             }
                         }
-                        previous_key = key;
-                        key = Some(new_key);
+                        (previous_key, previous_stream) = (key, stream);
+                        (key, stream) = (Some(new_key), Some(s.stream));
                         bytes = 0;
                         wide = s.size >= block;
                     }
@@ -303,7 +298,7 @@ pub(crate) fn cycles_per_iteration(list: &InstrList, rule: Rule, blocks_loads: b
         }
     }
     let unit_mask = u64::MAX >> (64 - unit);
-    let mut queue = Queue { rule, unit_mask, recent: VecDeque::new(), blocked: 0, all_blocked: 0, streams: follower.streams, known };
+    let mut queue = Queue { rule, unit_mask, recent: VecDeque::new(), blocked: 0, all_blocked: 0, blocks_loads, known };
     let first = &iterations[0];
     let mut start = vec![0i64; n_terms];
     let at_least = always_new_runs(&iterations, rule);
