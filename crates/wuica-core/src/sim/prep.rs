@@ -660,12 +660,16 @@ impl Prep {
 
     /// `memAddr` of the uop property `prop`, with the register names as written
     pub fn written_mem_addr<'l>(&self, list: &'l InstrList, prop: usize) -> Option<&'l MemAddr> {
+        if self.props[prop].mem_addr == NONE {
+            return None;
+        }
         let instr = self.props[prop].instr as usize;
         let info = &self.info[instr];
         let i = prop as u32 - info.first_prop;
         let instr = &list.instrs[instr];
         // (the properties of an instruction are in the order: uops, merge uops, stack-sync uop)
-        let p = instr.uop_properties_list.iter().chain(&instr.reg_merge_uop_properties_list).nth(i as usize)?;
+        let (i, uops) = (i as usize, &instr.uop_properties_list);
+        let p = uops.get(i).or_else(|| instr.reg_merge_uop_properties_list.get(i - uops.len()))?;
         p.mem_addr.as_ref()
     }
 

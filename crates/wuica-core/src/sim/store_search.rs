@@ -33,9 +33,9 @@ impl CanonicalStores {
         let mut operands = vec![NONE; prep.props.len()];
         let mut max_bytes = 1;
         for (prop, info) in prep.props.iter().enumerate() {
-            let Some(mem_addr) = prep.written_mem_addr(list, prop) else { continue };
             // (no uop is both: they use different ports)
-            if info.has(pf::LOAD) || info.has(pf::STORE_ADDR) {
+            if info.has(pf::LOAD | pf::STORE_ADDR) {
+                let Some(mem_addr) = prep.written_mem_addr(list, prop) else { continue };
                 operands[prop] = mem_operands.len() as u32;
                 if info.has(pf::STORE_ADDR) && config.store_forward_overlap {
                     // (at most 64 bytes, as the reference)
@@ -98,6 +98,9 @@ impl StoreOrder {
         }
         let conditions = RenameConditions::new(config);
         let form_allowed = |(prop, info): (usize, &super::prep::PropInfo)| {
+            if !info.has(pf::LOAD | pf::STORE_ADDR) || conditions.all_forms() {
+                return true;
+            }
             prep.written_mem_addr(list, prop).is_none_or(|m| {
                 if info.has(pf::STORE_ADDR) {
                     conditions.store_form_allowed(m)

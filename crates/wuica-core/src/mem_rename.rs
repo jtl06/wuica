@@ -40,6 +40,11 @@ impl RenameConditions {
         }
     }
 
+    /// whether every address form is allowed
+    pub fn all_forms(&self) -> bool {
+        self.forms == AddressForms::All
+    }
+
     /// whether the address form lets a load be renamed
     pub fn load_form_allowed(&self, load: &Instr, address: &MemAddr) -> bool {
         match self.forms {
