@@ -1421,7 +1421,7 @@ impl<'a> Sim<'a> {
         self.idq.iter().take(self.cfg.issue_width as usize).any(|&lam| self.lams[lam as usize].counts.takes_vec)
     }
 
-    /// `storeForwardFailCommit`: a fused uop with stores retires
+    /// `storeForwardFailCommit`, `storeWriteBuffer`: a fused uop with stores retires
     #[inline(never)]
     fn stores_retire(&mut self, clock: i64, fused: u32) {
         for u in self.fused[fused as usize].unfused_uops() {
@@ -1431,7 +1431,11 @@ impl<'a> Sim<'a> {
             }
             // (once for each store, which may have several store-data uops)
             let sbe = uop.store_buffer_entry;
-            if self.rn.sbes[sbe as usize].written == super::UNSET {
+            if self.cfg.store_write_buffer.is_some() {
+                if self.rn.sbes[sbe as usize].buffer_entry == NONE {
+                    self.enter_write_buffer(clock, sbe);
+                }
+            } else if self.rn.sbes[sbe as usize].written == super::UNSET {
                 self.write_store(clock, sbe);
             }
         }
@@ -1454,7 +1458,7 @@ impl<'a> Sim<'a> {
                 self.fused[fused as usize].retired = clock;
                 self.fused[fused as usize].retire_idx = n_retired_in_same_cycle;
                 n_retired_in_same_cycle += 1;
-                if holds.stores != 0 && self.cfg.store_forward_fail_commit.is_some() {
+                if holds.stores != 0 && (self.cfg.store_forward_fail_commit.is_some() || self.cfg.store_write_buffer.is_some()) {
                     self.stores_retire(clock, fused);
                 }
                 if self.regs.enabled {

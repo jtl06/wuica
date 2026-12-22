@@ -252,9 +252,8 @@ pub(crate) fn build_result(mut sim: Sim, tp: f64, first_relevant_round: i64, las
         let mut delay = p.forward_delay + if u.forward_fails { p.forward_fail_delay } else { 0 };
         // the value waited for the store: the store's data and address plus the delay are not before the load's own latency
         let out = u.ren_out().next().map(|j| sim.ren_ops[sim.ren_lists[j as usize] as usize]);
-        if let (true, true, Some(o), Some(a), Some(d)) =
-            (sim.cfg.store_forward_fail_commit.is_some(), u.forward_fails, out, sb.address_ready_cycle, sb.data_ready_cycle)
-        {
+        let waits_for_write = u.forward_fails && (sim.cfg.store_forward_fail_commit.is_some() || sim.cfg.store_write_buffer.is_some());
+        if let (true, Some(o), Some(a), Some(d)) = (waits_for_write, out, sb.address_ready_cycle, sb.data_ready_cycle) {
             // (the load waited until the store was written to the cache)
             if o.ready != READY_UNSET {
                 delay = o.ready - a.max(d);

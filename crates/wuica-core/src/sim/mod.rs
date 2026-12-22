@@ -14,6 +14,7 @@ mod renamer;
 mod scheduler;
 mod store_search;
 mod trace;
+mod write_buffer;
 
 pub use issue::IssueLog;
 pub use output::{canonicalize_instr_string, get_terminal_hyperlink, get_url, TableValue};
@@ -246,7 +247,8 @@ pub(crate) struct SUop {
     pub old_dest: u32,
     /// a load that gets its value by memory renaming: the renamed operand that was stored, if the store has one data operand (else NONE)
     pub renamed_from: u32,
-    /// with `partial_forward`: the youngest older store that wrote one of the other bytes, if there is one that may still wait (else NONE)
+    /// with `partial_forward`: the youngest older store that wrote one of the other bytes, if there is one that may still wait (else NONE);
+    /// with `forward_fails` and `storeWriteBuffer`: the index into `Renamer::failed_loads`
     pub older_store: u32,
     /// UNSET or a cycle
     pub ready_for_dispatch: i64,
@@ -688,6 +690,11 @@ impl<'a> Sim<'a> {
                 self.ren_ops[ren_op as usize].ready = ready;
                 return Some(ready);
             }
+            if self.uops[u].forward_fails && self.cfg.store_write_buffer.is_some() {
+                let ready = self.load_after_write_buffer(u, dispatched, lat)?;
+                self.ren_ops[ren_op as usize].ready = ready;
+                return Some(ready);
+            }
             let (Some(a), Some(d)) = (sb.address_ready_cycle, sb.data_ready_cycle) else { return None };
             let mut mem_ready = a.max(d) + forward_delay;
             if self.uops[u].forward_fails {
@@ -708,6 +715,56 @@ impl<'a> Sim<'a> {
             ready = dispatched + lat;
         }
         self.ren_ops[ren_op as usize].ready = ready;
+        Some(ready)
+    }
+
+    /// The same for a load whose forwarding fails, with `storeWriteBuffer`
+    #[inline(never)]
+    fn load_after_write_buffer(&mut self, u: usize, dispatched: i64, lat: i64) -> Option<i64> {
+        let rule = self.cfg.store_write_buffer.unwrap();
+        let (_, _, _, latency, repeat, _, visible, _) = rule;
+        let (sbe, load) = (self.uops[u].store_buffer_entry, self.uops[u].older_store as usize);
+        let (start, n) = self.rn.failed_loads[load].stores;
+        let stores = &self.rn.fail_store_list[start as usize..(start + n) as usize];
+        let sb = &self.rn.sbes[sbe as usize];
+        let enters = self.rn.write_buffer.entry(sb.buffer_entry)?.enters;
+        // (the stores behind it that enter with it or in the next cycle count for its run)
+        if self.regs.clock < enters + 1 {
+            return None;
+        }
+        if dispatched >= enters + visible {
+            return Some(dispatched + lat);
+        }
+        let mut ready = (enters + latency).max(dispatched + lat + repeat);
+        let mut read = enters + 1;
+        for _ in 0..8 {
+            let (mut cache, mut buffer) = (false, false);
+            let entry = |s: u32| if s == NONE { None } else { self.rn.write_buffer.entry(self.rn.sbes[s as usize].buffer_entry) };
+            for &s in stores {
+                // (the bytes of one run are written together)
+                let waits = entry(s).is_some_and(|mut e| {
+                    e.leaves = stores.iter().filter_map(|&s| entry(s)).filter(|o| o.run == e.run).map(|o| o.leaves).max().unwrap();
+                    self.rn.write_buffer.in_cache(rule, e) > read
+                });
+                buffer |= waits;
+                cache |= !waits;
+            }
+            if !(cache && buffer) {
+                break;
+            }
+            read += repeat;
+            ready += repeat;
+        }
+        // (`latency` counts to the retirement of the load; other instructions can use the value one cycle before)
+        ready += sb.waiting_loads as i64 / 2 - 1;
+        self.rn.failed_loads[load].retires_early = -1;
+        self.rn.sbes[sbe as usize].waiting_loads += 1;
+        let prop = &self.prep.props[self.uops[u].prop as usize];
+        if prop.forward_delay > self.cfg.store_forward_delay {
+            let extra = self.cfg.vector_store_forward_delay.as_ref().map_or(0, |d| d[0]);
+            self.rn.failed_loads[load].retires_early = extra - 1;
+            ready += extra;
+        }
         Some(ready)
     }
 

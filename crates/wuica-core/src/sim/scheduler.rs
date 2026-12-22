@@ -848,6 +848,12 @@ impl<'a> Sim<'a> {
                         break;
                     }
                     Some(ready_cycle) => {
+                        let uop = &self.uops[u as usize];
+                        let ready_cycle = if uop.forward_fails && self.cfg.store_write_buffer.is_some() {
+                            ready_cycle - self.rn.failed_loads[uop.older_store as usize].retires_early
+                        } else {
+                            ready_cycle
+                        };
                         if ready_cycle as f64 > finish_time {
                             finish_time = ready_cycle as f64;
                         }

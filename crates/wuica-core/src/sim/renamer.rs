@@ -11,8 +11,8 @@ use crate::model::InstrList;
 /// `AbstractValue`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct AbstractValue {
-    base: u32,
-    offset: i64,
+    pub base: u32,
+    pub offset: i64,
 }
 
 /// (base, index, scale, disp)
@@ -97,6 +97,8 @@ pub(crate) struct StoreBufferEntry {
     pub waiting_loads: u32,
     /// `storeForwardPartialDelay`: the store before this one that began at the same address (NONE: none)
     pub replaced: u32,
+    /// `storeWriteBuffer`: its entry in the write buffer (NONE: it has not retired)
+    pub buffer_entry: u32,
 }
 
 /// `storeBufferByBase` (`storeForwardOverlap`): (base, index, scale) -> {displacement: store buffer entry}. Each (base, index,
@@ -328,6 +330,12 @@ pub(crate) struct Renamer {
     pub fail_serial_last: Option<i64>,
     /// `storeForwardFailCommit`: the store written to the cache last, and whether the next one can be written in the same cycle
     pub last_written: Option<(u32, bool)>,
+    /// `storeWriteBuffer`
+    pub write_buffer: super::write_buffer::WriteBuffer,
+    /// `storeWriteBuffer`: the loads whose forwarding fails, the stores that their bytes come from, and a reused buffer
+    pub failed_loads: Vec<super::write_buffer::FailedLoad>,
+    pub fail_store_list: Vec<u32>,
+    fail_stores_buf: Vec<(u32, i64, i64)>,
 }
 
 impl Renamer {
@@ -382,6 +390,10 @@ impl Renamer {
             store_order: None,
             fail_serial_last: None,
             last_written: None,
+            write_buffer: Default::default(),
+            failed_loads: Vec::new(),
+            fail_store_list: Vec::new(),
+            fail_stores_buf: Vec::new(),
         }
     }
 }
@@ -671,6 +683,47 @@ impl<'a> Sim<'a> {
             return NONE;
         }
         found
+    }
+
+    /// `storeWriteBuffer`: the entry in `Renamer::failed_loads` of a load of `bytes` bytes: the older stores that wrote some of them and
+    /// may still wait
+    #[inline(never)]
+    fn find_fail_stores(&mut self, prop_id: usize, mem_addr_id: u32, mem_addr: &MemAddrInfo, bytes: i64) -> u32 {
+        // (store buffer entry, position in the load, width)
+        let mut stores = std::mem::take(&mut self.rn.fail_stores_buf);
+        stores.clear();
+        self.for_stores_from(prop_id, mem_addr_id, mem_addr, -63, bytes, |e, distance| stores.push((e, distance, 0)));
+        // (and the stores before them to the same addresses)
+        let mut i = 0;
+        while i < stores.len() {
+            let sb = &self.rn.sbes[stores[i].0 as usize];
+            stores[i].2 = sb.width.unwrap_or(0) / 8;
+            // (a store that has left the buffer long ago is in the cache)
+            if self.rn.write_buffer.entry(sb.buffer_entry).is_some_and(|b| b.enters + 32 < self.regs.clock) {
+                stores.swap_remove(i);
+                continue;
+            }
+            if sb.replaced != NONE && stores.len() < 256 {
+                stores.push((sb.replaced, stores[i].1, 0));
+            }
+            i += 1;
+        }
+        stores.retain(|s| s.1 + s.2 > 0);
+        let start = self.rn.fail_store_list.len();
+        super::write_buffer::sources(&mut stores, bytes, &mut self.rn.fail_store_list);
+        let n = self.rn.fail_store_list.len() - start;
+        self.rn.failed_loads.push(super::write_buffer::FailedLoad { stores: (idx(start), idx(n)), retires_early: 0 });
+        self.rn.fail_stores_buf = stores;
+        idx(self.rn.failed_loads.len() - 1)
+    }
+
+    /// `storeWriteBuffer`: a store retires in cycle `clock`
+    pub(crate) fn enter_write_buffer(&mut self, clock: i64, sbe: u32) {
+        let rule = self.cfg.store_write_buffer.unwrap();
+        let sb = &self.rn.sbes[sbe as usize];
+        let address = self.rn.addrs.values[sb.abstract_address as usize].as_ref();
+        let entry = self.rn.write_buffer.add(rule, clock, address, sb.width.unwrap_or(0) / 8);
+        self.rn.sbes[sbe as usize].buffer_entry = entry;
     }
 
     /// whether a load dispatched from now on finds the bytes of the store in the cache (`storeForwardFailCommit`)
@@ -1014,13 +1067,15 @@ impl<'a> Sim<'a> {
                     written: UNSET,
                     waiting_loads: 0,
                     replaced: NONE,
+                    buffer_entry: NONE,
                     width: instr_mem_width,
                     renamable: true,
                     seq: 0,
                 };
                 self.rn.cur_store_buffer_entry = sbe_id;
                 self.rn.addrs.sbe[key as usize] = sbe_id;
-                if let (true, Some(m)) = (cfg.store_forward_partial_delay.is_some(), &mem_addr) {
+                let search_behind = cfg.store_forward_partial_delay.is_some() || cfg.store_write_buffer.is_some();
+                if let (true, Some(m)) = (search_behind, &mem_addr) {
                     self.for_stores_from(prop_id, mem_addr_id, m, 0, 1, |e, _| sbe.replaced = e);
                 }
                 if prop_flags & pf::TRACKED != 0 {
@@ -1102,7 +1157,11 @@ impl<'a> Sim<'a> {
                 } else {
                     self.find_store(prop_id, mem_addr_id, &mem_addr)
                 };
-                let inner = if cfg.store_forward_fail_commit.is_some() { self.find_store_inside(prop_id, mem_addr_id, &mem_addr, instr_mem_width) } else { NONE };
+                let inner = if cfg.store_forward_fail_commit.is_some() || cfg.store_write_buffer.is_some() {
+                    self.find_store_inside(prop_id, mem_addr_id, &mem_addr, instr_mem_width)
+                } else {
+                    NONE
+                };
                 let uop = &mut self.uops[u as usize];
                 uop.lat_reduced_due_to_fast_ptr_chasing = lat_reduced;
                 uop.store_buffer_entry = sbe;
@@ -1136,6 +1195,10 @@ impl<'a> Sim<'a> {
                         let older = self.find_older_store(prop_id, mem_addr_id, &mem_addr, load_width / 8, sbe);
                         self.uops[u as usize].older_store = older;
                     }
+                }
+                if self.uops[u as usize].forward_fails && cfg.store_write_buffer.is_some() {
+                    let stores = self.find_fail_stores(prop_id, mem_addr_id, &mem_addr, instr_mem_width.unwrap_or(0) / 8);
+                    self.uops[u as usize].older_store = stores;
                 }
             }
 

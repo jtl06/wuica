@@ -313,6 +313,16 @@ pub struct UArchConfig {
     /// youngest of these stores (`storeForwardPartialDelay`)
     #[serde(rename = "storeForwardPartialDelay", default)]
     pub store_forward_partial_delay: Option<i64>,
+    /// (block, unit, entries, latency, repeat, partial, visible, linger): if set, a load whose forwarding fails waits until the youngest
+    /// store that wrote some of its bytes has entered the write buffer (`sim::write_buffer`); `storeForwardFailInterval` is not used, and
+    /// `storeForwardFailCommit` must not be set. A load dispatched `visible` or more cycles after that takes its normal latency. The value
+    /// of one dispatched before is ready `latency` cycles after the store has entered the buffer (the second pair of loads that wait for the
+    /// same store one cycle later, and so on), but no earlier than `repeat` cycles after it would have been ready without the store, and
+    /// `repeat` cycles later each time that its bytes are partly in the cache and partly in the buffer. Instructions that write vector
+    /// registers get it later by the first value of `vectorStoreForwardDelay`; that does not delay the retirement of the load.
+    /// (`storeWriteBuffer`)
+    #[serde(rename = "storeWriteBuffer", default)]
+    pub store_write_buffer: Option<(i64, i64, i64, i64, i64, i64, i64, i64)>,
     /// if set: the ports of conditional and unconditional branches (their uops without a memory port), replacing those of the
     /// instruction data (`branchPorts`)
     #[serde(rename = "branchPorts", default)]
