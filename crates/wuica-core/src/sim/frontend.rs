@@ -1329,6 +1329,7 @@ impl<'a> Sim<'a> {
         let (mut v, mut g) = (0, 0);
         let mut n = 0;
         let mut load_part = false;
+        let mut internal = false;
         for u in self.fused[fused as usize].unfused_uops() {
             let uop = &self.uops[u as usize];
             if uop.eliminated {
@@ -1337,6 +1338,7 @@ impl<'a> Sim<'a> {
             let prop = &self.prep.props[uop.prop as usize];
             n += 1;
             load_part |= prop.has(pf::VEC_LOAD_PART);
+            internal |= prop.has(pf::VEC_INTERNAL);
             if prop.has(pf::WRITES_VEC) {
                 v = 1;
             }
@@ -1344,7 +1346,7 @@ impl<'a> Sim<'a> {
                 g = 1;
             }
         }
-        if load_part && n == 1 && self.cfg.split_load_allocates_reg {
+        if load_part && n == 1 && self.cfg.split_load_allocates_reg || internal && self.cfg.internal_uop_allocates_reg {
             v = 1;
         }
         (v, g)

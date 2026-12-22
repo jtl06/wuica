@@ -291,6 +291,10 @@ pub struct UArchConfig {
     /// allocates a vector register for the loaded value (counts toward `vecRegFileSize`)
     #[serde(rename = "splitLoadAllocatesReg", default)]
     pub split_load_allocates_reg: bool,
+    /// the same for the other uops of a vector instruction whose result is only used inside the instruction (e.g. the first uop of
+    /// VPMULLD, or the two shuffles of VPHADDD)
+    #[serde(rename = "internalUopAllocatesReg", default)]
+    pub internal_uop_allocates_reg: bool,
     /// scheduler queues: (ports, size); a uop that waits in the scheduler counts toward the first queue whose ports contain the port
     /// it was assigned at issue, and issue stops when a queue has no room for a full issue group (`schedulerQueues`)
     #[serde(rename = "schedulerQueues", default)]
