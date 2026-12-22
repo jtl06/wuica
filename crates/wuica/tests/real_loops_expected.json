@@ -5,7 +5,7 @@
   },
   "scores": {
     "realloops3-dev ADL-P": {
-      "loops": 725,
+      "loops": 719,
       "within5": 589,
       "within10": 683,
       "within20": 716,
@@ -13,7 +13,7 @@
       "within10PerLibrary": 94.5217067752279
     },
     "realloops3-dev ICX": {
-      "loops": 831,
+      "loops": 825,
       "within5": 564,
       "within10": 721,
       "within20": 808,
@@ -21,7 +21,7 @@
       "within10PerLibrary": 86.51038776038776
     },
     "realloops3-dev ZEN3": {
-      "loops": 793,
+      "loops": 791,
       "within5": 456,
       "within10": 601,
       "within20": 737,

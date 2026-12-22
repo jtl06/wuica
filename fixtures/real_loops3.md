@@ -1,21 +1,36 @@
 # Real loops, third set
 
-`real_loops3.jsonl.gz`: 1897 hot loops from 149 open-source libraries (C, C++ and Rust), with their machine code and their measured cycles
+`real_loops3.jsonl.gz`: 1895 hot loops from 149 open-source libraries (C, C++ and Rust), with their machine code and their measured cycles
 per iteration on three machines. `crates/wuica/tests/accuracy_gate.rs` scores the prototype models on them.
 
 | | Libraries | Loops | ZEN3 | ADL-P | ICX |
 |---|---:|---:|---:|---:|---:|
-| development | 72 | 910 | 793 | 725 | 831 |
-| held out | 77 | 987 | 824 | 777 | 923 |
+| development | 72 | 909 | 791 | 719 | 825 |
+| held out | 77 | 986 | 816 | 768 | 912 |
 
 - **Loops:** each is the innermost loop that holds at least 90 % of the instructions of a library function while it runs on data in the
   L1 cache, as gcc 15, clang 22 or rustc 1.100 compiled it (the header's `configs`). At most two per function and 15 per library.
-- **Cycles:** the difference between two input sizes over the difference in iterations, best of repeated runs; at least two size pairs
-  must agree within 2 %.
+- **Cycles:** the difference between two input sizes over the difference in iterations, measured in nine separate processes per CPU
+  (three run a program's kernels one after the other, in the driver's order, backwards and shuffled; six run one kernel each).
+  - One process measures seven sizes in seven rounds, with the buffers filled again before each kernel and `VZEROUPPER` before each call.
+  - Its value is the median over the rounds for one pair of sizes, with which at least half of the other pairs agree within 2 % plus
+    3 cycles per call. The shorter call executes at least 1,024 instructions, two times the largest reorder buffer; 139 loops are too
+    short for that on at least one CPU and use shorter calls too.
+  - The reference is the median of the nine values. A CPU has none if fewer than seven of the nine lie within 5 % of the median, or if
+    the sizes disagree in five or more.
+- **Measured again on 2026-12-22.** The rule above was written down before the full run. One choice came later: no `LFENCE` between the
+  calls, because the values repeat better without it. No prediction was looked at. Before, a value was the minimum of seven differences in
+  one process, which is 0.4 to 0.8 % too low on average; some calls were too short for a steady state, and a kernel could leave the
+  upper halves of the vector registers dirty for the next one. Of the 4,873 values 42 went (14 of the development half, 28
+  held out), and with them two loops, one of each half. Of the 4,831 others, 276 changed by more than 2 %, 60 by more than 5 % and 15 by
+  more than 10 %. Loops, names, machine code and split are the same.
+- **Two speeds:** some loops run at one of two speeds, for example depending on the stack's address. Their value is the more frequent one,
+  if at least seven of nine processes saw it.
 - **Split:** by library, fixed before any prediction: in each domain, the first half of the libraries by the SHA-256 of their name is held
   out. Models are developed on the other half. The held-out half scores a finished model, as shares only.
 - **Format:** the first line is the header (options, machines, configurations, and each library's repository, commit, license and files);
-  then one loop per line: `name` (library.configuration.kernel), `function`, `hex`, `alignmentOffset` and `cycles` per CPU.
+  then one loop per line: `name` (library.configuration.kernel), `function`, `hex`, `alignmentOffset` and `cycles` per CPU
+  (a CPU without a value is left out).
 
 The machine code is compiled from the libraries' sources and stays under their licenses: `real_loops3.licenses.txt.gz` has the texts and
 notices.
@@ -65,7 +80,7 @@ notices.
 | [Haraka v2](https://github.com/kste/haraka) | cryptography | dev | MIT | `74d7f4e0a2c7` | 12 |
 | [Intel HEXL](https://github.com/intel/hexl) | big-number arithmetic | held out | Apache-2.0 | `66940b64e94d` | 14 |
 | [HIIR](https://github.com/unevens/hiir) | audio and DSP | held out | WTFPL | `4589fedb4d08` | 15 |
-| [hnswlib](https://github.com/nmslib/hnswlib) | machine-learning inference kernels | dev | Apache-2.0 | `ca426729609b` | 15 |
+| [hnswlib](https://github.com/nmslib/hnswlib) | machine-learning inference kernels | dev | Apache-2.0 | `ca426729609b` | 14 |
 | [htscodecs](https://github.com/samtools/htscodecs) | bioinformatics | dev | BSD-3-Clause | `faddc1132f64` | 10 |
 | [ICU4C](https://github.com/unicode-org/icu) | parsing, formatting and transcoding | dev | Unicode-3.0 | `3c0552eff408` | 15 |
 | [Kalign](https://github.com/TimoLassmann/kalign) | bioinformatics | held out | Apache-2.0 | `af567a07d106` | 14 |
@@ -129,7 +144,7 @@ notices.
 | [memchr](https://github.com/BurntSushi/memchr) | string, memory and text search | held out | Unlicense OR MIT | `9a179612d1a5` | 15 |
 | [nalgebra](https://github.com/dimforge/nalgebra) | dense numerics | held out | Apache-2.0 | `5f927f6c821d` | 15 |
 | [ndarray](https://github.com/rust-ndarray/ndarray) | dense numerics | held out | MIT OR Apache-2.0 | `2cf23d6abf5f` | 15 |
-| [num-bigint](https://github.com/rust-num/num-bigint) | big-number arithmetic | held out | MIT OR Apache-2.0 | `33c59ba44b7b` | 13 |
+| [num-bigint](https://github.com/rust-num/num-bigint) | big-number arithmetic | held out | MIT OR Apache-2.0 | `33c59ba44b7b` | 12 |
 | [palette](https://github.com/Ogeon/palette) | image and video | held out | MIT OR Apache-2.0 | `0a516fed5e94` | 15 |
 | [parry3d](https://github.com/dimforge/parry) | physics and geometry | held out | Apache-2.0 | `3383f51cbbe9` | 15 |
 | [png](https://github.com/image-rs/image-png) | image and video | dev | MIT OR Apache-2.0 | `2a3f980245e3` | 15 |
