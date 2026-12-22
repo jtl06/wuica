@@ -40,7 +40,10 @@ REACH_PARAMS = [('vecRegFileSize', None), ('gprRegFileSize', None), ('vecRegFree
               ('moveElimBlockedSlots', []), ('lsdLineDelivery', False), ('schedulerQueues', []), ('fastAddBypassDelay', 0),
               ('canonicalAddresses', False), ('canonicalMatchRenamed', True), ('memRenamingAddressForms', 'all'),
               ('memRenamingLatestStore', False), ('memRenamingMaxStores', None), ('memRenamingRulesForAll', False),
-              ('opCacheSets', None), ('opCacheFillEntries', 0), ('storeCommitRule', None)]
+              ('opCacheSets', None), ('opCacheFillEntries', 0), ('storeCommitRule', None),
+              ('zeroLatencyDestNotRead', False), ('wbMaxOvertakes', None), ('aesBypassDelay', 0), ('fastAddDelaysAllInputs', False),
+              ('foldedShiftPortCycles', 0), ('unlaminatedStartEntries', 0), ('vecMemBudget', 0), ('secondTakenBranchPort', None),
+              ('storePairFoldedOffsets', False), ('preDecodeBlockSize', 16), ('DSBSets', None)]
 # call to the next instruction, ret (branches, so not in the pool): in 'address' blocks, for the return address on the stack
 CALL_RET = ['E800000000', 'C3']
 

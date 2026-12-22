@@ -123,6 +123,9 @@ def instrToDict(instr, index, ops, instrIndex):
    # the first store of a loop whose stores have a limit (round 17; only when set, as above)
    if getattr(instr, 'storeCommitCycles', 0):
       d['storeCommitCycles'] = instr.storeCommitCycles
+   # the instruction with the uop of the loop branch, with secondTakenBranchPort (round 17; only when set, as above)
+   if getattr(instr, 'isTakenBranchUopInstr', False):
+      d['isTakenBranchUopInstr'] = True
    d['isNextToLastInstr'] = bool(instr.isNextToLastInstr)
    d['isLastInstr'] = bool(instr.isLastInstr)
    d['UopPropertiesList'] = [uopProps(p, ops) for p in instr.UopPropertiesList]

@@ -59,6 +59,9 @@ BREAKS = {
  'S21-add': (SCHED, 'self.sched.blocked_resources[r] += self.prep.store_commit_cycles;', 'self.sched.blocked_resources[r] = self.prep.store_commit_cycles;', 'what is left of the last iteration is dropped'),
 }
 
+from breaks_adlp import BREAKS_ADLP
+BREAKS.update(BREAKS_ADLP)
+
 if __name__ == '__main__':
     import sys, os
     name, root = sys.argv[1], sys.argv[2]
