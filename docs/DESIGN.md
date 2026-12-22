@@ -9,47 +9,179 @@ detailed results (port usage per instruction, bottlenecks, cycle-by-cycle events
 ## Reference
 
 The reference ("oracle") is the Python uiCA of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA). The commit whose model and
-data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (at the time of writing `cc1d425` on the
-branch `addr-match`). `wuica --version -json` and `GET /api/version` report this commit, and `docs/PORTING.md` ("The
-reference") lists the branches it builds on.
+data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (TODO-R17: name the commit here; the
+file still says `cc1d425`, round 16). `wuica --version -json` and `GET /api/version` report this commit, and `docs/PORTING.md`
+("The reference") lists the branches it builds on.
 
 History: the first reference was the branch `perf`, commit `8f24bd3`, with the fixes for the inputs on which it raised an
 exception, in the branch `crash-fixes` (`docs/DEVIATIONS.md`, `docs/PORTING.md`). `8f24bd3` is improve-r4 `a5ef6c2` plus the
 determinism fix `9b69d9d`. The port depends on that fix: before it, the scheduler iterated over a set of objects, so results could
 differ between runs. The current fixtures are exported from the shipped reference above.
 
-**Model round 17** (branch `model-r17-all`): the reference is the fork at `912906a` (branch `r17-all-ref`, not pushed): `6925a99`, the merge
-of the fork's branches `r17-zen3`, `r17-adlp` and `r17-icx` on top of `cc1d425`, and one commit for the two parameters that no configuration sets.
-Every table, fixture and case file comes from this commit. ZEN3, ADL-P, ADL-E and ICX change; the 12 original Intel models do not. It was ported
-in three parts: ZEN3's first commits (here), ADL-P and ADL-E, and the second part (both below).
+### Model round 17
 
-ZEN3's first commits (up to `761a4b3`). New parameters, off by default:
+ZEN3, ADL-P and ICX change in most parts of the pipeline, ADL-E in one parameter. The reference is the fork's round-17 branch
+(TODO-R17: commit of the final Python version). The Rust and the Python were written separately from the same rules
+(`docs/PORTING.md`, "Round 17: two programs from one set of rules"); what the round is worth is in `docs/ACCURACY.md`, "Round 17".
 
-- `opCacheSets` (ZEN3: 64), `opCacheWays` (8), `opCacheFillEntries` (127), `decodeInstrs` (4), `decodeBytes` (16),
-  `decodeLongInstrBytes` (8): **a loop that does not fit in the op cache** (`fa42ad4`; `crates/wuica-core/src/sim/op_cache.rs`). An
-  iteration runs from the op cache up to the first entry that misses, and from the decoders behind it. The point of the first miss
-  follows a pattern over the iterations, which is worked out before the simulation; the throughput is measured over whole periods
-  of it, and at least 2 periods + 4 iterations are simulated. The front end creates the first round of a loop in its setup, whether
-  the loop fits or not: the numbers of the uops depend on that order.
-- `storeCommitRule` (ZEN3: 32, 4, 5, 4): **the cycles in which the stores of a loop leave the store queue** (`761a4b3`;
-  `crates/wuica-core/src/store_commit.rs`), one run of stores to an aligned 32-byte block per cycle. It is computed once from the
-  canonical addresses (always with `initPolicy` `diff` and value numbering) and limits the first store of the loop like a
-  throughput of its own, but does not delay its retirement (`Instr::store_commit_cycles`). It replaces `storeLineRestrictedPorts` and
-  `narrowStorePenalty`, which no configuration sets now; the code for them stays and `wuica:model_r17` tests it.
-- ZEN3's table (`50f0b9c`): POPCNT, LZCNT and TZCNT do not wait for their destination, and conversions wait 3 cycles for it.
-- The rule for ZMM registers changes a copy of the port data (`bcdd442`) instead of the table entry that instructions share. No fixture
-  and no measured loop changes its result.
+Every new parameter is off by default, and `config.rs` has the exact rule of each one. "Fit" marks numbers or rules that reproduce
+measurements without a known cause; the others were read from probe loops. A dash: off, or as before.
 
-How the port differs without changing a result: the queue of stores keeps the runs of the last few cycles instead of a table of all
-writes, and the search over alignments stops when a lower bound shows that no better one is possible and leaves out alignments
-that split and join the stores like one it has tried.
+**Issue, registers and queues**
 
-On the branch `model-r16`, the reference is the fork's branch `addr-match` at `cc1d425` (not pushed yet), on top of `improve-r15`
-(`8b49ef2`): the mechanism (`119c286`), its use in the four models (`aafa9da`) and a fix for constants written to 8- and 16-bit
-registers with the entry in `CHANGES.md` (`cc1d425`). **A load finds the store it reads from by the address, not by how the address
-is written.** Before, a load was matched to an earlier store only if base, index, scale and displacement agreed one by one, so
-`mov rax, [rdi]; add rax, 1; mov [rdi+8], rax; add rdi, 8` had no chain through memory (`docs/ACCURACY.md`, "Round 16"). New
-parameters, off by default; the 12 original Intel configurations leave all of them off, on purpose:
+| Parameter | ZEN3 | ADL-P | ICX | Meaning |
+|---|---|---|---|---|
+| `memOpsPerGroup` | 3 | - | - | an issue group has at most this many uops for the load ports |
+| `twoSlotIndexedMem` | on | - | - | read-modify-writes, CMOVcc from memory and most integer instructions with an indexed address take two issue slots |
+| `microcodeAlone`, `microcodeDispatch` | on, list | - | - | microcoded instructions are dispatched alone; the list has the short ones (SHLD, BSF, CMPXCHG, BTS m, DPPS ...) with their cycles and the slots they take from the next cycle |
+| `noStackSyncUops` | on | - | - | no stack-synchronization uop behind PUSH, POP, CALL, RET |
+| `unlaminatedPerCycle` | - | 2 | - | unlaminated uops issued per cycle |
+| `unlaminatedStartEntries` | - | 3 | - | a laminated uop of several fused uops starts in the first three queue entries of its issue group |
+| `fusedCompareNotUnlaminated` | - | on | - | a compare with an indexed operand stays one uop if it is fused with a branch |
+| `loadQueueSize`, `loadQueueHold` | 44, 9 | - | - | a load holds an entry until 9 cycles after its dispatch |
+| `loadBufferSize`, `storeBufferSize` | - | 192, 112 | 128, 72 | loads and stores hold an entry from issue to retirement |
+| `vecRegFileSize` | 156 | 292 | 192 | physical vector registers (ZEN3's fits together with `vecRegFreeDelay` 6; ICX's `vecRegFreeDelay` is 7, a fit) |
+| `vecRegMap` | on | - | - | the file is a map from names to registers with reference counts; eliminated moves and zeroing idioms take none |
+| `splitLoadAllocatesReg`, `internalUopAllocatesReg` | - | on | on | values that only pass between the uops of one instruction take a vector register too |
+| `retireDelay` | - | - | 7 | a uop retires this many cycles after its results are ready |
+| `storeDataFinish` | 1 | - | - | a store-data uop can retire one cycle after its dispatch |
+
+**What the renamer does by itself**
+
+| Parameter | ZEN3 | ADL-P | ICX | Meaning |
+|---|---|---|---|---|
+| `renamerImmediateLimit` | - | 1024 | - | MOV, ADD, SUB and LEA of 64 bits with an immediate from -1024 to 1023 need no execution |
+| `foldedDelayInstrs`, `foldedStoreDataDelay`, `foldedFlagDelay` | - | list, 1, 1 | - | who gets such a value late (`foldedShiftDelay` for the shifts and the listed instructions, 1 cycle for store data and for the flags of the instruction itself) |
+| `foldedNarrowMoveExecutes`, `movzxLow4NotEliminated` | - | on | - | a 32-bit copy of such a value, and MOVZX from SPL ... R15B, are executed |
+| `foldedShiftPortCycles` | - | 2 | - | a shift of such a value holds its port for two cycles |
+| `idiomWritesFlags` | on | on | on | flags of an instruction without a uop (`xor eax, eax`) are ready at once |
+| `zeroLatencyDestNotRead` | table | on | on | POPCNT, LZCNT, TZCNT and the mask blends do not wait for their destination (also ADL-E; ZEN3's table says so itself) |
+| `gmZeroIdiomNoPort` | list | - | - | vector zeroing idioms that take no execution port |
+
+**Ports and dispatch**
+
+| Parameter | ZEN3 | ADL-P | ICX | Meaning |
+|---|---|---|---|---|
+| `queueBinding` | 3, 3, 24 | - | - | the integer uops of a group are bound together to the four queues, by the entries each queue had 3 cycles earlier (`sim/queue_binding.rs`) |
+| `aguGroupPort` | `i` | - | - | loads are spread over the load ports within their group only |
+| `fusedALUBranchPorts` | `adq` | - | - | a fused ALU-and-branch pair runs on ALU0, or on ALU3 with the second branch unit |
+| `gprToVecOnePerCycle`, `gprToVecNoFpEntry` | on | - | - | moves from general-purpose to vector registers: one per cycle, no entry in an FP scheduler |
+| `fpSchedulers` | `kmo` 32, `lnp` 32 | - | - | two FP schedulers; a uop goes to one by the parity of its dispatch slot. Uops that waited in the queue in front go to the emptier one (fit) |
+| `portRankWindow`, `portRankEliminated` | - | 2, on | 2, on | a uop takes the port of its rank among the like uops of the last issue slots; eliminated ones count |
+| `zmmPortsKeepOrder` | - | - | on | the order of the uops of an instruction stays when code with ZMM registers loses port 1 |
+| `gprReadPorts` | - | - | 8 | registers read per cycle; a port whose oldest ready uop does not fit stays idle |
+| `wbConflictPorts` | `b` | `1` | `015` | two results of one port cannot arrive in the same cycle |
+| `wbMaxOvertakes` | 4 | 16 (fit) | 71 | how often younger uops overtake one that waits for a free result cycle |
+| `wbFirstResult` | on | on | on | a uop with two results claims the cycle of the earlier one |
+| `wbGprOnly`, `wbFlags` | - | on, - | on, on | only results in general-purpose registers count; `wbFlags`: and flags |
+| `wbNoLoopBranch` | - | - | on (fit) | the uop with the loop branch does not take part |
+| `secondTakenBranchPort` | - | `0` | - | every second loop branch issued in a cycle can use this port |
+
+**Shared units (accounts that each cycle fills)**
+
+| Parameter | ADL-P | ICX | Meaning |
+|---|---|---|---|
+| `vecMemBudget`, `vecMemBudgetCap`, `vecMemWeights`, `memBudgetWeights` | 327, 500, (100, 50, 65, 40), (100, 120) | - | 256-bit operations with loads and stores (fit) |
+| `vecStoreBudget` | ten numbers | - | the same for the other vector operations, in loops with a store (fit) |
+| `accessBudget`, `accessWeights` | - | (1000, 5000), two lists | loads and stores by their width; the second list for code with ZMM registers |
+| `fmaUnitBudget` | - | 9, 300, 2 | the multiply-add units with loads and stores (fit) |
+
+**Delays between units, dividers, multiplies, microcode**
+
+| Parameter | ZEN3 | ADL-P | ICX | Meaning |
+|---|---|---|---|---|
+| `vecBypassCosts` | - | - | 7 x 6 | cycles a vector uop waits for a value of another unit; replaces `aesBypassDelay` |
+| `clusterBypassDelay` | - | 1 | - | crossing between the multipliers and the 1-cycle units |
+| `fastAddDelaysAllInputs`, `aesBypassDelay`, `movssMergeLatency` | - | on, 1, 1 | - | the delay behind a fast FP add holds for all inputs; the one behind an AES round; legacy MOVSS and MOVSD between registers read their destination |
+| `zeroLiveInOperands` | - | - | list | PUNPCK* and PSADBW: a source that the loop never writes counts as zeroed before it (a guess about the code in front of the loop) |
+| `intDividerPort`, `intDividerPortCycles` | - | `1`, 2 | `1`, by size | the integer divider is a unit of its own (ICX: `intDividerPortCyclesBySize` 0, 0, 1) |
+| `divCarriedRemainder` | list | - | - | a DIV whose high half is the remainder of the one before takes longer |
+| `mulHighSecondUop`, `adcMemLateCarry` | - | - | on | the high half of a multiply comes from its second uop; ADC and SBB to memory add the carry in a second step |
+| `microcodeExtraCycles` | - | list | list | extra cycles of AESKEYGENASSIST and, on ICX, SHA256MSG1/2 and SHA1MSG2 |
+| `microcodeAfterOddCycles` | - | - | on | one more cycle to the microcode sequencer in certain loops |
+| `sharedThroughputKeys` | as before | SHA rounds | SHA rounds | SHA256RNDS2 and SHA1RNDS4 share one unit |
+| `aluSlotMicrocodeCovers` | on (fit) | - | - | ALU slots lost to multiplies and moves coincide with those of microcoded instructions |
+
+**Memory**
+
+| Parameter | ZEN3 | ADL-P | ICX | Meaning |
+|---|---|---|---|---|
+| `storeForwardFailCommit` | - | 7, 14, 7 | 7, 16, 7 | a load whose forwarding fails waits until its store is written to the cache; stores are written in order after they retire |
+| `storeWriteBuffer` | 8 numbers | - | - | the same for ZEN3, whose stores go through a write buffer (`sim/write_buffer.rs`) |
+| `storeForwardFailDelay` | 0 | 13 | 13 | the least delay behind the store's data (ZEN3: not needed) |
+| `firstStoreWrittenAlone`, `storeForwardFailLoads`, `storeForwardPartialDelay`, `storeForwardWideCross` | - | on, 2, 14, on | - | details of the same: a store that finds the queue empty; loads repeated together; a load that gets part of its bytes from the store; which bytes of a wide store forward |
+| `storeForwardHiddenStores` | - | on | on | the store that matters is found behind a younger one to the same address that wrote other bytes |
+| `storeForwardAppend` | on | on | - | a loop that appends to a bit or byte stream reads what it wrote last (`sim/store_search.rs`, `Append`) |
+| `storeForwardEarly` | - | on | - | a forwarded value is ready one cycle earlier, with exceptions for vectors |
+| `wideStoreForwardDelay` | 1 | - | - | one more cycle behind a store of 32 bytes |
+| `storeCommitRule`, `storeCommitBlocksLoads` | (32, 4, 5, 4), on | - | - | cycles in which the stores of a loop leave the store queue, and the loads that cannot start in them |
+| `storePairFoldedOffsets` | - | on | - | two stores of a cycle are compared by their addresses with the offsets that the renamer knows |
+| `loadBanks` | - | 1 | - | 16 banks of 4 bytes, two reads each per cycle; streams are taken to have equal alignment; a gather counts as one load at its base |
+| `memRenamingExcluded` | as before | longer list | none | ADC, SBB, CMOVcc and the BMI instructions do not get a stored value at rename |
+| `memRenamingFoldedOnlyMov`, `memRenamingNotFromVector` | - | on | none | conditions on the stored value |
+
+**Front end**
+
+| Parameter | ZEN3 | ADL-P | ICX | Meaning |
+|---|---|---|---|---|
+| `opCacheSets`, `opCacheWays`, `opCacheFillEntries`, `decodeInstrs`, `decodeBytes`, `decodeLongInstrBytes` | 64, 8, 127, 4, 16, 8 | - | - | a loop that does not fit in the op cache |
+| `LSDUnrolling` | - | new table | new table | copies of a loop in the loop buffer |
+| `lsdStackAndHigh8` | - | on | - | PUSH, POP and writes of AH do not keep a loop out of the loop buffer |
+| `dsbTakenBranchEndsCycle` | - | on | - | a taken branch ends the cycle, in loops with microcode |
+| `DSBSets`, `DSBSetWays`, `DSBSetRetain`, `IQWidth`, `preDecodeWidth`, `preDecodeBlockSize` | - | 64, 7, 1, 70, 8, 32 | - | the uop cache per set; the predecoder |
+
+Replaced: `microcodeNextEntryOps` is gone; `fpSchedulers` is used instead of ZEN3's `fpSchedulerSize`, `vecBypassCosts` instead
+of ICX's `aesBypassDelay`; ZEN3 and ADL-P no longer set `storeForwardFailInterval`, nor ZEN3 `storeLineRestrictedPorts` and
+`narrowStorePenalty` (only tests use these two). `twoSlotFusedMem`, `twoSlotOpCache`, `unsplitPairs` and `dispatchBranches` were
+tried and not adopted: no configuration sets them.
+
+**Rules without a parameter**, on every CPU:
+
+- **Operands relative to RIP are compared by their real address** (`InstrList::displacement`), in the simulation and in the
+  dependency graph. uiCA compares the displacements, so it takes `[rip+0x100]` in two instructions for one address, and a store
+  and a load of the same variable, whose displacements differ, for two. A displacement of 0, as in code that is not linked,
+  stays one unknown address.
+- CALL stores 64 bits, PUSH and POP with 16-bit operands access 16, and POPCNT reads the width of its operand.
+- For `loadBanks` and split loads, PUSH, POP, CALL and RET move RSP by a constant.
+
+The first changes the prediction of some code with RIP-relative operands on **the 12 original Intel models** too, and so does a
+correction in the tables of ICL, TGL and RKL: RET has no store uop. None of the 7,925 loops of the accuracy gate changes on these
+twelve. `docs/DEVIATIONS.md` lists both.
+
+**The tables.**
+
+- ZEN3: MUL, MULX and one-operand IMUL carry `extraUops` `mul`: four uops without inputs that only occupy ALUs. Moves from a
+  vector to a general-purpose register carry `move`: a loop loses their ALU uops for as many of them, the first ones, as it has
+  such multiplies (both fits; `remove_extra_uops` in `instr_builder.rs`). `nop [m]`, and XOR, SUB and CMP of a 32- or 64-bit
+  register with itself, take no uop. XCHG of two such registers takes two slots and swaps the names (`swap_names` in
+  `sim/renamer.rs`). Moves from general-purpose to vector registers have a uop on FP2.
+- ICX: gathers are not microcoded, indexed read-modify-writes, GPR-vector moves, KMOV and the integer DIV follow measurements,
+  ADC and SBB to memory wait 6 cycles for the carry.
+- Compared with round 16, 157 instruction forms of ZEN3 differ, 184 of ADL-P and 234 of ICX (TODO-R17: count again with the
+  final tables), and the two of RET in ICL, TGL and RKL.
+
+**The op cache** (`sim/op_cache.rs`). An iteration of a loop that does not fit runs from the op cache up to the first entry that
+misses, and from the decoders behind it. The point of the first miss follows a pattern over the iterations, which is worked out
+before the simulation; the throughput is measured over whole periods of it, and at least 2 periods + 4 iterations are simulated.
+The front end creates the first round of a loop in its setup, whether the loop fits or not: the numbers of the uops depend on
+that order.
+
+**The store queue** (`store_commit.rs`). One run of stores to an aligned 32-byte block leaves per cycle, and a run that writes
+part of a 4-byte unit can wait. The cycles are computed once per loop from the canonical addresses (always with `initPolicy`
+`diff` and value numbering) and limit the first store like a throughput of its own; they do not delay its retirement
+(`Instr::store_commit_cycles`).
+
+**The accounts** (`budget_cost`, `budget128` and `activity_cost` in `sim/prep.rs`; `sim/scheduler.rs`). Each cycle adds to an
+account up to its cap; a uop takes its weight when it is dispatched. A uop that has to wait lets younger ones of its port pass;
+only a load or store that waits for `accessBudget` holds its port. `vecMemBudget` also sets the order of the ports: memory
+before 0, 1 and 5, each group by the age of the oldest ready uop. It is left out if no uop of the block waits for it. The page
+names a hold by `vecMemBudget` for an idle port (`web/js/trace-idle.js`).
+
+### Canonical addresses (round 16)
+
+**A load finds the store it reads from by the address, not by how the address is written.** uiCA matches a load to an earlier store
+only if base, index, scale and displacement agree one by one, so `mov rax, [rdi]; add rax, 1; mov [rdi+8], rax; add rdi, 8` has no
+chain through memory. Parameters, off by default; the 12 original Intel configurations leave all of them off, on purpose:
 
 | Parameter | ICX | ZEN3 | ADL-P | ADL-E | Meaning |
 |---|---|---|---|---|---|
@@ -57,8 +189,8 @@ parameters, off by default; the 12 original Intel configurations leave all of th
 | `canonicalMatchRenamed` (default on) | | | | | off: a load that only the canonical address matches is always forwarded, never memory-renamed |
 | `memRenamingLatestStore` | | on | on | on | renamed only if the store is the latest execution of its instruction |
 | `memRenamingMaxStores` | | 15 | | | renamed only with at most this many other stores in between |
-| `memRenamingAddressForms` | | | `'baseDisp'` | `'noIndexedRMW'` | renamed only if load and store are base + displacement (no index, not RIP-relative); or not for a read-modify-write with an index |
-| `memRenamingRulesForAll` | | on | | | the three conditions hold for every load, not only for those that the canonical address adds |
+| `memRenamingAddressForms` | | | `'noIndex'` | `'noIndexedRMW'` | renamed only if neither address has an index or is relative to RIP; or not for a read-modify-write with an index (`'baseDisp'`, round 16's value of ADL-P, also asks for a base) |
+| `memRenamingRulesForAll` | | on | on | | the three conditions hold for every load, not only for those that the canonical address adds |
 
 ICX has no memory renaming, so its loads are always forwarded.
 
@@ -99,34 +231,6 @@ of forwarding (the blocks `spill_wrong_operands` and `spill_wrong_operands2` of 
 wuica's own part: an edge of the critical path over two or more iterations names the number (`CriticalEdge.iterations`; "2 iterations
 before"), and the memory-chain line of the report (`memchain.rs`) names the chains that the canonical addresses add.
 
-**ADL-P and ADL-E in round 17**: the fork's branch `r17-adlp` (up to `55cce5a`). New parameters, off by default and set only in ADL-P; ADL-E has the first one:
-
-| Parameter | ADL-P | Meaning | Fork |
-|---|---|---|---|
-| `zeroLatencyDestNotRead` | on | a register that an instruction only writes, with a latency of 0 to all outputs in the tables, is not an input (POPCNT, LZCNT, TZCNT). ZEN3 has the same fix in its table (`50f0b9c`) | `b92b243` |
-| `wbMaxOvertakes` | 16 | at a write-back conflict, younger uops overtake a ready one in at most this many cycles | `b92b243` |
-| `fastAddDelaysAllInputs` | on | the delay behind a fast FP add applies to all inputs of the consumer | `c61a1bf` |
-| `foldedShiftPortCycles` | 2 | a shift of a value that the renamer computed occupies its port this long | `ad4bf2b` |
-| `unlaminatedStartEntries` | 3 | an unlaminated uop is one of the first three queue entries of its issue group | `7336e67` |
-| `vecMemBudget`, `vecMemBudgetCap`, `vecMemWeights`, `memBudgetWeights` | 327, 500, (100, 50, 65, 40), (100, 120) | 256-bit operations share a budget with loads and stores | `42cb679` |
-| `secondTakenBranchPort` | `'0'` | the 2nd, 4th, ... loop branch issued in a cycle can use this port | `d16ac81` |
-| `storePairFoldedOffsets` | on | two stores of a cycle are paired by their distance, with the offsets that the renamer folded | `98aff42` |
-
-Values of older parameters, which needed no code: `aesBypassDelay` 1 (`41ccf96`), `LSDUnrolling` 9 for up to 8 uops (`d16ac81`),
-`DSBSets` 64, `DSBSetWays` 7, `DSBSetRetain` 1, `IQWidth` 70, `preDecodeWidth` 8. `preDecodeBlockSize` 32 (`a8fa5b5`) did need code: the
-front end hands the predecoder blocks of the predecoder's size, and "crosses the block" and the place of the opcode are relative to it.
-
-**The budget** (`sim/prep.rs`, `budget_cost`; `sim/scheduler.rs`): two accounts get `vecMemBudget` per cycle, up to the cap. Loads and
-store-data uops take their weight from the first without waiting; a 256-bit operation of the class (ports 0, 1, 5 only, latency 1 or one of
-17 mnemonics) takes 100 and waits while the account is not above 0. 256-bit loads and stores wait for the second account in the same way. A
-waiting uop lets younger ones of its port pass. The memory ports are served before 0, 1 and 5, each group by the age of the oldest ready
-uop. The port computes the cost of a uop once per block, and leaves all of this out if no uop of the block waits for an account: the
-accounts then decide nothing, and the order of the ports has no effect (with `gprReadPorts` it has one, so the budget code then always
-runs). A cycle in which no uop is ready only refills the accounts; the ports are skipped, on every CPU. The page names the new holds for an idle port (`web/js/trace-idle.js`).
-
-Every instruction table is byte-identical to round 15's, and `uarch.json` differs only in the six new keys (in every configuration).
-No configuration other than the four above changes its result.
-
 The references of round 15 (the ADL-E model, the ADL-P write-back conflicts), round 14 (ICX: `aesBypassDelay`, `shaSrcBypassDelay`,
 `regLatencyOverrides`, the uop cache per set), round 13 (ZEN3's vector domains and prefetches) and
 round 12 are in [DESIGN-HISTORY.md](DESIGN-HISTORY.md), with the rounds before them.
@@ -137,31 +241,6 @@ Not ported:
 - `-graph` and `-depGraph` output (plotly, graphviz);
 - IACA markers (the input is the code to analyze);
 - `convertXML.py` and `setup.sh`: the instruction tables are still generated by the Python tools and exported to JSON.
-
-**Model round 17, second part**: the later ZEN3 commits of the fork's `r17-zen3` (`b4c9f86`, `33c5e6b`, `4f58dc1`,
-`207c124`) and the ICX commits of `r17-icx` (`58a79fa`, `e528743`).
-
-- `extraUops`, a field of ZEN3's table: **uops that only occupy ports** (`remove_extra_uops` in `instr_builder.rs`). `mul` (`b4c9f86`): MUL,
-  MULX and the one-operand IMUL with 32 and 64 bits have four such uops, without inputs. `move`: a move from a vector to a general-purpose
-  register loses its integer uops, for as many moves of the loop as there are such multiplies, the first ones. `imul` (`207c124`): the other
-  integer multiplies, CRC32, PDEP and PEXT have a second uop on any ALU, which waits for the inputs; the loop loses it if its other uops on the
-  integer ALUs and branch units are at most four times those on ALU1. Both rules see the whole loop, so they run once, before the uops are made.
-- ZEN3's table: TZCNT can use any ALU (`33c5e6b`); loads that extend the sign or write an 8- or 16-bit register take an ALU slot (`4f58dc1`).
-- ICX, `LSDUnrolling` (`58a79fa`): loops of 5 to 70 uops are unrolled more often in the buffer. ICX's table: ADC and SBB to memory wait
-  6 cycles for the carry flag (`e528743`).
-
-Two mechanisms were proposed for ICX and are off there; the measurements were not decided on when they were ported:
-
-- `gprReadPorts`: the uops dispatched in one cycle read at most this many general-purpose registers (ICX: 8 was proposed). The ports are
-  served in the order ALU, load, store data, store address; a uop that does not fit leaves its port idle. Values from the bypass and
-  zero idioms are not read. As in the reference, a uop that reads more registers than the limit is never dispatched; tested with limits of
-  4 to 10. No configuration has both this limit and ADL-P's `vecMemBudget`; with both, the ports are served in the order of the budget, and the
-  read check looks at the oldest ready uop of each port, before the budget and the write-back rule choose which uop the port dispatches.
-- `zeroLatencyDestNotRead` (on in ADL-P and ADL-E, see above): a destination register that the instruction does not read is not an input if
-  its latencies are 0 (POPCNT, the mask blends), except where the instruction merges under a mask. The exception matters only for six AVX-512 conversions
-  of ICX's table. It was a parameter of its own, `unreadDestNoDep`, until the branches were merged; on every CPU both give the same results.
-
-Two more changes concern only ICX's table and are options of `tools/export_data.py` (`--with icx-indexed-rmw,icx-gathers`), off by default.
 
 ## Architecture
 

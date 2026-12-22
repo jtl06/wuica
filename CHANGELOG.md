@@ -5,6 +5,16 @@ What changed for a user of the page, the npm package and the API. The model's hi
 
 ## Unreleased
 
+- **`ZEN3`, `ADL-P` and `ICX` are much closer to the hardware.** Most predictions on these three CPUs change a little, and loops
+  at a limit that the models did not know change a lot: indexed operands and read-modify-writes in the Zen 3 renamer, its
+  integer queues, the number of registers and of loads and stores in flight, loads that cannot be forwarded from a store, delays
+  between vector units. A prefix sum on `ZEN3` goes from 1.27 to 1.00 cycles (measured 1.00). Of real loops that the models were
+  developed with, 87 % (`ZEN3`), 96 % (`ADL-P`) and 94 % (`ICX`) are now within 10 % of the measurement, from 77, 89 and 84 %;
+  TODO-R17: the same for loops that they have not seen. `ADL-E` changes in a few loops only.
+- **Memory operands relative to RIP are compared by their real address on every CPU.** A store and a later load of one global variable
+  now form a chain through memory although their displacements differ, and two variables whose displacements happen to be equal
+  no longer do. None of the 7,925 loops of the accuracy test changes on the 12 models from uiCA.
+- **`ret` on `ICL`, `TGL` and `RKL`** no longer counts a store that the instruction does not do.
 - **Chains through memory with a moving address are predicted** on `ZEN3`, `ICX`, `ADL-P` and `ADL-E`. A load used to find an earlier
   store only if both wrote the address the same way. Now they are matched by the address itself: `[rdi]` after `add rdi, 8` is the
   `[rdi+8]` that the iteration before stored to. Constants added to a pointer or an index, `lea`, copies and sums of registers, sign
@@ -13,7 +23,7 @@ What changed for a user of the page, the npm package and the API. The model's hi
   keep their prediction: of about 900 real loops per CPU, one changes on `ICX`, `ADL-P` and `ADL-E` and 12 on `ZEN3`.
   - Pointers whose relation is set up outside the loop are still treated as different: with `lea rdi, [rsi+8]` before the loop, wuica
     does not see that `[rdi]` and `[rsi+8]` are one address.
-  - The 12 models from Sandy Bridge to Rocket Lake are unchanged on purpose: they are uiCA's own.
+  - The 12 models from Sandy Bridge to Rocket Lake do not follow moving addresses: that part is uiCA's own and stays.
   - The critical path says when an edge goes back two or more iterations ("2 iterations before").
 - **A block with `rdrand` no longer takes half a minute** on `SKL`, `KBL` and `CFL`, whose data give the instruction thousands of
   uops: 33 s became 0.6 s on `SKL`, with the same result. The API server stopped such a request after 10 s; it now

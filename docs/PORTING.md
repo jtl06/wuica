@@ -553,26 +553,25 @@ Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 
 
 ## The reference
 
-The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA) at `912906a` (branch `r17-all-ref`, not pushed; `docs/DESIGN.md`,
-"Reference"): the parameter `gprReadPorts` and the merged rule for unread destinations, on top of `6925a99`, the merge of `r17-zen3`, `r17-adlp`
-(`55cce5a`) and `r17-icx` (`e528743`). `r17-zen3` has ZEN3's op cache (`fa42ad4`), a copy of the port data (`bcdd442`), ZEN3's table (`50f0b9c`) and its stores
-(`761a4b3`), on top of branch `addr-match` (commit `cc1d425`; worktree
-`/data/projects/addr-match/uica` on the reference machine): loads find their store by the canonical address (`119c286`, `aafa9da`,
-`cc1d425`; `docs/DESIGN.md`, "Reference"), on top of `improve-r15` (`8b49ef2`, pushed; worktree
-`/data/projects/gracemont/uica-r15`): the new ADL-E model (`27366e1`, `6de47d2`, `80cf4ea`, `9f26f27`,
-`66e9311`, `084ced3`) and ADL-P's write-back conflicts (`ea69a4a`) of round 15 (`8b49ef2` only adds the entry in `CHANGES.md`; see
-`docs/ACCURACY.md` and the fork's `CHANGES.md`) on top of `improve-r14` (`2af510d`, pushed; worktree
-`/data/projects/icx-r14/uica-queues`, branch `icx-r14-queues` at the same commit: the three ICX mechanisms of round 14, `c421e94`,
-`6f4722f`, the model at `aced137`) on top of `improve-r13` (`ba47b19`, pushed: the corrections of round 13, the data at `d30a604`, the model at
-`a28292c`) on top of `improve-r12` (`aee92a7`,
-pushed: the model changes of round 12, model at `377cf6a`; `a42d97a` and `aee92a7` only add the probe loops and `CHANGES.md`) on top of
-`improve-r11` (model and data at
-`5429430`, pushed: the changes of round 11) on top of `improve-r10` (model `7301b04`: the change of round 10) on top of
-`improve-r9` (model and data at `640e40e`, pushed; branch tip `5a07a40`) on top of `improve-r8` (model `c899be7`: the changes of
-round 8) on top of `improve-r7` (model `f4a7868`: the changes of round 7) on top of `improve-r6` (`21b0b17`). `improve-r6`
-merges the model changes of round 6 (`9bed908`) with branch `crash-fixes` (`f85fcbd`), which is branch `perf` (`adf62ae`, whose
-output is identical to that of `8f24bd3`) plus the fixes of the inputs on which uiCA raised an exception (`docs/DEVIATIONS.md`).
-All fixtures in `fixtures/generated` are exported from the reference (`tools/export_all.sh`, and the set `more` with `REPLAY=`).
+The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA) at TODO-R17 (commit and branch of the final Python version), the
+finished model of round 17 (`docs/DESIGN.md`, "Model round 17"). It stands on `912906a` (branch `r17-all-ref`), the first part
+of the round: the merge `6925a99` of `r17-zen3`, `r17-adlp` (`55cce5a`) and `r17-icx` (`e528743`), the parameter `gprReadPorts`
+and the merged rule for unread destinations. That part stands on branch `addr-match` (commit `cc1d425`; worktree
+`/data/projects/addr-match/uica` on the reference machine): loads find their store by the canonical address (`119c286`,
+`aafa9da`, `cc1d425`; `docs/DESIGN.md`, "Canonical addresses"), on top of `improve-r15` (`8b49ef2`, pushed; worktree
+`/data/projects/gracemont/uica-r15`): the new ADL-E model (`27366e1`, `6de47d2`, `80cf4ea`, `9f26f27`, `66e9311`, `084ced3`) and
+ADL-P's write-back conflicts (`ea69a4a`) of round 15 (`8b49ef2` only adds the entry in `CHANGES.md`; see `docs/ACCURACY.md` and
+the fork's `CHANGES.md`) on top of `improve-r14` (`2af510d`, pushed; worktree `/data/projects/icx-r14/uica-queues`, branch
+`icx-r14-queues` at the same commit: the three ICX mechanisms of round 14, `c421e94`, `6f4722f`, the model at `aced137`) on top
+of `improve-r13` (`ba47b19`, pushed: the corrections of round 13, the data at `d30a604`, the model at `a28292c`) on top of
+`improve-r12` (`aee92a7`, pushed: the model changes of round 12, model at `377cf6a`; `a42d97a` and `aee92a7` only add the probe
+loops and `CHANGES.md`) on top of `improve-r11` (model and data at `5429430`, pushed: the changes of round 11) on top of
+`improve-r10` (model `7301b04`: the change of round 10) on top of `improve-r9` (model and data at `640e40e`, pushed; branch tip
+`5a07a40`) on top of `improve-r8` (model `c899be7`: the changes of round 8) on top of `improve-r7` (model `f4a7868`: the changes
+of round 7) on top of `improve-r6` (`21b0b17`). `improve-r6` merges the model changes of round 6 (`9bed908`) with branch
+`crash-fixes` (`f85fcbd`), which is branch `perf` (`adf62ae`, whose output is identical to that of `8f24bd3`) plus the fixes of
+the inputs on which uiCA raised an exception (`docs/DEVIATIONS.md`). All fixtures in `fixtures/generated` are exported from the
+reference (`tools/export_all.sh`, and the set `more` with `REPLAY=`).
 
 - Read: `reference/uiCA/*.py` is still `8f24bd3`; the fixed code differs from it by the commits listed in `docs/DEVIATIONS.md`
   (`git diff adf62ae f85fcbd -- uiCA.py` in the fork). The decoder's C code that produces the decoded records is mirrored in
@@ -590,6 +589,32 @@ All fixtures in `fixtures/generated` are exported from the reference (`tools/exp
 - aethia is also a measurement machine. A single short Python run needs no lease. Anything CPU-heavy (more than a few seconds,
   or parallel) must hold a lease, taken from the Mac: `~/perfq/perfq ssh aethia --est 5m --mode shared -- 'COMMAND'` (it blocks while
   queued; a lease ends after 10 minutes). No sudo, no installing anything outside your own directory.
+
+### Round 17: two programs from one set of rules
+
+Until round 16 the model was written in Python and then ported. The later parts of round 17 went the other way, because the Rust
+simulator predicts the development loops in seconds where the Python takes minutes: each rule was tried in Rust first. Then the
+Python fork was written from the rules in words, not from the Rust code, and the two were compared.
+
+- **Order.** Rules and measurements in Rust; the rules written down; the Python from that text, reading the Rust only afterwards
+  (one exception, `clusterBypassDelay`); the comparison.
+- **Loops.** The 2,090 development loops of both real-loop sets, random loops, and loops made for single rules. Development
+  loops hardly reach some rules (streams that are appended to, the divider, 16-bit PUSH), so no difference there says little
+  until switching the rule off has been seen to change some of them.
+- **First comparison** (the second of three parts): ZEN3 differed on none of the 2,090 development loops and 45 of 10,000 random
+  ones, ADL-P on 431 and 445, ICX on 7 and 67. Each difference was traced to a cause.
+- **A difference was decided by a measurement** where a loop could tell the two readings apart, not by which program came first.
+  Otherwise the simpler reading was taken.
+- **What it found.** In the Rust: uops of moves that are eliminated were left out of the port rank, RIP-relative operands were
+  compared by their displacement, CALL and 16-bit PUSH and POP had the wrong width, stores behind a younger one to the same
+  address were lost. In the fork, an older fault about the stack-synchronization uop. In the text, several sentences that did
+  not say what either program did.
+- **What it cannot find:** a fault that both share, because the rule itself is wrong or both rest on the same older code. Only
+  measured loops show those.
+- TODO-R17: the counts of the last comparison (final Python against final Rust: development, random and targeted loops, per CPU).
+
+`crates/wuica/tests/round17_parameters.rs` needs no reference: each new parameter alone changes a short loop in the direction of its
+rule, and for the rules without a parameter short loops must come out near their measured cycles.
 
 ## Fixtures
 
@@ -628,13 +653,19 @@ options, each with the `-json` output; made with `REPLAY=<the previous file> too
 simulation fixture test reads it with `WUICA_SET=more WUICA_MORE_SIM_FIXTURES=<path>`; `scripts/check.sh full` runs it if the file
 is present.
 
-Current sets: exported from `912906a` on diomedea in `/data/projects/wuica-r17-merge` (Python 3.12, `PYTHONHASHSEED=0`), with the scripts in
-its folder `tools`. `regen.sh COMMIT WORKTREE` (run on the Mac) does everything for one commit of the fork: `sync.sh` copies the generators of
-the worktree; `mkref.sh` makes the reference tree `ref/COMMIT`, a `git archive` of the commit, the `xed` module of round 16, and `instrData/`
-made from `instructions.xml` with the commit's own `convertXML.py`; `export.sh` writes `out/COMMIT/{data,fix,cases,lists}` (steps `data`,
-`lists`, `cases`, `rest`, `adlp`, `old`, `main`, `more`, `decode`, `extra`; `old` makes the case files of rounds 11 to 16); `install.sh` copies them
-into the worktree; then the mock data of the page and the accuracy values are written. `x_zmm_first.o` must keep the bytes it has in the
-fixtures. Of the 16 tables, `ZEN3.json` and `ICX.json` differ from round 16's. Against round 16 (`loops3`) only cases of ZEN3, ADL-P, ADL-E and ICX differ:
+TODO-R17: the sets, tables and case files must be made again from the final reference; what follows describes those of the first
+part of round 17. For the finished model they do not hold: on the 12 original models too, blocks with RIP-relative operands
+change, and on ICL, TGL and RKL those with `ret`; on the four prototypes also those with 16-bit PUSH and POP.
+
+Sets of the first part of round 17: exported from `912906a` on diomedea in `/data/projects/wuica-r17-merge` (Python 3.12,
+`PYTHONHASHSEED=0`), with the scripts in its folder `tools`. `regen.sh COMMIT WORKTREE` (run on the Mac) does everything for one
+commit of the fork: `sync.sh` copies the generators of the worktree; `mkref.sh` makes the reference tree `ref/COMMIT`, a `git
+archive` of the commit, the `xed` module of round 16, and `instrData/` made from `instructions.xml` with the commit's own
+`convertXML.py`; `export.sh` writes `out/COMMIT/{data,fix,cases,lists}` (steps `data`, `lists`, `cases`, `rest`, `adlp`, `old`,
+`main`, `more`, `decode`, `extra`; `old` makes the case files of rounds 11 to 16); `install.sh` copies them into the worktree;
+then the mock data of the page and the accuracy values are written. `x_zmm_first.o` must keep the bytes it has in the fixtures.
+Of the 16 tables, `ZEN3.json` and `ICX.json` differ from round 16's. Against round 16 (`loops3`) only cases of ZEN3, ADL-P,
+ADL-E and ICX differ:
 
 | Set | Cases | ZEN3 | ADL-P | ADL-E | ICX |
 |---|---:|---:|---:|---:|---:|
@@ -771,15 +802,18 @@ all instruction tables (`crates/wuica-core/tests/vector_domain.txt.gz`, made wit
 reference machine; 235 of them changed their domain in round 13, 76 of ZEN3's own 3,754). The blocks `x_r13_*.s` of the extra set run
 the rule through the simulator.
 
-**Model round 17, second part** (`crates/wuica/tests/model_r17_rest.rs`; `model_r17_rest.jsonl.gz` and `model_r17_rest_boundary.jsonl.gz`,
-both made by `tools/gen_model_r17_rest_cases.py UICA_DIR OUT_DIR`, each case in a new process). The first file has 76 cases that must give
-another result with the parameters `against`; there `extraUops` stands for ZEN3's table without the extra uops of one kind. The boundary
-file has 3,680 cases, in one section per change: loops at both sides of each edge (the number of uops on ALU1 and on the
-other ALUs, one move more or less than multiplies, loops of 1 to 76 uops), other options, and on other CPUs. `gprReadPorts`,
-which no configuration sets, alone and together with ADL-P's `vecMemBudget` (section `both`), and `zeroLatencyDestNotRead` in ICX are only tested here. With each of the 39 deliberate changes of the port in `tools/r17_rest_breaks/` the tests fail.
+**Model round 17, second part** (`crates/wuica/tests/model_r17_rest.rs`; `model_r17_rest.jsonl.gz` and
+`model_r17_rest_boundary.jsonl.gz`, both made by `tools/gen_model_r17_rest_cases.py UICA_DIR OUT_DIR`, each case in a new
+process). The first file has 76 cases that must give another result with the parameters `against`; there `extraUops` stands for
+ZEN3's table without the extra uops of one kind. The boundary file has 3,680 cases, in one section per change: loops at both
+sides of each edge (the number of uops on ALU1 and on the other ALUs, one move more or less than multiplies, loops of 1 to 76
+uops), other options, and on other CPUs. `gprReadPorts`, which no configuration set then (ICX does now), alone and together with
+ADL-P's `vecMemBudget` (section `both`), and `zeroLatencyDestNotRead` in ICX were only tested here. The kind `imul` of
+`extraUops` no longer exists, so its cases go (TODO-R17: made again). With each of the 39 deliberate changes of the port in
+`tools/r17_rest_breaks/` the tests fail.
 
-`tools/export_data.py --with CHANGE` applies the two proposed changes of ICX's table; with
-both, the table is equal by value to the one that the patched `convertXML.py` makes.
+`tools/export_data.py --with CHANGE` applies two changes of ICX's table that the finished model has (TODO-R17: remove the option
+if the final `convertXML.py` makes them itself).
 
 **Model round 14, one parameter at a time** (`crates/wuica/tests/model_r14.rs`; `model_r14.jsonl.gz` and `model_r14_boundary.jsonl.gz`,
 both made by `tools/gen_model_r14_cases.py UICA_DIR EXTRA_OBJ_DIR OUT_DIR` on the reference machine, each case in a new process;
@@ -956,6 +990,27 @@ opens at 1,000.
 The decoded records of a case are found in the decode fixtures by `file` and the chip `configs[arch].XEDName`.
 Compare JSON with `wuica_core::jsoncmp::diff` (numbers by value, object key order ignored).
 
+## The third set of real loops
+
+`fixtures/real_loops3.jsonl.gz` holds 1,895 loops of 149 libraries that the first two sets do not use, with their machine code,
+alignment and measured cycles on ZEN3, ADL-P and ICX; `fixtures/real_loops3.md` describes the format, the sources and the
+licenses, and `docs/plans/real-loop-set3.md` the rules (both, with `tools/real-loops/`, come with the commits of the branch
+`r17-refs`).
+
+- **Which loops.** New libraries only, permissive licenses, the library's own code as 11 compiler configurations build it. The
+  loops were chosen from what the library is used for and from measurements; nobody ran a model on them while they were
+  gathered. The split is by library, from a hash of the names: 72 development, 77 held out.
+- **Two halves in one file.** `crates/wuica/tests/accuracy_gate.rs` reads only the development half (909 loops: 791 ZEN3, 719
+  ADL-P, 825 ICX). The held-out half (986: 816, 768, 912) is predicted only with `WUICA_HELDOUT=1`, once for a finished model
+  and on the owner's word. No tool, test or person looks at its loops otherwise, not even at single predictions.
+- **The reference cycles** are the median of nine runs in separate processes, each from seven lengths of the loop, with clean
+  upper halves of the vector registers before each call and at least 1,024 instructions in the shorter call. A value is dropped
+  if fewer than seven of the nine lie within 5 % of the median (42 of 4,873). The rule was written before the full measurement
+  and without a look at any prediction. The first references were the minimum of seven differences in one process: 0.4 to 0.8 %
+  too low, and one draw where a loop runs at two speeds. 276 of the 4,831 values that stayed changed by more than 2 %, 60 by
+  more than 5 %, 15 by more than 10 %.
+- TODO-R17: `real_loops_expected.json` from the final model and the new references (`WUICA_ACCURACY_ACCEPT=1`, development half).
+
 ## Differential fuzzer
 
 `tools/fuzz/run.sh --cases N --seed S [--arch X] [--jobs J] [--out DIR] [--reach]` runs random blocks through the Python reference and through
@@ -986,6 +1041,8 @@ run it under `perfq ssh aethia --mode shared --resumable`. A rerun with the same
 - Reference: worker processes (as in the exporter), an alarm per case (120 s), a fork per case with ZMM registers (the reference
   changes its tables in place for them). `fuzz.py calibrate UICA_DIR FIXTURES N` checks that the runner reproduces the fixture lines
   (all fields, compared as values). A `-json` output above 4 MB (about one case in ten: long simulations of large blocks) is not compared (counted as such; throughput and text still are).
+- TODO-R17: the fuzzer has only run on the first part of round 17. `REACH_PARAMS` does not have the parameters of the later
+  parts, and no theme makes blocks for them.
 - `--reach`: for each parameter of model rounds 11, 16 and 17 (`REACH_PARAMS` in `fuzz.py`: the 14 of round 11, the free delays included, the six of round 16 and three of round 17)
   that a configuration of the run sets to something other than its default, wuica compares each chunk again with that parameter reset
   to its default (a data directory per parameter in `DIR/reach`). The cases whose verdict then changes reach the parameter

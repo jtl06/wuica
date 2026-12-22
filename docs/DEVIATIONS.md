@@ -6,7 +6,7 @@ lists every difference from upstream that changes a result or an error for an in
 does, what the fork and wuica do, and why. The fork's `CHANGES.md` lists all of its changes, including those that change no
 result (speed, refactoring, the experimental models). Commit hashes below refer to the fork.
 
-New microarchitecture models (`ZEN3`, `ADL-P`, `ICX`) are not listed as differences, because upstream has no such `-arch`.
+New microarchitecture models (`ZEN3`, `ADL-P`, `ADL-E`, `ICX`) are not listed as differences, because upstream has no such `-arch`.
 Fixes that affect only those models are listed when they change what happens to an input (a crash that becomes a result).
 
 ## Inputs on which upstream raises an exception
@@ -54,6 +54,8 @@ only through addresses modulo 64.
 | `-TPonly` | declared with `nargs='?'`: in `uiCA.py -TPonly file.o` the file name was taken as its value | a flag | `ddc22da` |
 | Library use | the random seed and the uop counter were not reset between calls of `runSimulation`, so a call could depend on earlier calls in the same process | each simulation starts from a fresh state, as in a new process | `49c6b2a` |
 | Instruction tables | `convertXML.py` ignored the `min_cycles_*` latencies of instructions with a value-dependent latency (memory latency 1: `divpd xmm5, [rax]` 4 instead of 13 cycles per iteration), and newer uops.info data uses 113 iform names that the bundled XED does not know (BMI1/BMI2/TBM, `movzx`/`movsx r, m16` got no data) | both read (14 instruction forms on SKL, 52 on ICL/RKL); the tables in `data/arch` are generated with the fork's `convertXML.py` | `aa9f2c7`, `9a2007c` |
+| Operands relative to RIP | compared by their displacement: the same displacement in two instructions was one address, two displacements of one variable were two. `mov [rip+0x100], rax; mov rbx, [rip+0x100]; add rax, rbx` was a chain of 6 cycles on SKL | compared by the address, displacement plus the end of the instruction (the example: 1 cycle). A displacement of 0, usually a relocation that was not applied, stays one unknown address | TODO-R17 |
+| `ret` on ICL, TGL and RKL | a store-address and a store-data uop, which the instruction does not have | without them (`ret; dec; jne`: 1 cycle, was 5) | TODO-R17 |
 
 The tables in `data/arch` are generated from the uops.info data given to `tools/export_data.py`. That data can be newer than the
 tables that upstream ships; results for instructions whose measurements changed differ accordingly.

@@ -1,7 +1,8 @@
-# The reference in model rounds 7 to 15
+# The reference in model rounds 7 to 16
 
 What each earlier model round added to the reference and where it is ported, as written at the time. The current reference
-(round 16) is described in [DESIGN.md](DESIGN.md#reference).
+(round 17) is described in [DESIGN.md](DESIGN.md#reference). Round 16's was the fork's branch `addr-match` at `cc1d425`: loads find
+their store by the canonical address (`119c286`, `aafa9da`, `cc1d425`; [DESIGN.md](DESIGN.md#canonical-addresses-round-16)).
 
 On the branch `model-r7`, the reference is the fork's branch `improve-r7`, with the model at `f4a7868`: the model changes of
 round 7 (see docs/ACCURACY.md) on top of `improve-r6` (`21b0b17`), which merged the round-6 model with `crash-fixes`. Its data

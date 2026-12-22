@@ -30,6 +30,8 @@ export const PROTOTYPE = 'prototype';
 // The share of real hot loops predicted within 10% of the measured throughput, for the prototype models: the held-out "wuica"
 // rows of "Real hot loops" in docs/ACCURACY.md (tests-js/web_details.mjs checks that they agree). They were scored at uiCA's
 // window of 500 cycles; the page's default is 1,000 (sim-window.js; docs/ACCURACY.md, "The simulation window").
+// They are of older models: ZEN3 of round 12, ADL-P and ICX of round 11.
+// TODO-R17: the held-out scores of round 17, together with the rows in docs/ACCURACY.md and the text in tests-js/web_details.mjs.
 export const ACCURACY_URL = 'https://github.com/jtl06/wuica/blob/main/docs/ACCURACY.md';
 export const ACCURACY = Object.freeze({
   ZEN3: { real: 71.7 },

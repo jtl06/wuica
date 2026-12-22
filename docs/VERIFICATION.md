@@ -1,7 +1,8 @@
 # How the port is verified
 
-wuica is a port: it must compute exactly what the Python uiCA computes. This page describes how that is checked and the state
-of each part. How close the models are to real CPUs is a separate question, answered in [ACCURACY.md](ACCURACY.md).
+wuica is a port: it must compute exactly what the Python uiCA computes. This page describes how that is checked and the state of
+each part. TODO-R17: the counts are of the fixtures before round 17. How close the models are to real CPUs is a separate
+question, answered in [ACCURACY.md](ACCURACY.md).
 
 wuica turns machine code (or assembly) into uiCA's complete report in about 1 ms per analysis; the Python reference needs
 40–55 ms plus startup. Natively and as WebAssembly, the report is identical to the Python reference on all 23,560 simulation

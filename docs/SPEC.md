@@ -27,7 +27,7 @@ and less validated.
 | Time per analysis (WebAssembly, warm) | 0.52 ms (BHive block), 0.63 ms (random loop), 36 ms (2,949-instruction SHA-256 block) | Commit `623a117` message, measurement machine (Ryzen 7 7735U), Node 22; before model rounds 6–9 |
 | Analyzer module | 4.31 MB raw, 630 kB brotli q11 (package), 867 kB as the live site serves it | Section 7.1 |
 | First visit in assembly mode (analyzer, assembler, SKL table, page shell) | 2.19 MB as the live site serves it; the same files weigh 1.64 MB at brotli q11 (+34 % served). After 0.1.9 the default first visit does not wait for the assembler: 1.14 MB before the first result (local host, brotli q2) | Section 7.1; `docs/PORTING.md`, "Size of the modules" |
-| Accuracy of the prototypes, held out, within 10 % | ZEN3 86.4 % / 89.7 %, ADL-P 90.9 % / 92.1 %, ICX 86.0 % / 88.3 % (random loops / BHive blocks; ADL-E has no such set) | `docs/ACCURACY.md`, "Round 16"; guarded by `wuica:accuracy_gate` |
+| Accuracy of the prototypes, held out, within 10 % | Round 16 (TODO-R17): ZEN3 86.4 % / 89.7 %, ADL-P 90.9 % / 92.1 %, ICX 86.0 % / 88.3 % (random loops / BHive blocks; ADL-E has no such set) | `docs/ACCURACY-HISTORY.md`, "Round 16"; guarded by `wuica:accuracy_gate` |
 | Python reference, same work | 40–55 ms per analysis plus interpreter start | `README.md`, "Status" |
 
 ## 3. Hard rules
@@ -214,14 +214,16 @@ Result codes everywhere: 0 ok, 1 bad request, 2 assembler error, 3 analysis fail
 ## 6. Accuracy (model, not port)
 
 The port reproduces the reference exactly, so these numbers hold for both (`docs/ACCURACY.md`). They cover only the fork's
-four models; uiCA's Intel models are unchanged by the fork's rounds and are not measured in this repository.
+four models. uiCA's Intel models are not measured in this repository; the fork's rounds change them only where uiCA or its
+instruction data has a mistake (`docs/DEVIATIONS.md`).
 
-Round 16 on the held-out sets of round 10, which were generated and measured at the start of round 10: the share of loops
-within 10 % of the measured cycles per iteration, and the MAPE. Rounds 12 and 13 changed only ZEN3 (round 11: 86.3 % and 89.1 %;
-round 12: 86.4 % and 89.4 %), round 14 only ICX (rounds 11 to 13: 86.0 % and 88.6 %), round 15 only ADL-P (rounds 11 to 14:
-90.8 % and 92.1 %) and added ADL-E, which was not measured on these sets (its development
-numbers are in `docs/ACCURACY.md`). Round 16 changed the prediction of one of these loops, a BHive block on ZEN3 (89.6 % before). The
-llvm-mca and original uiCA columns are from round 10, since those tools did not change.
+TODO-R17: the numbers below are of round 16; round 17 changes ZEN3, ADL-P and ICX (`docs/ACCURACY.md`, "Round 17"). Round 16 on
+the held-out sets of round 10, which were generated and measured at the start of round 10: the share of loops within 10 % of the
+measured cycles per iteration, and the MAPE. Rounds 12 and 13 changed only ZEN3 (round 11: 86.3 % and 89.1 %; round 12: 86.4 %
+and 89.4 %), round 14 only ICX (rounds 11 to 13: 86.0 % and 88.6 %), round 15 only ADL-P (rounds 11 to 14: 90.8 % and 92.1 %)
+and added ADL-E, which was not measured on these sets (its development numbers are in `docs/ACCURACY.md`). Round 16 changed the
+prediction of one of these loops, a BHive block on ZEN3 (89.6 % before). The llvm-mca and original uiCA columns are from round
+10, since those tools did not change.
 
 | Model (measured on) | Random loops `holdout8` | BHive blocks `bhive6` | llvm-mca, same sets | Nearest original uiCA model |
 |---|---|---|---|---|
@@ -416,15 +418,13 @@ fixed since are in [SPEC-HISTORY.md](SPEC-HISTORY.md).
 ### 10.1 Model
 
 - **Remaining ZEN3 errors** (`docs/ACCURACY.md`, "Known errors and what was ruled out", with every explanation that measurements
-  ruled out and the loop benchmarks that reproduce them): the scalar prefix sum (`add edx, [rdi+rax*4]; mov [rsi+rax*4], edx; inc
-  rax; cmp rcx, rax; jne`) is predicted 1.36 cycles per iteration against 1.00 measured (a sum reduction: 1.55 vs 1.07). On
-  the hardware, one more macro-op that does not execute (a `nop`) makes the prefix sum 1.34 cycles, so the cause is not
-  ALU-port contention, and none of eight port-assignment policies reproduces the measurement. Shuffle-heavy vector loops are
-  13-29 % optimistic: a loop of 8 `vmulps` + 6 `vpalignr` is predicted at 4.67 cycles and measured at 5.58, or 5.22 when
-  interleaved. `vpermd` costs 1.33 cycles back to back and 1.00 with `vaddps` between them; lane-crossing permutes cost
-  more in mixes than their port data says. The fixes tried are in section 8.2.
-- **Not modelled**: cache misses, branch mispredictions, frequency changes; loads at constant addresses crossing a line; the
-  extra latency of line-crossing loads (+1 cycle on the Ryzen, +6 to +7 on the Intel CPUs); store forwarding through an
+  ruled out in `docs/ACCURACY-HISTORY.md`): shuffle-heavy vector loops and lane-crossing permutes (8 `vmulps` + 6 `vpalignr`:
+  5.00 predicted, 5.58 measured), which scheduler an FP uop gets when both are nearly full, and two SETcc or CMOVcc on flags of
+  the iteration before. Round 17 closed the scalar chains (prefix sum: 1.00 predicted and measured).
+- **Parameters without a known cause.** Several budgets and limits of round 17 reproduce measurements only (`docs/ACCURACY.md`,
+  "What is a fit").
+- **Not modeled**: cache misses, branch mispredictions, frequency changes; line crossings of loads whose address does not
+  advance by a constant; store forwarding through an
   indexed read-modify-write whose address depends on data. A branch inside the loop body makes uiCA simulate both sides one
   after the other. The package and page flag these as caveats (`rmw-index`, `paths`, `exit`, `split`; `web/js/caveats.js`)
   rather than model them.
