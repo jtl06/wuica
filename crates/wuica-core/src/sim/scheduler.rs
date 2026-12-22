@@ -745,8 +745,10 @@ impl<'a> Sim<'a> {
             }
             let bound = self.uops[u as usize].actual_port as usize;
             if s.fp_sched_of_port[bound] != NONE {
-                s.fp_sched_count[s.fp_sched_of_port[bound] as usize] -= 1;
-                s.fp_port_count[bound] -= 1;
+                if !self.prep.props[self.uops[u as usize].prop as usize].no_fp_entry {
+                    s.fp_sched_count[s.fp_sched_of_port[bound] as usize] -= 1;
+                    s.fp_port_count[bound] -= 1;
+                }
             } else if self.prep.fp_scheduler_mask & 1 << port != 0 {
                 s.n_fp_uops_in_scheduler -= 1;
             }
@@ -1072,8 +1074,14 @@ impl<'a> Sim<'a> {
                     continue;
                 }
                 if !self.cfg.fp_schedulers.is_empty() && self.sched.fp_sched_of_port[prop.port0 as usize] != NONE {
-                    // bound to a scheduler by the parity of the dispatch slot, or later (non-scheduling queue)
                     self.sched.n_uops += 1;
+                    if prop.no_fp_entry {
+                        self.uops[u as usize].actual_port = prop.port0;
+                        self.sched.port_usage[prop.port0 as usize] += 1;
+                        self.check_depending_uops_executed(u);
+                        continue;
+                    }
+                    // bound to a scheduler by the parity of the dispatch slot, or later (non-scheduling queue)
                     let dispatch_slot = bound.map_or_else(|| self.sched.dispatch_slots[issue_slot], |b| b.dispatch_slot);
                     let q = self.fp_eligible(u, dispatch_slot as usize & 1);
                     if self.sched.fp_non_scheduling_queue.is_empty()

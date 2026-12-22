@@ -416,6 +416,10 @@ pub struct UArchConfig {
     /// a queue (`gprToVecOnePerCycle`, with `queueBinding`)
     #[serde(rename = "gprToVecOnePerCycle", default)]
     pub gpr_to_vec_one_per_cycle: bool,
+    /// AMD, if true: the uop on FP2 of a move from a general-purpose to a vector register takes the pipe, but no entry in an FP scheduler
+    /// (`gprToVecNoFpEntry`)
+    #[serde(rename = "gprToVecNoFpEntry", default)]
+    pub gpr_to_vec_no_fp_entry: bool,
     /// AMD, if not empty: the integer micro-ops of an issue group are bound to the four queues of `schedulerQueues` together, by the
     /// number of entries that each queue had some cycles earlier, at most one ALU micro-op per queue and cycle; see `sim::queue_binding`
     /// (`queueBinding`: lag in cycles, micro-ops that may wait for a queue before the issue stops, entries of a queue)

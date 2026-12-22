@@ -221,6 +221,8 @@ pub(crate) struct PropInfo {
     pub budget: BudgetCost,
     /// its dispatch has a further effect (`Sim::dispatch_effects`)
     pub dispatch_effects: bool,
+    /// `gprToVecNoFpEntry`: the uop on FP2 of a move from a general-purpose to a vector register
+    pub no_fp_entry: bool,
     /// see `vecRegMap`
     pub vreg: VecRegUse,
 }
@@ -627,7 +629,7 @@ pub(crate) struct InstrInfo {
     /// micro-ops than issue slots (BSF): its ALU micro-ops (other than those of ALU1) stand for result slots or for lost cycles and have no
     /// place in an integer queue (`queueBinding`)
     pub has_unqueued_uops: bool,
-    /// moves a general-purpose to a vector register (`gprToVecOnePerCycle`)
+    /// moves a general-purpose to a vector register (`gprToVecOnePerCycle`, `gprToVecNoFpEntry`)
     pub gpr_to_vec: bool,
     /// takes two op slots in an op-cache entry whatever its number of macro-ops, and its 32-bit fields there (`opCacheSets`)
     pub op_cache_two_slots: bool,
@@ -1368,6 +1370,7 @@ impl Prep {
                     || (config.folded_shift_port_cycles != 0 && flags & pf::FOLD_SHIFT != 0)
                     || (config.slow_256bit_mem_acc && flags & pf::M256 != 0)
                     || (!config.queue_binding.is_empty() && port_idx[b'd' as usize] != u8::MAX && mask >> port_idx[b'd' as usize] & 1 != 0),
+                no_fp_entry: false,
                 vreg: vec_reg_use(config, list, instr, p),
             })
         };
@@ -1455,6 +1458,7 @@ impl Prep {
                 bypass: false,
                 budget: budget_cost(config, &instr.instr_str, ss_flags, 0, 1, alu_mask != 0 && alu_mask & !p015 == 0),
                 dispatch_effects: !config.queue_binding.is_empty(),
+                no_fp_entry: false,
                 vreg: VecRegUse { dest: NO_VREG, src: NO_VREG, zero: false, internal: 0, takes: false },
             });
 
@@ -1629,7 +1633,7 @@ impl Prep {
                         let (n, width) = (instr.retire_slots, config.microcode_width);
                         if config.microcode_alone && n > config.microcode_ops { ((n + width - 1).div_euclid(width), 0) } else { (0, 0) }
                     }),
-                gpr_to_vec: config.gpr_to_vec_one_per_cycle && moves_gpr_to_vec(list, instr),
+                gpr_to_vec: (config.gpr_to_vec_one_per_cycle || config.gpr_to_vec_no_fp_entry) && moves_gpr_to_vec(list, instr),
                 has_unqueued_uops: !config.queue_binding.is_empty() && has_unqueued_uops(config, list, instr),
                 is_unsplit_pair: config.unsplit_pairs && instr.retire_slots == 2 && instr.uops_ms == 0,
                 op_cache_two_slots: super::op_cache::takes_two_slots(list, instr),
@@ -1708,8 +1712,13 @@ impl Prep {
             tmpl_lams: Vec::new(),
         };
         for i in 0..prep.props.len() {
-            if !config.queue_binding.is_empty() && prep.is_unqueued(&prep.props[i], 0) {
-                let p = &mut prep.props[i];
+            let p = &prep.props[i];
+            let on_fp2 = p.n_ports == 1 && prep.ports[p.port0 as usize] == b'm';
+            let no_fp_entry = config.gpr_to_vec_no_fp_entry && on_fp2 && prep.info[p.instr as usize].gpr_to_vec;
+            let no_result = !config.queue_binding.is_empty() && prep.is_unqueued(p, 0);
+            let p = &mut prep.props[i];
+            p.no_fp_entry = no_fp_entry;
+            if no_result {
                 (p.wb_lat, p.wb_gpr_lat) = (NO_WB, NO_WB);
             }
         }
