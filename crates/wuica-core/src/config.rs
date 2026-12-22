@@ -292,6 +292,10 @@ pub struct UArchConfig {
     /// (`retireDelay`; ICX)
     #[serde(rename = "retireDelay", default)]
     pub retire_delay: i64,
+    /// the second uop of a widening multiply (MUL, MULX, one-operand IMUL with one uop on port 1 and one on port 5) computes the high half
+    /// from the same operands, with the latency of the high half (`mulHighSecondUop`)
+    #[serde(rename = "mulHighSecondUop", default)]
+    pub mul_high_second_uop: bool,
     /// the change from the uop cache to the microcode sequencer takes one more cycle if the uop cache was read in an odd number of cycles
     /// since the last microcoded instruction, one of these cycles joined the uops before and after a taken branch, and the last one delivered
     /// more than one uop (`microcodeAfterOddCycles`; ICX)

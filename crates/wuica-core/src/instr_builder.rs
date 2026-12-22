@@ -2103,6 +2103,23 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
                 let mut base_uop_prop = uop_properties(ports(non_mem_pcs[0]), base_input_operands, non_mem_output_operands);
                 base_uop_prop.latencies = base_uop_latencies;
                 base_uop_prop.div_cycles = instr.div_cycles;
+                // mulHighSecondUop: the high half is the register output with the longest latency
+                if config.mul_high_second_uop
+                    && after.len() == 1
+                    && instr.output_reg_operands.len() == 2
+                    && after[0].possible_ports.as_ref().is_some_and(|p| p.len() == 1)
+                    && matches!(instr.instr_str.split(' ').next(), Some("MUL" | "MULX" | "IMUL"))
+                {
+                    let reg_lat = |o: &OpId| base_uop_prop.latencies.iter().find(|(x, _)| x == o).map_or(0, |(_, l)| *l);
+                    let (a, b) = (instr.output_reg_operands[0], instr.output_reg_operands[1]);
+                    if reg_lat(&a) != reg_lat(&b) {
+                        let high = if reg_lat(&a) > reg_lat(&b) { a } else { b };
+                        after[0].output_operands = vec![high];
+                        after[0].latencies = vec![(high, reg_lat(&high))];
+                        base_uop_prop.output_operands.retain(|&o| o != high);
+                        base_uop_prop.latencies.retain(|x| x.0 != high);
+                    }
+                }
                 // adcMemLateCarry
                 if config.adc_mem_late_carry
                     && matches!(instr.instr_str.split(' ').next(), Some("ADC" | "SBB"))
