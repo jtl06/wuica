@@ -9,7 +9,7 @@ that has the reference; tools/fuzz/run.sh is the entry point. See docs/PORTING.m
    fuzz.py ref-one UICA_DIR                          one case from stdin through the reference in this (fresh) process
    fuzz.py replay --uica DIR --wuica BIN --data DIR FINDING.json   the minimized case of a finding, both sides again
 
-run --reach: for each parameter of model rounds 11, 16 and 17 that a configuration sets (REACH_PARAMS), wuica compares each chunk again with that
+run --reach: for each parameter of model rounds 11, 15, 16 and 17 that a configuration sets (REACH_PARAMS), wuica compares each chunk again with that
 parameter reset to its default (a data directory per parameter in OUT/reach); the cases whose result then differs reach the
 mechanism, counted in the features as 'reach CPU parameter'.
 
@@ -23,7 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 CPUS = ['SKL', 'SKX', 'KBL', 'CFL', 'CLX', 'HSW', 'BDW', 'IVB', 'SNB', 'ICL', 'TGL', 'RKL', 'ZEN3', 'ADL-P', 'ICX', 'ADL-E']
 BIAS_TAGS = ['shuffle', 'lanecross', 'mul', 'rotate', 'narrowstore', 'sse', 'avx', 'high8', 'rip', 'lcp', 'zeroidiom', 'moveelim',
-             'stack', 'micro', 'stlf', 'fpadd', 'vecwin', 'addr']
+             'stack', 'micro', 'stlf', 'fpadd', 'vecwin', 'addr', 'append', 'fold', 'widediv', 'gprvec', 'accounts']
 # the reference's default minIterations and minCycles (wuica's default window is longer: every case names its window, so that both
 # sides simulate the same one)
 REFERENCE_WINDOW = (10, 500)
@@ -33,7 +33,10 @@ ITER_LEVELS = [REFERENCE_WINDOW, (1, 0), (0, 0), (0, 200), (1, 1), (2, 30), (25,
 # blocks) are counted, and their throughput and report text are still compared
 MAX_TRACE = 4 << 20
 DEFAULT_TIMEOUT = 120
-# the parameters of model rounds 11, 16 and 17 with their defaults (run --reach)
+# the parameters of model rounds 11, 15, 16 and 17 with their defaults (run --reach). Only the one parameter is reset: one that depends on
+# another counts as reached only where the other is set too (portRankEliminated needs portRankWindow; firstStoreWrittenAlone,
+# storeForwardFailLoads, storeForwardPartialDelay, storeForwardWideCross and storeForwardHiddenStores need storeForwardFailCommit; accessWeights
+# needs accessBudget).
 REACH_PARAMS = [('vecRegFileSize', None), ('gprRegFileSize', None), ('vecRegFreeDelay', 0), ('gprRegFreeDelay', 0),
               ('storeForwardOverlap', False), ('vectorStoreForwardDelay', None),
               ('storeForwardFailInterval', 0), ('branchPorts', None), ('fusedALUBranchPorts', None), ('amdBranchFusionRules', False),
@@ -44,7 +47,30 @@ REACH_PARAMS = [('vecRegFileSize', None), ('gprRegFileSize', None), ('vecRegFree
               ('opCacheSets', None), ('opCacheFillEntries', 0), ('storeCommitRule', None),
               ('zeroLatencyDestNotRead', False), ('wbMaxOvertakes', None), ('aesBypassDelay', 0), ('fastAddDelaysAllInputs', False),
               ('foldedShiftPortCycles', 0), ('unlaminatedStartEntries', 0), ('vecMemBudget', 0), ('secondTakenBranchPort', None),
-              ('storePairFoldedOffsets', False), ('preDecodeBlockSize', 16), ('DSBSets', None)]
+              ('storePairFoldedOffsets', False), ('preDecodeBlockSize', 16), ('DSBSets', None),
+              # round 17, waves 2 and 3
+              ('memOpsPerGroup', 0), ('aguGroupPort', ''), ('twoSlotIndexedMem', False), ('loadQueueSize', 0), ('loadQueueHold', 0),
+              ('twoSlotFusedMem', False), ('twoSlotOpCache', False), ('unsplitPairs', False), ('dispatchBranches', 0),
+              ('microcodeDispatch', []), ('microcodeAlone', False), ('microcodeExtraCycles', []), ('microcodeAfterOddCycles', False),
+              ('aluSlotMicrocodeCovers', False), ('dsbTakenBranchEndsCycle', False), ('lsdStackAndHigh8', False),
+              ('divCarriedRemainder', []), ('intDividerPort', ''), ('intDividerPortCycles', 0), ('intDividerPortCyclesBySize', []),
+              ('storeForwardAppend', False), ('storeForwardFailCommit', None), ('firstStoreWrittenAlone', False),
+              ('storeForwardFailLoads', None), ('storeForwardPartialDelay', None), ('storeForwardWideCross', False),
+              ('storeForwardHiddenStores', False), ('storeForwardEarly', False), ('wideStoreForwardDelay', 0),
+              ('storeWriteBuffer', None), ('storeDataFinish', None), ('storeCommitBlocksLoads', False), ('loadBanks', 0),
+              ('loadBufferSize', None), ('storeBufferSize', None), ('retireDelay', 0), ('vecRegMap', False),
+              ('splitLoadAllocatesReg', False), ('internalUopAllocatesReg', False), ('portRankWindow', 0), ('portRankEliminated', False),
+              ('unlaminatedPerCycle', 0), ('fusedCompareNotUnlaminated', False), ('movzxLow4NotEliminated', False),
+              ('foldedNarrowMoveExecutes', False), ('renamerImmediateLimit', 0), ('foldedDelayInstrs', []), ('foldedFlagDelay', 0),
+              ('foldedStoreDataDelay', 0), ('idiomWritesFlags', False), ('memRenamingNotFromVector', False),
+              ('memRenamingFoldedOnlyMov', False), ('wbConflictPorts', ''), ('wbGprOnly', False), ('wbFlags', False),
+              ('wbFirstResult', False), ('wbNoLoopBranch', False), ('mulHighSecondUop', False), ('adcMemLateCarry', False),
+              ('fpSchedulers', []), ('queueBinding', []), ('gprToVecOnePerCycle', False), ('gprToVecNoFpEntry', False), ('vecBypassCosts', None),
+              ('zeroLiveInOperands', []), ('clusterBypassDelay', 0), ('movssMergeLatency', 0), ('gmZeroIdiomNoPort', []),
+              ('sharedThroughputKeys', []), ('vecStoreBudget', []), ('fmaUnitBudget', []), ('accessBudget', []),
+              ('noStackSyncUops', False), ('zmmPortsKeepOrder', False)]
+# a parameter that cannot stay when another one is reset (queueBinding binds to the queues of schedulerQueues)
+REACH_WITH = {'schedulerQueues': [('queueBinding', [])]}
 # call to the next instruction, ret (branches, so not in the pool): in 'address' blocks, for the return address on the stack
 CALL_RET = ['E800000000', 'C3']
 
@@ -679,7 +705,8 @@ def reach_dirs(a):
          d = os.path.join(a.out, 'reach', '%s~%s' % (cpu, p))
          os.makedirs(d, exist_ok=True)
          u = json.loads(json.dumps(uarch))
-         u['configs'][cpu][p] = default
+         for q, v in [(p, default), *REACH_WITH.get(p, [])]:
+            u['configs'][cpu][q] = v
          write_atomic(os.path.join(d, 'uarch.json'), json.dumps(u))
          if not os.path.exists(os.path.join(d, 'arch')):
             os.symlink(os.path.join(a.data, 'arch'), os.path.join(d, 'arch'))

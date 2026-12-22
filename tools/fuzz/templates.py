@@ -8,7 +8,8 @@ for instructions with a high-8 register), {h8} (AH, BH, CH, DH), {x} (xmm0-15), 
 {i8} {i16} {i32} (immediates), {s} (a shift count 1-63), {cc} (a condition code), {d} (a displacement from a small set near 0x100,
 so that stores and loads of one block overlap: model round 11, storeForwardOverlap), {xs} {ys} (xmm0-3, ymm0-3: chains),
 {a64} {a32} {a16} {a8} (rax, rbx, rcx, rdx, rsp and their parts: addresses that instructions of the block compute, model round 16),
-{ad} (a small signed displacement or nothing) and {as} (a small constant to add to an address).
+{ad} (a small signed displacement or nothing) and {as} (a small constant to add to an address), {im} (an immediate at the edge of
+what the renamer adds: model round 17).
 """
 
 TEMPLATES = {
@@ -129,6 +130,53 @@ TEMPLATES = {
       'push {a64}', 'pop {a64}', 'push {as}', 'movups xmmword ptr [{a64}{ad}], xmm0', 'movups xmm0, xmmword ptr [{a64}{ad}]',
       'movq {a64}, xmm0', 'movq xmm0, {a64}', 'xchg {a64}, {a64}', 'shl {a64}, 3',
    ],
+   # model round 17: a stream that grows by a loaded amount (load, merge, store more bytes, advance: storeForwardAppend), stores and loads
+   # of several widths around it
+   'append': [
+      'movzx eax, byte ptr [rsi]', 'mov eax, dword ptr [rsi]', 'mov rax, qword ptr [rsi]', 'or rax, rdx', 'shl rdx, cl', 'or rax, {l64}',
+      'mov qword ptr [rsi], rax', 'mov qword ptr [rsi], rax', 'mov dword ptr [rsi], eax', 'movdqu xmmword ptr [rsi], {xs}',
+      'mov qword ptr [rsi+8], rdx', 'mov byte ptr [rsi+7], al', 'add rsi, qword ptr [rdi]', 'add rsi, qword ptr [rdi+8]', 'mov ecx, dword ptr [rdi]',
+      'add rsi, rcx', 'shr rcx, 3', 'and ecx, 7', 'add rdi, 8', 'lea rsi, [rsi+rcx]', 'movzx edx, byte ptr [rsi+1]',
+      'vmovdqu ymmword ptr [rsi], {ys}', 'mov {l32}, dword ptr [rsi+14]', 'mov {l64}, qword ptr [rsi+12]', 'vmovdqu {ys}, ymmword ptr [rsi]',
+   ],
+   # model round 17: values that the renamer computes and their readers (renamerImmediateLimit, folded*, idiomWritesFlags, memRenaming*)
+   'fold': [
+      'add {a64}, {im}', 'sub {a64}, {im}', 'add {a64}, {as}', 'inc {a64}', 'dec {a64}', 'lea {a64}, [{a64}+{im}]', 'mov {a64}, {im}',
+      'mov {a32}, {a32}', 'movzx {a32}, {a8}', 'movzx {r32}, r13b', 'movzx {r32}, sil', 'bswap {a64}', 'bt {a64}, 3', 'bzhi {r64}, {a64}, {a64}',
+      'bextr {r64}, {a64}, {a64}', 'cqo', 'movbe qword ptr [rsi], {a64}', 'movbe {a64}, qword ptr [rsi]', 'movq {xs}, {a64}',
+      'pinsrq {xs}, {a64}, 1', 'cvtsi2sd {xs}, {a64}', 'mov qword ptr [rsi], {a64}', 'mov {a64}, qword ptr [rsi]', 'add {a64}, qword ptr [rsi]',
+      'adc {a64}, 0', 'sbb {a64}, {a64}=', 'setc {a8}', 'cmovc {a64}, {a64}', 'sub {a32}, {a32}=', 'xor {a32}, {a32}=', 'cmp {a64}, {a64}=', 'clc',
+      'movq qword ptr [rsi], {xs}', 'shl {a64}, 3', 'ror {a64}, 7', 'push {a64}', 'pop {a64}', 'popcnt {r32}, {a32}', 'popcnt {r16}, {a16}',
+   ],
+   # model round 17: divisions (with a carried remainder), multiplies and carries (divCarriedRemainder, intDivider*, mulHighSecondUop,
+   # adcMemLateCarry, wb*)
+   'widediv': [
+      'div rbx', 'div ebx', 'div cx', 'div cl', 'idiv rbx', 'div qword ptr [rsi]', 'mov rax, qword ptr [rsi]', 'mov eax, dword ptr [rsi]',
+      'mov rax, {r64}', 'mov r9, rdx', 'mov rdx, r9', 'xor edx, edx', 'mul rbx', 'mulx r8, r9, rbx', 'mulx r9, r9, r10', 'imul rbx', 'imul r10, r9',
+      'adc qword ptr [rsi], r8', 'sbb qword ptr [rsi+8], r9', 'adc dword ptr [rsi], eax', 'adc r9, r8', 'adc r8, 0', 'sbb r9, r10', 'shld r8, r9, 5',
+      'shrd r9, r8, cl', 'bsf r8, r9', 'bsr r9, r8', 'cmpxchg qword ptr [rsi], r8', 'xchg r8, r9', 'rcr r8, 1', 'cmp r8, r9', 'test r9, r9',
+   ],
+   # model round 17: moves between the register files, the FP schedulers and the units of the vector ports (gprToVec*, fpSchedulers,
+   # vecBypassCosts, zeroLiveInOperands, clusterBypassDelay, microcodeExtraCycles, sharedThroughputKeys)
+   'gprvec': [
+      'movd {xs}, {r32}', 'movq {xs}, {r64}', 'vpinsrq {xs}, {xs}, {r64}, 1', 'pinsrd {xs}, {r32}, 2', 'vcvtsi2sd {xs}, {xs}, {r64}',
+      'cvtsi2ss {xs}, {r32}', 'movq {r64}, {xs}', 'vmovd {r32}, {xs}', 'pmovmskb {r32}, {xs}', 'aesenc {xs}, {xs}', 'aesdeclast {xs}, {xs}',
+      'aeskeygenassist {xs}, {xs}, 1', 'sha256rnds2 {xs}, {xs}', 'sha256msg1 {xs}, {xs}', 'sha256msg2 {xs}, {xs}', 'sha1rnds4 {xs}, {xs}, 1',
+      'sha1msg2 {xs}, {xs}', 'pclmulqdq {xs}, {xs}, 1', 'vpmuludq {ys}, {ys}, {ys}', 'vpmulld {ys}, {ys}, {ys}', 'vmulps {ys}, {ys}, {ys}',
+      'vroundps {ys}, {ys}, 1', 'vandps {ys}, {ys}, {ys}', 'vpaddd {ys}, {ys}, {ys}', 'vblendvps {ys}, {ys}, {ys}, {ys}', 'vpshufb {ys}, {ys}, {ys}',
+      'vphaddd {ys}, {ys}, {ys}', 'movss {xs}, {xs}', 'movsd {xs}, {xs}', 'vpslld {ys}, {ys}, 3', 'vextracti128 {xs}, {ys}, 1', 'psadbw {xs}, {xs}',
+   ],
+   # model round 17: accounts, buffers and banks that loads and stores share with the vector units, and dispatch slots (accessBudget,
+   # fmaUnitBudget, vecStoreBudget, loadBanks, load and store buffers, memOpsPerGroup, twoSlotIndexedMem, loadQueueSize)
+   'accounts': [
+      'vfmadd231ps {ys}, {ys}, ymmword ptr [rsi+{d}]', 'vfmadd213pd {ys}, {ys}, {ys}', 'vmovups ymmword ptr [rdi+{d}], {ys}',
+      'vmovups {ys}, ymmword ptr [rsi+{d}]', 'vaddps {ys}, {ys}, ymmword ptr [rdi+{d}]', 'mov {r32}, dword ptr [rsi]', 'mov {r32}, dword ptr [rsi+64]',
+      'mov {r32}, dword ptr [rsi+32]', 'mov {r64}, qword ptr [rdi]', 'mov {r64}, qword ptr [rdi+128]', 'mov dword ptr [rdi], {r32}',
+      'mov qword ptr [rdi+64], {r64}', 'add {r64}, qword ptr [rsi+rcx*8]', 'cmp {r64}, qword ptr [rsi+rcx]', 'xor {r32}, dword ptr [rsi+rcx*4+8]',
+      'movzx {r32}, byte ptr [rsi+rcx]', 'add dword ptr [rdi+rcx*4], {r32}', 'cmove {r64}, qword ptr [rsi]', 'mov {r64}, qword ptr [rsi+rcx*8]',
+      'mov qword ptr [rdi+rcx*8], {r64}', 'vpgatherdd {ys}, ymmword ptr [rsi+ymm3*4], {ys}', 'vpconflictd {ys}, {ys}', 'sqrtsd {xs}, {xs}',
+      'vpermi2d {ys}, {ys}, {ys}', 'vmovdqu32 zmm1, zmmword ptr [rsi]', 'vpaddd zmm2, zmm1, zmm2', 'vcvtsi2sd {xs}, {xs}, {r32}',
+   ],
    'moveelim': [
       'mov {r64}, {r64}', 'mov {r32}, {r32}', 'movaps {x}, {x}', 'vmovaps {y}, {y}', 'movdqa {x}, {x}', 'vmovdqa {y}, {y}',
       'movzx {r32}, {r8}', 'mov {r64}, {r64}', 'movapd {x}, {x}', 'vmovdqu {y}, {y}', 'movups {x}, {x}', 'mov {r16}, {r16}',
@@ -190,6 +238,7 @@ def expand(template, r):
       'i64': lambda: r.choice(['rcx', 'rdx', 'rax']), 'ad': lambda: r.choice(['', '', '+8', '+8', '-8', '+16', '+4', '-0x100', '+1']),
       'as': lambda: r.choice(['8', '8', '8', '16', '-8', '1', '4', '0', '0x60']), 'rd': lambda: r.choice(['0', '0', '8', '0x100', '-7']),
       'abs': lambda: r.choice(['0', '0x100', '0x1000']),
+      'im': lambda: r.choice(['1023', '1024', '-1024', '-1025', '8', '-1', '0x12345', '0']),
       'xs': lambda: 'xmm%d' % r.randrange(4), 'ys': lambda: 'ymm%d' % r.randrange(4),
    }
    out, i = [], 0
