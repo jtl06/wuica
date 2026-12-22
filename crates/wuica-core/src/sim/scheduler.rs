@@ -72,6 +72,9 @@ pub(crate) struct Scheduler {
     n_ports_assigned: i64,
     /// the mask of the load ports
     pub(crate) agu_mask: u32,
+    /// `aguGroupPort`: the preferred load port, and the uops of the current issue group on each port
+    agu_first: usize,
+    agu_in_group: Vec<i64>,
     uops_ready_in_cycle: CycleBuckets,
     /// uops not yet added to uopsReadyInCycle (in order)
     non_ready_uops: Vec<u32>,
@@ -265,6 +268,8 @@ impl Scheduler {
             port_last_assigned: vec![-1; n_ports],
             n_ports_assigned: 0,
             agu_mask: (0..n_ports).filter(|&p| cfg.load_ports.as_bytes().contains(&prep.ports[p])).map(|p| 1u32 << p).sum(),
+            agu_first: (0..n_ports).find(|&p| cfg.agu_group_port.as_bytes().first() == Some(&prep.ports[p])).unwrap_or(usize::MAX),
+            agu_in_group: vec![0; n_ports],
             uops_ready_in_cycle: CycleBuckets::new(),
             non_ready_uops: Vec::new(),
             non_ready_uops_spare: Vec::new(),
@@ -896,6 +901,7 @@ impl<'a> Sim<'a> {
         // frozenset(possiblePorts) -> count
         let mut port_combinations_in_cur_cycle = std::mem::take(&mut self.sched.port_combinations_buf);
         port_combinations_in_cur_cycle.clear();
+        self.sched.agu_in_group.fill(0);
         // the loop branches issued in this cycle (secondTakenBranchPort)
         let mut n_taken_branches = 0;
 
@@ -995,6 +1001,16 @@ impl<'a> Sim<'a> {
                 // least-loaded applicable port; ties are broken in favor of the port that was not used for the longest time
                 // (min returns the first of equal keys, in the order of possiblePorts)
                 let list = &self.prep.port_lists[ports_start..ports_start + n];
+                if s.agu_first != usize::MAX && mask & !s.agu_mask == 0 {
+                    // aguGroupPort
+                    let first = s.agu_first;
+                    let best = list.iter().map(|&p| p as usize).min_by_key(|&p| (s.agu_in_group[p], p != first, s.port_last_assigned[p]));
+                    let best = best.unwrap_or(list[0] as usize);
+                    s.agu_in_group[best] += 1;
+                    s.n_ports_assigned += 1;
+                    s.port_last_assigned[best] = s.n_ports_assigned;
+                    return Ok(best);
+                }
                 let mut best = list[0] as usize;
                 for &p in &list[1..] {
                     let p = p as usize;

@@ -260,6 +260,10 @@ pub struct UArchConfig {
     /// ports (loads and store addresses; a read-modify-write is one; `memOpsPerGroup`)
     #[serde(rename = "memOpsPerGroup", default)]
     pub mem_ops_per_group: i64,
+    /// if not empty: a micro-op whose ports are all load ports gets the one used least so far in its issue group, without regard to
+    /// the micro-ops that already wait; this port wins a tie, then the one not used for the longest time (`aguGroupPort`)
+    #[serde(rename = "aguGroupPort", default)]
+    pub agu_group_port: String,
     /// if > 0: the result of a fast FP add/sub (ADDPS/PD/SS/SD, SUBPS/PD/SS/SD, also VEX) reaches a consumer that is not one of these
     /// this many cycles later (`fastAddBypassDelay`; None in ADL-E, which the reference only tests for truth, like 0)
     #[serde(rename = "fastAddBypassDelay", default)]
