@@ -291,6 +291,13 @@ pub struct UArchConfig {
     /// of the others are ready `repeat` cycles later (`storeForwardFailLoads`)
     #[serde(rename = "storeForwardFailLoads", default)]
     pub store_forward_fail_loads: Option<u32>,
+    /// with `storeForwardFailCommit`: if set, a load of 2 to 8 bytes for general-purpose operands (not sign-extending), or of 16 bytes
+    /// to an XMM register or operand, gets the bytes of a narrower youngest store that begins at its first byte (with 16 bytes: a store
+    /// of at least 4) from the store, and the others from the cache. Its value is ready `storeForwardDelay` plus this many cycles after the
+    /// data and address of the store. It waits for a write to the cache only if an older store wrote one of the other bytes: for the
+    /// youngest of these stores (`storeForwardPartialDelay`)
+    #[serde(rename = "storeForwardPartialDelay", default)]
+    pub store_forward_partial_delay: Option<i64>,
     /// if set: the ports of conditional and unconditional branches (their uops without a memory port), replacing those of the
     /// instruction data (`branchPorts`)
     #[serde(rename = "branchPorts", default)]

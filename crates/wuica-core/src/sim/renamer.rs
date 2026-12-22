@@ -95,6 +95,8 @@ pub(crate) struct StoreBufferEntry {
     pub written: i64,
     /// `storeForwardFailLoads`: the loads that waited for `written` so far
     pub waiting_loads: u32,
+    /// `storeForwardPartialDelay`: the store before this one that began at the same address (NONE: none)
+    pub replaced: u32,
 }
 
 /// `storeBufferByBase` (`storeForwardOverlap`): (base, index, scale) -> {displacement: store buffer entry}. Each (base, index,
@@ -636,6 +638,49 @@ impl<'a> Sim<'a> {
         found
     }
 
+    /// `storeForwardPartialDelay`: for a load of `bytes` bytes whose youngest store `sbe` has only the first ones, the youngest older
+    /// store that wrote one of the others (NONE: none that may still wait)
+    #[inline(never)]
+    fn find_older_store(&mut self, prop_id: usize, mem_addr_id: u32, mem_addr: &MemAddrInfo, bytes: i64, sbe: u32) -> u32 {
+        let store_bytes = |sim: &Sim, e: u32| sim.rn.sbes[e as usize].width.unwrap_or(0) / 8;
+        let first = store_bytes(self, sbe);
+        let mut candidates = SmallU32List::default();
+        // (a store writes at most 64 bytes, as in `CanonicalStores::find`)
+        self.for_stores_from(prop_id, mem_addr_id, mem_addr, -63, bytes, |e, distance| {
+            if distance != 0 {
+                candidates.push(e);
+                candidates.push((distance + 64) as u32);
+            }
+        });
+        let mut found = NONE;
+        for i in (0..candidates.len()).step_by(2) {
+            let (e, distance) = (candidates.get(i), candidates.get(i + 1) as i64 - 64);
+            if distance + store_bytes(self, e) > first && (found == NONE || e > found) {
+                found = e;
+            }
+        }
+        // the stores before it to the same address, down to those that are in the cache
+        let mut e = self.rn.sbes[sbe as usize].replaced;
+        while e != NONE && (found == NONE || e > found) && !self.in_cache(e) {
+            if store_bytes(self, e) > first {
+                found = e;
+            }
+            e = self.rn.sbes[e as usize].replaced;
+        }
+        if found != NONE && self.in_cache(found) {
+            return NONE;
+        }
+        found
+    }
+
+    /// whether a load dispatched from now on finds the bytes of the store in the cache (`storeForwardFailCommit`)
+    fn in_cache(&self, sbe: u32) -> bool {
+        let written = self.rn.sbes[sbe as usize].written;
+        let visible = self.cfg.store_forward_fail_commit.map_or(0, |c| c.0);
+        // (`regs.clock`: the last cycle of the reorder buffer)
+        written != UNSET && written + visible <= self.regs.clock
+    }
+
     /// `storeForwardFailCommit`: a store retires in cycle `clock`; when it is written to the cache
     pub(crate) fn write_store(&mut self, clock: i64, sbe: u32) {
         let mut written = clock;
@@ -974,12 +1019,16 @@ impl<'a> Sim<'a> {
                     data_ready_cycle: None,
                     written: UNSET,
                     waiting_loads: 0,
+                    replaced: NONE,
                     width: instr_mem_width,
                     renamable: true,
                     seq: 0,
                 };
                 self.rn.cur_store_buffer_entry = sbe_id;
                 self.rn.addrs.sbe[key as usize] = sbe_id;
+                if let (true, Some(m)) = (cfg.store_forward_partial_delay.is_some(), &mem_addr) {
+                    self.for_stores_from(prop_id, mem_addr_id, m, 0, 1, |e, _| sbe.replaced = e);
+                }
                 if prop_flags & pf::TRACKED != 0 {
                     self.track_store(prop_id, sbe_id);
                 }
@@ -1071,8 +1120,16 @@ impl<'a> Sim<'a> {
                 } else if sbe != NONE {
                     let sb = &self.rn.sbes[sbe as usize];
                     let load_width = instr_mem_width.unwrap_or(0);
-                    if sb.width.is_some_and(|w| w != 0 && load_width > w - 8 * overlap_offset) {
+                    let store_width = sb.width.unwrap_or(0);
+                    if store_width != 0 && load_width > store_width - 8 * overlap_offset {
                         uop.forward_fails = true;
+                        // storeForwardPartialDelay
+                        let min_width = if prop_flags & pf::PARTIAL_GPR != 0 { 8 } else { 32 };
+                        uop.partial_forward = cfg.store_forward_partial_delay.is_some()
+                            && cfg.store_forward_fail_commit.is_some()
+                            && prop_flags & (pf::PARTIAL_GPR | pf::PARTIAL_XMM) != 0
+                            && overlap_offset == 0
+                            && store_width >= min_width;
                     }
                     if cfg.mem_renaming_widths.as_ref().is_some_and(|w| !w.is_empty()) {
                         uop.mem_renaming_blocked = !sb.renamable || load_width > sb.width.unwrap_or(0) || overlap_offset > 0;
@@ -1080,6 +1137,10 @@ impl<'a> Sim<'a> {
                     uop.mem_renaming_blocked |= !renaming_allowed;
                     if prop_flags & pf::MEM_RENAMING != 0 && !uop.mem_renaming_blocked {
                         self.uops[u as usize].renamed_from = self.stored_operand(sbe);
+                    }
+                    if self.uops[u as usize].partial_forward {
+                        let older = self.find_older_store(prop_id, mem_addr_id, &mem_addr, load_width / 8, sbe);
+                        self.uops[u as usize].older_store = older;
                     }
                 }
             }

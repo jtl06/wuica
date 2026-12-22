@@ -236,6 +236,8 @@ pub(crate) struct SUop {
     pub eliminated: bool,
     pub mem_renaming_blocked: bool,
     pub forward_fails: bool,
+    /// `storeForwardPartialDelay`: with `forward_fails`, the load gets its first bytes from the store and the others from the cache
+    pub partial_forward: bool,
     pub lat_reduced_due_to_fast_ptr_chasing: bool,
     /// `foldedInputs`: bit i is set if renamed input operand i holds a value computed by the renamer (`renameImmediateFolding`) and the
     /// instruction gets it later (`foldedShiftDelay`)
@@ -244,6 +246,8 @@ pub(crate) struct SUop {
     pub old_dest: u32,
     /// a load that gets its value by memory renaming: the renamed operand that was stored, if the store has one data operand (else NONE)
     pub renamed_from: u32,
+    /// with `partial_forward`: the youngest older store that wrote one of the other bytes, if there is one that may still wait (else NONE)
+    pub older_store: u32,
     /// UNSET or a cycle
     pub ready_for_dispatch: i64,
     /// UNSET or a cycle
@@ -624,7 +628,13 @@ impl<'a> Sim<'a> {
             let sb = &self.rn.sbes[sbe as usize];
             if let (Some((visible, latency, repeat)), true) = (self.cfg.store_forward_fail_commit, self.uops[u].forward_fails) {
                 let mut ready = dispatched + lat;
-                    let waits_for = sbe;
+                // the store whose write to the cache the load waits for
+                let mut waits_for = sbe;
+                if self.uops[u].partial_forward {
+                    let (Some(a), Some(d)) = (sb.address_ready_cycle, sb.data_ready_cycle) else { return None };
+                    ready = ready.max(a.max(d) + forward_delay + self.cfg.store_forward_partial_delay.unwrap_or(0));
+                    waits_for = self.uops[u].older_store;
+                }
                 if waits_for != NONE {
                     let sb = &self.rn.sbes[waits_for as usize];
                     let (true, Some(d)) = (sb.written != UNSET, sb.data_ready_cycle) else { return None };

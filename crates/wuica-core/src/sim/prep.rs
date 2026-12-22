@@ -164,6 +164,10 @@ pub(crate) mod pf {
     /// a uop that is neither a load nor a store and writes no register and no flag, of an instruction with a vector register operand
     /// (`internalUopAllocatesReg`)
     pub const VEC_INTERNAL: u32 = 1 << 25;
+    /// an instruction that reads 2 to 8 bytes for general-purpose operands and does not extend their sign (`storeForwardPartialDelay`)
+    pub const PARTIAL_GPR: u32 = 1 << 26;
+    /// an instruction with a 16-byte memory operand and XMM registers only (`storeForwardPartialDelay`)
+    pub const PARTIAL_XMM: u32 = 1 << 27;
     /// `isFirstUopOfInstr and instr.storeCommitCycles`
     pub const FIRST_STORE_COMMIT: u32 = 1 << 28;
     /// `instr.isTakenBranchUopInstr` (see `secondTakenBranchPort`)
@@ -731,7 +735,18 @@ fn instr_prop_flags(instr: &Instr, flags: u32) -> u32 {
     if is_folded_shift(&instr.instr_str) {
         f |= pf::FOLD_SHIFT;
     }
-    f
+    f | partial_forward_kind(&instr.instr_str)
+}
+
+/// whether a load of the instruction can get some bytes from a store and the others from the cache (`storeForwardPartialDelay`):
+/// [`pf::PARTIAL_GPR`], [`pf::PARTIAL_XMM`] or 0
+fn partial_forward_kind(s: &str) -> u32 {
+    match crate::x64::mem_width(s) {
+        Some(128) if has(s, "XMM") && !has(s, "YMM") && !has(s, "ZMM") => pf::PARTIAL_XMM,
+        // (F and K: x87 and mask registers)
+        Some(16..=64) if !has(s, "MM") && !["MOVSX", "F", "K"].iter().any(|p| s.starts_with(p)) => pf::PARTIAL_GPR,
+        _ => 0,
+    }
 }
 
 /// the first word of a uops.info string ends with ' ' or '_' (e.g. 'SHL (R64, I8)', 'SHL_D1 (R64, 1)')
@@ -760,6 +775,8 @@ impl Prep {
             mem_renaming_blocked: false,
             renamed_from: NONE,
             forward_fails: false,
+            partial_forward: false,
+            older_store: NONE,
             lat_reduced_due_to_fast_ptr_chasing: false,
             folded_in: 0,
             old_dest: NONE,
