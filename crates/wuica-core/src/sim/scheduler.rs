@@ -808,7 +808,10 @@ impl<'a> Sim<'a> {
                 }
             }
         }
-        if cfg.folded_shift_port_cycles != 0 && uop.folded_in != 0 && prop.has(pf::FOLD_SHIFT) {
+        // (not for a shift that only gets flags later)
+        let is_gpr = |i: u32| self.prep.keys.info[self.prep.in_key_list[(prop.in_keys.0 + i) as usize].key as usize].is_gpr;
+        let gets_register_later = || (0..prop.in_keys.1.min(32)).any(|i| uop.folded_in >> i & 1 != 0 && is_gpr(i));
+        if cfg.folded_shift_port_cycles != 0 && uop.folded_in != 0 && prop.has(pf::FOLD_SHIFT) && gets_register_later() {
             s.blocked_resources[1 + port] = cfg.folded_shift_port_cycles as f64;
             s.mark_blocked(1 + port);
         }
@@ -1470,6 +1473,22 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// `SUop::folded_in`: how much later the uop gets its input `i`
+    #[inline(never)]
+    fn folded_delay(&self, u: u32, i: u32) -> i64 {
+        let uop = &self.uops[u as usize];
+        if uop.folded_in & 1u32.checked_shl(i).unwrap_or(0) == 0 {
+            return 0;
+        }
+        let prop = &self.prep.props[uop.prop as usize];
+        let key = self.prep.in_key_list[(prop.in_keys.0 + i) as usize].key;
+        if !self.prep.keys.info[key as usize].is_gpr {
+            self.cfg.folded_flag_delay
+        } else {
+            self.cfg.folded_shift_delay
+        }
+    }
+
     /// `Scheduler.getReadyForDispatchCycle`
     fn get_ready_for_dispatch_cycle(&mut self, clock: i64, u: u32) -> Result<Option<i64>, SimError> {
         let mut op_ready_cycle = -1;
@@ -1479,8 +1498,8 @@ impl<'a> Sim<'a> {
             for j in self.uops[u as usize].ren_in() {
                 let r = self.ren_lists[j as usize];
                 let Some(mut c) = self.get_ready_cycle(r) else { return Ok(None) };
-                if folded_in != 0 && folded_in & (1u32.checked_shl(j - ren_start).unwrap_or(0)) != 0 {
-                    c += self.cfg.folded_shift_delay;
+                if folded_in != 0 {
+                    c += self.folded_delay(u, j - ren_start);
                 }
                 op_ready_cycle = op_ready_cycle.max(c);
             }
@@ -1493,8 +1512,6 @@ impl<'a> Sim<'a> {
         // fastAddDelaysAllInputs: an input was written by a fast FP add/sub
         let mut fast_add_input = false;
         let folded_in = self.uops[u as usize].folded_in;
-        // (only shifts and rotates have folded inputs)
-        let fold_delay = self.cfg.folded_shift_delay;
         let ren_start = self.uops[u as usize].ren;
         for j in self.uops[u as usize].ren_in() {
             let r = self.ren_lists[j as usize];
@@ -1515,8 +1532,8 @@ impl<'a> Sim<'a> {
                             }
                         }
                     }
-                    if folded_in & (1u32.checked_shl(j - ren_start).unwrap_or(0)) != 0 {
-                        c += fold_delay;
+                    if folded_in != 0 {
+                        c += self.folded_delay(u, j - ren_start);
                     }
                     if self.cfg.domain_bypass_delay != 0 {
                         // an input from an instruction of another vector domain (see domainBypassDelay)

@@ -244,7 +244,7 @@ pub(crate) struct SUop {
     pub early_forward: bool,
     pub lat_reduced_due_to_fast_ptr_chasing: bool,
     /// `foldedInputs`: bit i is set if renamed input operand i holds a value computed by the renamer (`renameImmediateFolding`) and the
-    /// instruction gets it later (`foldedShiftDelay`)
+    /// instruction gets it later (`foldedShiftDelay`, `foldedFlagDelay`)
     pub folded_in: u32,
     /// `vecBypassCosts`: the renamed operand that the destination register held before (else NONE)
     pub old_dest: u32,

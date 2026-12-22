@@ -637,7 +637,8 @@ pub(crate) struct InstrInfo {
     pub is_unsplit_pair: bool,
     /// XCHG of two registers without a uop: they swap their renamed operands
     pub swaps_names: bool,
-    /// `idiomWritesFlags`: the flags that the renamer writes for an instruction without a uop (KEY_NONE: none)
+    /// the flags that the renamer writes for an instruction without a uop (KEY_NONE: none): `foldedFlagDelay` if it has a
+    /// `folded_input_reg`, else `idiomWritesFlags`
     pub renamer_flags: [Key; 2],
     /// a widening multiply (`extraUops`), an instruction with FP micro-ops that reads no general-purpose register, or one with more ALU
     /// micro-ops than issue slots (BSF): its ALU micro-ops (other than those of ALU1) stand for result slots or for lost cycles and have no
@@ -1632,7 +1633,8 @@ impl Prep {
                 extra_issue_slots = i64::from(!one_slot && (base_and_index || rmw || s.starts_with("CMOV") || fused));
             }
             let mut renamer_flags = [KEY_NONE; 2];
-            if config.idiom_writes_flags && instr.uops == 0 && instr.folded_input_reg.is_none() {
+            let folded = instr.folded_input_reg.is_some();
+            if folded && config.folded_flag_delay != 0 || !folded && config.idiom_writes_flags && instr.uops == 0 {
                 for (key, &op) in renamer_flags.iter_mut().zip(&instr.output_flag_operands) {
                     if let Some(Operand::Flag { flags }) = list.operands.get(op as usize) {
                         *key = keys.intern(flags);

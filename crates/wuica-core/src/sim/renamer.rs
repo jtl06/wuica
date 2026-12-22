@@ -1292,6 +1292,7 @@ impl<'a> Sim<'a> {
             let (in_start, n_in) = self.prep.props[prop_id].in_keys;
             // foldedInputs: a register whose value was computed by the renamer, read by an instruction that gets it later
             let late_register = self.prep.props[prop_id].fold_delay;
+            let folds = late_register || self.cfg.folded_flag_delay != 0;
             let mut folded_in = 0u32;
             for i in in_start..in_start + n_in {
                 let k = &self.prep.in_key_list[i as usize];
@@ -1309,7 +1310,8 @@ impl<'a> Sim<'a> {
                     );
                     ren_op
                 } else {
-                    if late_register && self.rn.folded_width[key as usize].is_some() && i - in_start < 32 {
+                    // (width 0: the flags of such an instruction, see foldedFlagDelay)
+                    if folds && self.rn.folded_width[key as usize].is_some_and(|w| w == 0 || late_register) && i - in_start < 32 {
                         folded_in |= 1 << (i - in_start);
                     }
                     self.rename_dict_setdefault(key).renamed_op
@@ -1356,6 +1358,15 @@ impl<'a> Sim<'a> {
                         RenameDictEntry { renamed_op: entry.renamed_op, renamed_by_elim_32bit_move: false },
                     );
                     dict_set(&mut self.rn.cur_instr_folded_width, out_key, out_size);
+                    for key in self.prep.info[ii].renamer_flags.into_iter().filter(|&k| k != KEY_NONE) {
+                        // foldedFlagDelay
+                        dict_set(
+                            &mut self.rn.cur_instr_rnd_rename_dict,
+                            key,
+                            RenameDictEntry { renamed_op: entry.renamed_op, renamed_by_elim_32bit_move: false },
+                        );
+                        dict_set(&mut self.rn.cur_instr_folded_width, key, 0);
+                    }
                     // the register has a new value (e.g., add r9, 1 changes the address of [rax+r9*4])
                     self.set_abstract_value_for_cur_instr(out_key, ii);
                     continue;
