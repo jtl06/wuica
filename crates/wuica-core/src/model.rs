@@ -180,6 +180,10 @@ pub struct Instr {
     /// canonical register
     #[serde(rename = "foldedInputReg")]
     pub folded_input_reg: Option<String>,
+    /// `portRankEliminated`: the ports that a zero idiom or an ADD, SUB, INC, DEC or LEA that the renamer computes would use if it were
+    /// executed (it counts as a uop with these ports for the ones behind it in the issue group); absent otherwise
+    #[serde(rename = "slotPorts", default, skip_serializing_if = "Option::is_none")]
+    pub slot_ports: Option<String>,
     #[serde(rename = "memRenaming")]
     pub mem_renaming: bool,
     #[serde(rename = "TPKey")]

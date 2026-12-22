@@ -283,6 +283,10 @@ pub struct UArchConfig {
     /// 0: r = the number of uops with the same possible ports issued before it in the cycle, with exceptions for slots 3 and 4
     #[serde(rename = "portRankWindow", default)]
     pub port_rank_window: usize,
+    /// with `portRankWindow`: eliminated moves, zero idioms and instructions that the renamer computes count for the rank of the uops
+    /// behind them as uops with the ports they would use if they were executed (NOPs do not count)
+    #[serde(rename = "portRankEliminated", default)]
+    pub port_rank_eliminated: bool,
     /// scheduler queues: (ports, size); a uop that waits in the scheduler counts toward the first queue whose ports contain the port
     /// it was assigned at issue, and issue stops when a queue has no room for a full issue group (`schedulerQueues`)
     #[serde(rename = "schedulerQueues", default)]

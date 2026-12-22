@@ -825,6 +825,12 @@ impl Prep {
             if n_ports > u8::MAX as u32 {
                 return Err(invalid("too many ports"));
             }
+            if n_ports == 0 {
+                // slotPorts: only for the rank of the uops behind it (portRankWindow)
+                for port in instr.slot_ports.iter().flat_map(|s| s.chars()) {
+                    mask |= 1 << port_of(&port.to_string())?;
+                }
+            }
             let port0 = if n_ports > 0 { port_lists[ports_start as usize] } else { 0 };
             let port_list = port_list_of(p.possible_ports.as_deref().unwrap_or(&[]));
             let mut key_of = |op: OpId| -> Result<(bool, Key, bool), SimError> {

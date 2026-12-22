@@ -944,6 +944,10 @@ impl<'a> Sim<'a> {
             for u in self.fused[fused as usize].unfused_uops() {
                 let prop = &self.prep.props[self.uops[u as usize].prop as usize];
                 if !prop.has(pf::HAS_PORTS) || self.uops[u as usize].eliminated {
+                    if self.cfg.port_rank_window != 0 && self.cfg.port_rank_eliminated && prop.port_mask != 0 {
+                        // an eliminated move or a zero idiom takes no port, but counts for the rank of the uops behind it
+                        port_combinations_in_cur_cycle.push((prop.port_mask, issue_slot));
+                    }
                     continue;
                 }
                 if !self.cfg.fp_schedulers.is_empty() && self.sched.fp_sched_of_port[prop.port0 as usize] != NONE {

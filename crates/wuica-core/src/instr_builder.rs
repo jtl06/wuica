@@ -548,6 +548,7 @@ fn unknown_instr(d: &DecodedInstr) -> Instr {
         macro_fused_with_next_instr: false,
         cannot_be_in_dsb_due_to_jcc_erratum: false,
         folded_input_reg: None,
+        slot_ports: None,
         mem_renaming: false,
         tp_key: TpKey::InstrStr(String::new()),
         extra_uops: None,
@@ -1449,6 +1450,7 @@ fn known_instr(
         macro_fused_with_next_instr: false,
         cannot_be_in_dsb_due_to_jcc_erratum: false,
         folded_input_reg: None,
+        slot_ports: None,
         mem_renaming: false,
         tp_key: TpKey::InstrStr(entry.string.clone()),
         extra_uops: perf.extra_uops.as_deref().and_then(ExtraUops::from_data),
@@ -1485,6 +1487,17 @@ fn known_instr(
             if let Some(base_reg) = base_reg {
                 instruction.folded_input_reg = Some(canonical_reg(base_reg));
             }
+        }
+    }
+    if config.port_rank_eliminated && uops == 0 && !may_be_eliminated {
+        if instruction.folded_input_reg.is_some() {
+            instruction.slot_ports = Some(uarch.alu_ports[&config.name].concat());
+        } else if same_reg {
+            // the ports of the instruction with different registers, if that is a single uop
+            instruction.slot_ports = match dicts.table_dict(perf_idx, PortVariant::Base).map(|id| dicts.items(id)).as_deref() {
+                Some([(p, 1)]) => Some(p.clone()),
+                _ => None,
+            };
         }
     }
     match config.memory_renaming.as_deref() {
