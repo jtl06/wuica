@@ -11,6 +11,10 @@
 //! `wbMaxOvertakes`, `aesBypassDelay`, `fastAddDelaysAllInputs`, `foldedShiftPortCycles`, `unlaminatedStartEntries`, `vecMemBudget`,
 //! `secondTakenBranchPort`, `storePairFoldedOffsets`, `preDecodeBlockSize` 32), made by `tools/gen_model_r17_adlp_cases.py`.
 //!
+//! `model_r17_final.jsonl.gz` and `model_r17_final_boundary.jsonl.gz` are the same two sets for the second and third wave of the round and the
+//! decided rules (ZEN3, ADL-P, ICX), made by `tools/gen_model_r17_final_cases.py`; here `set` is mostly empty (the configurations as they are),
+//! and `against` switches one rule off. The tests skip files that do not exist yet.
+//!
 //! wuica must give the same throughput, text and (where the case has it) `-json` trace.
 //!
 //! Fields of a case: `variant` (a name), `base` (the configuration), `set` and `against` (parameters with their JSON values), `file`,
@@ -27,7 +31,7 @@ struct Case {
     variant: String,
     base: String,
     set: serde_json::Map<String, serde_json::Value>,
-    /// (only in `model_r17.jsonl.gz` and `model_r17_adlp.jsonl.gz`)
+    /// (only in `model_r17.jsonl.gz`, `model_r17_adlp.jsonl.gz` and `model_r17_final.jsonl.gz`)
     against: Option<serde_json::Map<String, serde_json::Value>>,
     file: String,
     options: serde_json::Value,
@@ -65,9 +69,11 @@ fn load(file: &str) -> (Vec<Case>, Engine, Vec<String>) {
     let mut uarch: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(format!("{}/data/uarch.json", root())).expect("run tools/export_data.py")).unwrap();
     let configs = uarch["configs"].as_object_mut().unwrap();
-    let keys: Vec<String> = cases.iter().enumerate().map(|(i, c)| format!("{}~{}~{i}", c.base, c.variant)).collect();
+    // (cases without parameters share the base configuration)
+    let key = |(i, c): (usize, &Case)| if c.set.is_empty() && c.against.is_none() { c.base.clone() } else { format!("{}~{}~{i}", c.base, c.variant) };
+    let keys: Vec<String> = cases.iter().enumerate().map(key).collect();
     for (c, key) in cases.iter().zip(&keys) {
-        for (set, key) in [(Some(&c.set), key.clone()), (c.against.as_ref(), against(key))] {
+        for (set, key) in [(Some(&c.set).filter(|_| *key != c.base), key.clone()), (c.against.as_ref(), against(key))] {
             let Some(set) = set else { continue };
             let mut config = configs[&c.base].clone();
             for (k, v) in set {
@@ -140,6 +146,22 @@ fn each_round_17_parameter_of_adl_matches_the_reference() {
     one_parameter_at_a_time("model_r17_adlp.jsonl.gz");
 }
 
+#[test]
+fn each_later_rule_of_round_17_matches_the_reference() {
+    if exists("model_r17_final.jsonl.gz") {
+        one_parameter_at_a_time("model_r17_final.jsonl.gz");
+    }
+}
+
+/// whether a file of cases is there (it is made after the reference is finished); says that its test is skipped if not
+fn exists(file: &str) -> bool {
+    let there = std::path::Path::new(&format!("{}/crates/wuica/tests/{file}", root())).exists();
+    if !there {
+        println!("{file} does not exist: skipped (made by tools/gen_model_r17_final_cases.py)");
+    }
+    there
+}
+
 fn one_parameter_at_a_time(file: &str) {
     let (cases, engine, keys) = load(file);
     let mut failures = Vec::new();
@@ -164,6 +186,13 @@ fn the_boundaries_of_each_round_17_mechanism_match_the_reference() {
 #[test]
 fn the_boundaries_of_each_round_17_mechanism_of_adl_match_the_reference() {
     boundaries("model_r17_adlp_boundary.jsonl.gz");
+}
+
+#[test]
+fn the_boundaries_of_each_later_rule_of_round_17_match_the_reference() {
+    if exists("model_r17_final_boundary.jsonl.gz") {
+        boundaries("model_r17_final_boundary.jsonl.gz");
+    }
 }
 
 fn boundaries(file: &str) {

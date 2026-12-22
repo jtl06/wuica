@@ -99,7 +99,7 @@ BOUNDARY += z('m_', [{'minCycles': 1000}]) + z('v_', OPTIONS)
 BOUNDARY += [('m-options', 'ZEN3', {}, b, o) for b in CODE if b.startswith('m_') and b[-1].isalpha() for o in OPTIONS[:5]]
 
 # ---------------------------------------------------------------------------------------------------------------------------
-# ZEN3, extraUops 'imul': the second slot is lost if the integer ALUs and branch units have more than four times the uops of ALU1
+# ZEN3, operations of ALU1 between other ALU operations: they lose no slot (a rule that took a second one, extraUops 'imul', was removed)
 
 IMUL = {'imul': 'imul r8, r14', 'pdep': 'pdep r8, r14, r11', 'pext': 'pext r8, r14, r11', 'crc32': 'crc32 r8, r14', 'imul_i': 'imul r8, r14, 77'}
 # (3 n + k + 1 slots: the edges are at k = 3 n - 2, 3 n - 1, 3 n)
@@ -139,8 +139,7 @@ BOUNDARY += [('extra-parameters', 'ZEN3', p, b, {}) for b in ('v_mul_imul', 'v_3
 
 # (against the table without these extra uops: 'extraUops' in `against` is not a parameter)
 CASES += [('extra-uops', 'ZEN3', {}, {'extraUops': x}, b, {}) for x, l in {
-   'mul': ('m_adcx', 'm_index2', 'm_mulx_same', 'm_rip', 'v_1_1', 'v_1_2', 'v_4_3'), 'move': ('v_1_1', 'v_2_1', 'v_3_2', 'v_4_4', 'v_mask', 'v_mul_imul'),
-   'imul': ('i_imul_i_2_5', 'i_pdep_2_4', 'i_pext_2_5', 'i_mem', 'i_crc', 'i_index', 'i_16')}.items() for b in l]
+   'mul': ('m_adcx', 'm_index2', 'm_mulx_same', 'm_rip', 'v_1_1', 'v_1_2', 'v_4_3'), 'move': ('v_1_1', 'v_2_1', 'v_3_2', 'v_4_4', 'v_mask', 'v_mul_imul')}.items() for b in l]
 
 # ---------------------------------------------------------------------------------------------------------------------------
 # ZEN3's tables: TZCNT on any ALU; loads that extend the sign or write a narrow register take an ALU slot

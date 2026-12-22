@@ -105,7 +105,7 @@ fn load(file: &str) -> (Vec<Case>, Engine, Vec<String>) {
 }
 
 /// the values of `extraUops` in ZEN3's table
-const EXTRA_UOPS: [&str; 3] = ["mul", "move", "imul"];
+const EXTRA_UOPS: [&str; 2] = ["mul", "move"];
 
 /// the name of ZEN3's table without the extra uops of a kind
 fn without_extra_uops(kind: &str) -> String {
