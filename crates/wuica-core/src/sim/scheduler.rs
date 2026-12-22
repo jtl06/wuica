@@ -880,6 +880,9 @@ impl<'a> Sim<'a> {
                     }
                 }
                 if is_store_data {
+                    if let (Some(n), false) = (self.cfg.store_data_finish, is_store_addr) {
+                        finish_time = (dispatched + n) as f64;
+                    }
                     let data_ready = dispatched + 1;
                     self.rn.sbes[sbe as usize].data_ready_cycle = Some(data_ready);
                     if data_ready as f64 > finish_time {

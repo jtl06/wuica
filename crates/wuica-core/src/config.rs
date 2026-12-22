@@ -313,6 +313,9 @@ pub struct UArchConfig {
     /// youngest of these stores (`storeForwardPartialDelay`)
     #[serde(rename = "storeForwardPartialDelay", default)]
     pub store_forward_partial_delay: Option<i64>,
+    /// if set: a store-data uop can retire this many cycles after its dispatch, at least 1 (else 2, as every uop) (`storeDataFinish`)
+    #[serde(rename = "storeDataFinish", default)]
+    pub store_data_finish: Option<i64>,
     /// how much later a load has its value if it comes from a store of 32 bytes; the second value of `vectorStoreForwardDelay` is then not
     /// used (`wideStoreForwardDelay`)
     #[serde(rename = "wideStoreForwardDelay", default)]
