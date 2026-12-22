@@ -28,6 +28,8 @@ BLOCKS = [
    ('call_ret', 'call 1f; 1: mov rax, [rsp]; add rax, 1; mov [rsp+8], rax; ret; mov rbx, [rsp]'),
    ('leave', 'push rbp; mov rbp, rsp; sub rsp, 64; mov [rbp-8], rax; mov rax, [rsp+56]; add rax, 1; leave; pop rbp'),
    ('enter', 'enter 32, 0; mov [rsp+8], rax; mov rax, [rsp+8]; add rax, 1; leave'),
+   ('leave_load', 'mov [rsp+8], rax; leave; mov rax, [rsp]; add rax, 1; lea rbp, [rsp-64]'),
+   ('enter_load', 'mov [rsp-8], rax; enter 32, 0; mov rax, [rsp]; add rax, 1; leave'),
    ('rbp_frame', 'mov rbp, rsp; mov [rsp+16], rax; mov rax, [rbp+16]; add rax, 1'),
    ('rsp_rbp_same', 'mov [rsp+8], rax; mov rax, [rbp+8]; add rax, 1'),
    ('rsi_rdi_same', 'mov [rsi+8], rax; mov rax, [rdi+8]; add rax, 1; mov rbx, [rsp+8]'),
@@ -175,6 +177,9 @@ BLOCKS = [
                             'movups xmm1, [rax]; paddd xmm0, xmm1'),
    ('spill_wrong_operands2', 'mov rcx, rdi; add rcx, 8; mov [rsp], rdi; push rdx; mov [rsp], rcx; mov rax, [rsp]; pop rdx; mov rbx, [rsp]; mov [rbx+8], rdx; '
                              'mov edx, [rax]'),
+   ('spill_push', 'mov [rsp+8], rdi; push rbx; mov rdx, [rsp+16]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1; pop rcx'),
+   ('spill_load32', 'mov [rsp+8], rdi; mov edx, [rsp+8]; mov [rdx+8], rax; mov rax, [rdi+8]; add rax, 1'),
+   ('spill_load64', 'mov [rsp+8], edi; mov rdx, [rsp+8]; mov ebx, edi; mov [rdx+8], rax; mov rax, [rbx+8]; add rax, 1'),
    ('load_twice', 'mov rdx, [rbx+8]; lea rcx, [rbx+8]; mov rdi, [rcx]; mov [rdx], rax; mov rax, [rdi]; add rax, 1'),
    ('load_twice_store', 'mov rdx, [rbx]; mov [rdx+8], rax; mov rdi, [rbx]; mov rax, [rdi+8]; add rax, 1'),
    ('list', 'mov rdi, [rdi+8]; add qword ptr [rdi+16], 1; mov rax, [rdi+16]'),

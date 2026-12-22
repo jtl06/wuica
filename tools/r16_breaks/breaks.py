@@ -34,7 +34,8 @@ BREAKS = {
  'F17-bytes-16': (RULES, '(16, _) => Rule::InsertBytes { reg, low: Some(bytes[0]), high: Some(bytes[1]) },', '(16, _) => Rule::InsertBytes { reg, low: Some(bytes[0]), high: None },',
                   'MOV CX writes one byte'),
  'F18-sub-reg': (RULES, 'let sign = if mnemonic == "ADD" { 1 } else { -1 };', 'let sign = 1;', 'SUB adds'),
- 'F19-zero-idiom': (RULES, '(n_inputs == 2 && input(0) == input(1))) => Some(Sum::constant(0))', 'false) => Some(Sum::constant(0))', 'XOR and SUB of a register and itself are not 0'),
+ 'F19-zero-idiom': (RULES, '"XOR" | "SUB" if instr.immediate.is_none()', '"XOR" | "SUB" if false && instr.immediate.is_none()',
+                    'XOR and SUB of a register and itself are not 0'),
  'F20-offset-zero': (OFFSET, 'self == Offset::ZERO', 'self.low == 0', 'an offset that is a multiple of 2^64 counts as 0'),
  'F21-stack-rbp': (CAN, '[RSP, RBP].contains(&(slot as Slot))', '[RSP].contains(&(slot as Slot))', "initPolicy 'stack': RBP starts like the other registers"),
  # loaded values
