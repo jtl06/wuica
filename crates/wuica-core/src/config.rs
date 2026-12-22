@@ -185,6 +185,10 @@ pub struct UArchConfig {
     /// (`microcodeNextEntryOps`; 0 in data exported before the field existed)
     #[serde(rename = "microcodeNextEntryOps", default)]
     pub microcode_next_entry_ops: i64,
+    /// AMD: every instruction with more than `microcodeOps` macro-ops is dispatched alone, `microcodeWidth` macro-ops per cycle, and at
+    /// least one cycle lies between two of them (`microcodeAlone`; `microcodeDispatch` has the exceptions)
+    #[serde(rename = "microcodeAlone", default)]
+    pub microcode_alone: bool,
     /// AMD: microcoded instructions that are dispatched alone: (prefixes of the instruction string, cycles in which only this
     /// instruction is dispatched, dispatch slots that it takes from the next cycle) (`microcodeDispatch`)
     #[serde(rename = "microcodeDispatch", default)]

@@ -1501,7 +1501,12 @@ impl Prep {
                     .microcode_dispatch
                     .iter()
                     .find(|e| e.0.iter().any(|p| s.starts_with(p.as_str())))
-                    .map_or((0, 0), |e| (e.1, e.2)),
+                    .map(|e| (e.1, e.2))
+                    .unwrap_or_else(|| {
+                        // microcodeAlone
+                        let (n, width) = (instr.retire_slots, config.microcode_width);
+                        if config.microcode_alone && n > config.microcode_ops { ((n + width - 1).div_euclid(width), 0) } else { (0, 0) }
+                    }),
                 is_unsplit_pair: config.unsplit_pairs && instr.retire_slots == 2 && instr.uops_ms == 0,
                 op_cache_two_slots: super::op_cache::takes_two_slots(list, instr),
                 op_cache_miss_fields: super::op_cache::fields(instr),
