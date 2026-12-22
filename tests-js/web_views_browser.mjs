@@ -336,7 +336,7 @@ try {
     want.push(['nochain', `≥${f(Math.max(...others))}`, d(Math.max(...others) - base.tp), `≤×${(base.tp / Math.max(...others)).toFixed(2)}`]);
     const read = `
       await until(() => document.querySelector('#whatif .wi-body')?.dataset.state === 'done', 20000);
-      const rows = [...document.querySelectorAll('.wi-table tbody tr')].map((tr) => [tr.dataset.id, ...[...tr.querySelectorAll('td')].slice(0, 3).map((td) => td.textContent)]);`;
+      const rows = [...document.querySelectorAll('.wi-table tbody[data-group] tr[data-id]')].map((tr) => [tr.dataset.id, ...[...tr.querySelectorAll('td')].slice(0, 3).map((td) => td.textContent)]);`;
     const out = {};
     for (const pool of ['', '&pool=0']) {
       await page.goto(`${origin}/?nosw=1${pool}#v=1&whatif=1&c=${b64(chain.text.hex)}`);

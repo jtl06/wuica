@@ -84,7 +84,7 @@ try {
       const got = await copied(() => control.click()).catch(() => null);
       // what the screen shows: the trace's caption; the what-if table's variants
       const cap = /(\\d+) uops · cycles (\\d+)–(\\d+)/.exec(document.querySelector('.trace-note')?.textContent ?? '') ?? [];
-      const screen = { uops: cap[1], c0: cap[2], c1: cap[3], variants: [...document.querySelectorAll('#whatif-row .wi-table tbody th[scope="row"]')].map((th) => th.textContent.replace(' ★', '')) };
+      const screen = { uops: cap[1], c0: cap[2], c1: cap[3], variants: [...document.querySelectorAll('#whatif-row .wi-table tbody[data-group] th[scope="row"]')].map((th) => th.textContent.replace(' ★', '')) };
       out.tabs[name] = { got, screen, head: (got ?? '').split('\\n')[0].slice(0, 60), lines: (got ?? '').split('\\n').length, status: $('status').textContent, last: control === [...control.parentElement.children].at(-1) };
     }
     // the table: CSV on Shift+click; the key c

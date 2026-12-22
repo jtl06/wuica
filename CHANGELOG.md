@@ -24,6 +24,9 @@ What changed for a user of the page, the npm package and the API. The model's hi
 - **A–B shows what differs first.** The aligned list of changes is open above the two full tables; in a window too short for
   both, the tables are closed under it, and what you open or close stays so for the next results. The headline always shows
   the difference, the percent and the factor in full.
+- **Try: `code` and `model`.** The experiments are in two groups, changes one can make to the code (unrolling, accumulators)
+  and changes to the model alone (front end, fusion, no chain), under the original. When accumulators split a floating-point
+  chain, a line says that rounding can change.
 - **A chain through memory is named.** When a loop's throughput is set by a value that goes through memory from one iteration
   to the next (a store that a later load reads), the report has a `Memory chain:` line with its cycles per iteration, the
   address and the instructions on it. uiCA's own lines are unchanged. It is also in `insights.memoryChains` (`-json`, the

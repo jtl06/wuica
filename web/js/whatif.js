@@ -2,7 +2,8 @@
 // unrolled ×2/×4/×8, N accumulators (unrolled with the chain's register renamed in each copy: accum.js; the best N is
 // marked, and with several CPUs checked, the best N of each), an ideal front end, macro- or micro-fusion switched, and
 // the estimate without the critical chain.
-// Each is shown per original iteration, with Δ and the speedup; a link opens the variant in a new tab. The analyses run
+// The table: the original, then the changes to the code (unrolled, accumulators) and those to the model alone, each group
+// under its heading. Each is shown per original iteration, with Δ and the speedup; a link opens the variant in a new tab. The analyses run
 // only while the view is open (on the worker pool if the page has one), are cached, and a large block waits for a click.
 //
 // The experiments and their results (no DOM) are whatif-core.js, which the npm package shares; this file runs them on
@@ -18,6 +19,16 @@ import { setCopy } from './copy-view.js';
 import { whatIf as whatIfText } from './markdown.js';
 
 export { instrRanges, unrollHex, experiments, outcome, weight, bestOf } from './whatif-core.js';
+
+const IN_CODE = /^(?:unroll|acc)/; // the experiments one can make in the code; the others change only the model
+// Floating-point operations whose result depends on the order (add, multiply, divide, fused): as mnemonics.
+const ROUNDS = /^v?(?:(?:add|sub|addsub|hadd|hsub|mul|div|sqrt|dp)(?:ps|pd|ss|sd|ph|sh)|fn?m(?:add|sub|addsub|subadd)\d*(?:ps|pd|ss|sd|ph|sh)|fc?m(?:add|ul)c(?:ph|sh)|dpbf16ps)$/;
+// true if a variant with more accumulators exists (results: a Map id -> summary) and the chain it splits is a
+// floating-point operation: the sum is then taken in another order, so it is rounded differently.
+export function accumulatorsRound(response, exps, results = new Map()) {
+  if (!exps.some((x) => x.renamed && !results.get(x.id)?.error)) return false;
+  return (response?.criticalPath?.edges ?? []).some((e) => [e.from, e.to].some((k) => ROUNDS.test(String(response.rows?.[k]?.label ?? '').trim().split(/\s+/)[0].toLowerCase())));
+}
 
 const BUDGET_MS = 2000; // more (estimated) waits for a click
 const f2 = (x) => Number(x).toFixed(2);
@@ -182,7 +193,7 @@ export function createWhatIf(env) {
     const { base, exps, results } = job;
     const best = bestOf(base.tp, exps, results);
     const done = exps.filter((x) => /^acc\d+$/.test(x.id) && !x.error).every((x) => results.has(x.id));
-    const lines = exps.map((x) => {
+    const line = (x) => {
       const r0 = outcome(base, x, results.get(x.id));
       const o = r0 && !r0.error ? { ...r0, ...shownOutcome(r0, base.tp) } : r0; // (as shown: at its limit when approx)
       const cells = !o ? [h('td', { class: 'wi-tp hint', text: '…' }), h('td'), h('td')]
@@ -193,18 +204,23 @@ export function createWhatIf(env) {
       const isBest = done && best && best.n > 1 && x.id === `acc${best.n}`;
       return h('tr', { 'data-id': x.id, class: isBest ? 'wi-best-row' : null }, h('th', { scope: 'row', title: x.title + (isBest ? '\nthe best number of accumulators: the smallest within 1% of the fastest' : ''), text: x.label + (isBest ? ' ★' : '') }), cells,
         h('td', { class: 'wi-link' }, x.estimate === undefined && x.hex ? variantLink(x) : null));
-    });
+    };
+    const original = h('tr', { 'data-id': 'original' }, h('th', { scope: 'row', title: 'the block as it is', text: 'original' }), h('td', { class: 'wi-tp', text: f2(base.tp) }), h('td'), h('td'), h('td'));
+    const group = (name, title, list) => (list.length ? h('tbody', { 'data-group': name }, h('tr', { class: 'wi-group' }, h('th', { scope: 'rowgroup', colspan: '5', title, text: name })), list.map(line)) : null);
     const table = h('table', { class: 'grid wi-table' },
       h('thead', null, h('tr', null, h('th', { scope: 'col' }, ...[sideTag(view), view?.side ? ' ' : null, 'variant'].filter(Boolean)), h('th', { scope: 'col', title: 'cycles per original iteration', text: 'cycles/iteration' }),
         h('th', { scope: 'col', title: `change from ${f2(base.tp)}`, text: 'Δ' }), h('th', { scope: 'col', title: 'speedup', text: '×' }), h('th', null, h('span', { class: 'vh', text: 'open' })))),
-      h('tbody', null, lines));
+      h('tbody', null, original),
+      group('code', 'changes one can make to the code', exps.filter((x) => IN_CODE.test(x.id))),
+      group('model', 'changes to the model alone: what a part of it costs', exps.filter((x) => !IN_CODE.test(x.id))));
+    const rounds = accumulatorsRound(view?.response, exps, results) ? h('p', { class: 'wi-note', text: 'accumulators can change floating-point rounding' }) : null;
     const waiting = body.dataset.state === 'waiting';
     let go = null;
     if (waiting) {
       go = h('button', { type: 'button', class: 'plain wi-go', text: `compute (${exps.filter((x) => x.estimate === undefined && !x.error).length} analyses)`, title: `about ${Math.max(1, Math.round(job.estimate / 1000))} s` });
       go.addEventListener('click', () => { forcedKey = job.key; body.dataset.state = 'queued'; runner.schedule(0); });
     }
-    body.replaceChildren(...(go ? [h('p', { class: 'wi-wait' }, go)] : []), h('div', { class: 'table-wrap' }, table), ...(waiting ? [] : [bestLine()].filter(Boolean)));
+    body.replaceChildren(...(go ? [h('p', { class: 'wi-wait' }, go)] : []), h('div', { class: 'table-wrap' }, table), ...(rounds ? [rounds] : []), ...(waiting ? [] : [bestLine()].filter(Boolean)));
     const j = job;
     const side = view?.side ? view.side.toUpperCase() : null;
     setCopy('try', { what: 'the what-if variants', md: () => whatIfText(textOf(j, side)) });

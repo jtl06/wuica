@@ -175,6 +175,10 @@ The reference commit whose model and data are shipped is recorded once, in `ci/d
   open, Δ gets up to one and a half times the height of the tables. What the user opened or closed comes before these rules
   while the page is open. Nothing differs: the tables, and Δ closed under them. In the headline the unit gives way, then the
   verdict goes on a line of its own; delta, percent and factor are never cut (`tests-js/web_ab_changes_browser.mjs`).
+- The try tab (`web/js/whatif.js`): the original, then two row groups, `code` (`unroll*`, `acc*`) and `model` (the rest). A
+  note on rounding shows when an accumulator variant exists and the critical chain has a floating-point add, multiply,
+  divide or fused operation (`accumulatorsRound`). The order and the ids of the library's variants are the same as before
+  (`tests-js/web_try_groups_browser.mjs`).
 - Copying as text (`web/js/copy-view.js`): a control at the end of the tab row copies the shown view as Markdown
   (Shift+click CSV, Alt+click JSON where the view has them; the key `c` does the same), and one next to the headline
   copies the whole result. The text comes from each view's model through `web/js/markdown.js` (shared with the npm
