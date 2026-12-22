@@ -226,6 +226,30 @@ impl Instr {
     }
 }
 
+impl Instr {
+    /// the width in bits of the memory access: that of the string ([`crate::x64::mem_width`]), but 16 for a PUSH or POP of 16 bits (they
+    /// move RSP by 2) and 64 for the return address that any CALL stores
+    pub fn access_width(&self) -> Option<i64> {
+        let s = &self.instr_str;
+        if self.is_call() {
+            Some(64)
+        } else if self.implicit_rsp_change.abs() == 2 && (s.starts_with("PUSH") || s.starts_with("POP")) {
+            Some(16)
+        } else {
+            crate::x64::mem_width(s)
+        }
+    }
+
+    pub fn is_call(&self) -> bool {
+        self.instr_str.starts_with("CALL")
+    }
+
+    /// the width in bits of the stored value, if memory renaming can give it to a load: a return address has no register
+    pub fn renamable_store_width(&self) -> Option<i64> {
+        if self.is_call() { None } else { self.access_width() }
+    }
+}
+
 /// The instructions of the analyzed code with their operands.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InstrList {

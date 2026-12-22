@@ -5,7 +5,7 @@
 use super::offset::Offset;
 use crate::decoded::MemAddr;
 use crate::model::{Instr, InstrList, OpId, Operand};
-use crate::x64::{canonical_reg_cow, gp_reg_index, is_gp_reg, is_high8_reg, mem_width, reg_size};
+use crate::x64::{canonical_reg_cow, gp_reg_index, is_gp_reg, is_high8_reg, reg_size};
 use std::borrow::Cow;
 
 /// The number of a canonical register: 0 to 15 for the general-purpose registers, then the others that an address or a [`Rule`] reads
@@ -153,9 +153,9 @@ pub(super) fn mnemonic(instr_str: &str) -> &str {
     &instr_str[..end]
 }
 
-/// `memWidth(instrStr) or 64`, in bytes, at least 1
+/// the width of the access or 64, in bytes, at least 1
 pub(super) fn store_bytes(instr: &Instr) -> u64 {
-    let bits = mem_width(&instr.instr_str).filter(|&w| w != 0).unwrap_or(64);
+    let bits = instr.access_width().filter(|&w| w != 0).unwrap_or(64);
     (bits / 8).max(1) as u64
 }
 

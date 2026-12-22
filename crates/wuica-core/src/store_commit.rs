@@ -20,7 +20,6 @@ use crate::fasthash::LookupMap;
 use crate::model::{InstrList, Operand};
 use crate::reg_use::RegisterUses;
 use crate::sim::InitPolicy;
-use crate::x64::mem_width;
 use std::collections::VecDeque;
 
 type Rule = (i64, i64, i64, i64);
@@ -98,7 +97,7 @@ impl<'a> Follower<'a> {
             for &op in &instr.output_mem_operands {
                 let Operand::Mem { mem_addr } = &list.operands[op as usize] else { panic!("memory operand expected") };
                 operands.push(MemOperand { instr: i, mem_addr, is_store: true });
-                sizes.push(mem_width(&instr.instr_str).unwrap_or(0) / 8);
+                sizes.push(instr.access_width().unwrap_or(0) / 8);
             }
             of_instr.push(start..operands.len());
         }

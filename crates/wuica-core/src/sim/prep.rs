@@ -11,7 +11,7 @@ use crate::config::{UArch, UArchConfig};
 use crate::decoded::MemAddr;
 use crate::model::{ExtraUops, Instr, InstrList, OpId, Operand, TpKey, UopProperties};
 use crate::substr::has;
-use crate::x64::{canonical_reg, is_gp_reg, mem_width, reg_size};
+use crate::x64::{canonical_reg, is_gp_reg, reg_size};
 
 pub(crate) const NONE: u32 = u32::MAX;
 /// index of 'div' in `blockedResources`; 'port' + p is at 1 + (index of p), the TP keys follow
@@ -341,7 +341,7 @@ fn budget_cost(config: &UArchConfig, instr_str: &str, flags: u32, div_cycles: i6
 }
 
 /// what a uop takes from the accounts of `fmaUnitBudget` and `accessBudget`; `wide_code`: the code uses 512-bit registers
-fn activity_cost(cfg: &UArchConfig, instr_str: &str, p: &UopProperties, wide_code: bool) -> [i64; 2] {
+fn activity_cost(cfg: &UArchConfig, instr_str: &str, access_width: Option<i64>, p: &UopProperties, wide_code: bool) -> [i64; 2] {
     let mut cost = [0, 0];
     let access = p.is_load_uop || p.is_store_data_uop;
     if let &[_, _, w] = &cfg.fma_unit_budget[..] {
@@ -354,7 +354,7 @@ fn activity_cost(cfg: &UArchConfig, instr_str: &str, p: &UopProperties, wide_cod
             // (a load counts by the widest vector register of its instruction, also when it reads fewer bytes, as a broadcast, VPMOVZX
             // or VINSERTI128 does; a store by what it writes; a prefetch, which brings nothing to a register, has the smallest weight)
             let reg = [("ZMM", 512), ("YMM", 256), ("XMM", 128)].iter().find(|r| has(instr_str, r.0)).map_or(0, |r| r.1);
-            let mem = if instr_str.starts_with("PREFETCH") { Some(8) } else { mem_width(instr_str) };
+            let mem = if instr_str.starts_with("PREFETCH") { Some(8) } else { access_width };
             let bits = match mem {
                 Some(m) if p.is_load_uop => reg.max(m),
                 Some(m) => m,
@@ -721,7 +721,9 @@ pub(crate) struct InstrInfo {
     pub folded_input_reg: Option<Key>,
     /// MOV, MOVBE, PUSH or POP (`memRenamingFoldedOnlyMov`)
     pub is_plain_mov: bool,
+    /// `Instr::access_width`, `Instr::renamable_store_width`
     pub mem_width: Option<i64>,
+    pub renamable_store_width: Option<i64>,
     pub mov_store_width: Option<i64>,
     pub mov_load_width: Option<i64>,
     /// `inputMemOperands[0].memAddr`: index into `Prep::mem_addrs` or NONE
@@ -1452,7 +1454,7 @@ impl Prep {
                     || (!config.queue_binding.is_empty() && port_idx[b'd' as usize] != u8::MAX && mask >> port_idx[b'd' as usize] & 1 != 0),
                 no_fp_entry: false,
                 vreg: vec_reg_use(config, list, instr, p),
-                activity: activity_cost(config, &instr.instr_str, p, wide_code),
+                activity: activity_cost(config, &instr.instr_str, instr.access_width(), p, wide_code),
             })
         };
 
@@ -1752,7 +1754,8 @@ impl Prep {
                 in_regs: (in_regs_start, idx(in_regs.len())),
                 folded_input_reg: instr.folded_input_reg.as_deref().map(|r| keys.intern(r)),
                 is_plain_mov: mnemonic_is(s, "MOV") || mnemonic_is(s, "MOVBE") || mnemonic_is(s, "POP") || mnemonic_is(s, "PUSH"),
-                mem_width: mem_width(s),
+                mem_width: instr.access_width(),
+                renamable_store_width: instr.renamable_store_width(),
                 mov_store_width,
                 mov_load_width,
                 in_mem0,
@@ -1834,6 +1837,7 @@ mod tests {
     use super::{inf, is_aes, is_fma, is_scalar_vec_move, is_vec_op, pf, vc, vector_domain, vr, Key};
     use super::{CL_AES, CL_FLOGIC, CL_FMUL, CL_IMUL, CL_INT};
     use crate::config::tests::config_with;
+    use crate::x64::mem_width;
     use std::io::{BufRead, BufReader};
 
     /// `vecBypassCosts`: the column of the result and the row of the uop
@@ -1944,8 +1948,8 @@ mod tests {
             ("VFMADD231PS (YMM, YMM, YMM)", "", false, [7, 0]),
             ("ADD (R64, R64)", "", false, [0, 0]),
         ] {
-            assert_eq!(activity_cost(&on, s, &uop(kind), wide_code), cost, "{s}");
-            assert_eq!(activity_cost(&off, s, &uop(kind), wide_code), [0, 0], "{s}");
+            assert_eq!(activity_cost(&on, s, mem_width(s), &uop(kind), wide_code), cost, "{s}");
+            assert_eq!(activity_cost(&off, s, mem_width(s), &uop(kind), wide_code), [0, 0], "{s}");
         }
     }
 

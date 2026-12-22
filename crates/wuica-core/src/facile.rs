@@ -30,7 +30,7 @@ use crate::model::{Instr, InstrList, OpId, Operand};
 use crate::fasthash::{FastMap, LookupMap};
 use crate::sim::InitPolicy;
 use crate::substr::has;
-use crate::x64::{canonical_reg_cow, mem_width, reg_size};
+use crate::x64::{canonical_reg_cow, reg_size};
 use indexmap::IndexMap;
 use std::borrow::Cow;
 
@@ -846,8 +846,8 @@ impl CanonicalWrites {
         let Some(&write) = self.writes.get(&address) else { return Ok(None) };
         let load = &instrs.instrs[idx];
         if load.mem_renaming && config.canonical_match_renamed {
-            let load_width = mem_width(&load.instr_str).unwrap_or(0);
-            let store_width = mem_width(&instrs.instrs[write.instr].instr_str).unwrap_or(0);
+            let load_width = load.access_width().unwrap_or(0);
+            let store_width = instrs.instrs[write.instr].renamable_store_width().unwrap_or(0);
             let width_renamed = match config.mem_renaming_widths.as_deref() {
                 None | Some([]) => true,
                 Some(widths) => widths.iter().any(|&w| w as i64 == store_width),

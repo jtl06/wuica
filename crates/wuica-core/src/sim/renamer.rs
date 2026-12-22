@@ -1197,7 +1197,7 @@ impl<'a> Sim<'a> {
                     }
                 }
                 if let Some(widths) = cfg.mem_renaming_widths.as_ref().filter(|w| !w.is_empty()) {
-                    if !sbe.width.is_some_and(|w| widths.iter().any(|&x| x as i64 == w)) {
+                    if !self.prep.info[ii].renamable_store_width.is_some_and(|w| widths.iter().any(|&x| x as i64 == w)) {
                         sbe.renamable = false;
                     }
                 }

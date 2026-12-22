@@ -429,12 +429,12 @@ fn bank_limited_loads(
             Some(*a)
         })
         .collect();
-    let width = |instr: &Instr| mem_width(&instr.instr_str).unwrap_or(32).div_euclid(8).clamp(1, 64);
+    let width = |instr: &Instr| instr.access_width().unwrap_or(32).div_euclid(8).clamp(1, 64);
     // (instruction, registers, offset, bytes) of the stores of general-purpose registers with a known address
     let mut stores = Vec::new();
     for (i, instr) in instructions.iter().enumerate() {
-        // (the value of a vector register or an immediate is not renamed)
-        if instr.instr_str.contains("MM") || (instr.instr_str.starts_with("MOV ") && instr.immediate.is_some()) {
+        // (the value of a vector register, an immediate or a return address is not renamed)
+        if instr.is_call() || instr.instr_str.contains("MM") || (instr.instr_str.starts_with("MOV ") && instr.immediate.is_some()) {
             continue;
         }
         for &op in &instr.output_mem_operands {
@@ -1683,8 +1683,8 @@ fn known_instr(
     }
     if instruction.mem_renaming && !instr_input_mem_operands.is_empty() && instr_output_mem_operands.is_empty() {
         let width_excluded = config.mem_renaming_widths.as_ref().filter(|w| !w.is_empty()).is_some_and(|widths| {
-            // memWidth(instrStr) not in memRenamingWidths
-            !mem_width(&instruction.instr_str).is_some_and(|w| widths.iter().any(|&x| i64::from(x) == w))
+            // the width of the access is not in memRenamingWidths
+            !instruction.access_width().is_some_and(|w| widths.iter().any(|&x| i64::from(x) == w))
         });
         if width_excluded || config.mem_renaming_excluded.iter().any(|x| x == iclass) {
             instruction.mem_renaming = false;
