@@ -1946,6 +1946,15 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
 
         // adcMemLateCarry: the uop that is issued behind those of the store
         let mut flags_uop = None;
+        // intDividerPortCyclesBySize: the uop that uses the divider (the base uop) is one of the uops of the divider's port
+        if !config.int_divider_port_cycles_by_size.is_empty()
+            && instr.div_cycles != 0
+            && matches!(instr.instr_str.split(' ').next(), Some("DIV" | "IDIV"))
+        {
+            if let Some(i) = non_mem_pcs.iter().position(|&pc| pc == config.int_divider_port) {
+                non_mem_pcs.swap(0, i);
+            }
+        }
 
         if !non_mem_pcs.is_empty() {
             let all = |ins: &[OpId], outs: &[OpId], value: i64| ins.iter().all(|&i| outs.iter().all(|&o| lat(i, o) == Some(value)));

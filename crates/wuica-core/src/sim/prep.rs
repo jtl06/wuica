@@ -963,6 +963,10 @@ fn int_div(cfg: &UArchConfig, instr_str: &str, div_cycles: i64) -> i64 {
     let Some(divisor) = instr_str.strip_prefix('I').unwrap_or(instr_str).strip_prefix("DIV (") else { return 0 };
     if div_cycles == 0 || cfg.int_divider_port.is_empty() {
         0
+    } else if let &[small, r32, r64] = &cfg.int_divider_port_cycles_by_size[..] {
+        // (1: the port is only taken in the cycle of the uop itself)
+        let is = |sizes: &[&str]| sizes.iter().any(|p| divisor.starts_with(p));
+        (if is(&["R8", "M8", "R16", "M16"]) { small } else if is(&["R32", "M32"]) { r32 } else { r64 }) + 1
     } else if ["R8", "M8", "R16", "M16"].iter().any(|p| divisor.starts_with(p)) {
         1
     } else {

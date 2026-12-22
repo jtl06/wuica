@@ -99,6 +99,10 @@ pub struct UArchConfig {
     /// cycles for which a uop of the integer divider blocks its port with a 32-bit or 64-bit divisor (`intDividerPortCycles`)
     #[serde(rename = "intDividerPortCycles", default)]
     pub int_divider_port_cycles: i64,
+    /// if not empty, instead of `intDividerPortCycles`: these cycles for a divisor of 8 or 16, of 32 and of 64 bits (0: a normal uop); the
+    /// uop that uses the divider is then one of the uops of the divider's port (`intDividerPortCyclesBySize`)
+    #[serde(rename = "intDividerPortCyclesBySize", default)]
+    pub int_divider_port_cycles_by_size: Vec<i64>,
     /// ADC and SBB with a memory destination and a register source: uop 1 adds the loaded value and the register; uop 2 adds the carry and
     /// writes the store data; the uops of the store follow; uop 3 is the last one, has the inputs of uop 2 and writes the flags
     /// (`adcMemLateCarry`)
