@@ -265,6 +265,13 @@ pub struct UArchConfig {
     /// read-modify-writes; and CMOVcc from memory (`twoSlotIndexedMem`)
     #[serde(rename = "twoSlotIndexedMem", default)]
     pub two_slot_indexed_mem: bool,
+    /// if != 0: the entries of the load queue. A load takes one at issue and frees it `loadQueueHold` cycles after its micro-op was
+    /// dispatched to a port (one more for an address that `complexAddressLoadDelay` delays); an issue group with more loads than
+    /// free entries waits as a whole (`loadQueueSize`)
+    #[serde(rename = "loadQueueSize", default)]
+    pub load_queue_size: i64,
+    #[serde(rename = "loadQueueHold", default)]
+    pub load_queue_hold: i64,
     /// if not empty: a micro-op whose ports are all load ports gets the one used least so far in its issue group, without regard to
     /// the micro-ops that already wait; this port wins a tie, then the one not used for the longest time (`aguGroupPort`)
     #[serde(rename = "aguGroupPort", default)]

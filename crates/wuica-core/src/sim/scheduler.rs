@@ -75,6 +75,9 @@ pub(crate) struct Scheduler {
     /// `aguGroupPort`: the preferred load port, and the uops of the current issue group on each port
     agu_first: usize,
     agu_in_group: Vec<i64>,
+    /// `loadQueueSize`: the entries in use, and the cycles in which those of the dispatched loads are freed
+    pub(crate) load_queue_used: i64,
+    pub(crate) load_queue_free: BinaryHeap<Reverse<i64>>,
     uops_ready_in_cycle: CycleBuckets,
     /// uops not yet added to uopsReadyInCycle (in order)
     non_ready_uops: Vec<u32>,
@@ -270,6 +273,8 @@ impl Scheduler {
             agu_mask: (0..n_ports).filter(|&p| cfg.load_ports.as_bytes().contains(&prep.ports[p])).map(|p| 1u32 << p).sum(),
             agu_first: (0..n_ports).find(|&p| cfg.agu_group_port.as_bytes().first() == Some(&prep.ports[p])).unwrap_or(usize::MAX),
             agu_in_group: vec![0; n_ports],
+            load_queue_used: 0,
+            load_queue_free: BinaryHeap::new(),
             uops_ready_in_cycle: CycleBuckets::new(),
             non_ready_uops: Vec::new(),
             non_ready_uops_spare: Vec::new(),
@@ -635,6 +640,11 @@ impl<'a> Sim<'a> {
             }
             // also added to pendingUops (in processPendingUops)
             uops_dispatched.push(u);
+            if cfg.load_queue_size != 0 && self.prep.props[self.uops[u as usize].prop as usize].has(pf::LOAD) {
+                let m = self.prep.props[self.uops[u as usize].prop as usize].mem_addr;
+                let delay = if m == NONE || !self.prep.mem_addrs[m as usize].is_complex() { 0 } else { cfg.complex_address_load_delay };
+                s.load_queue_free.push(Reverse(clock + cfg.load_queue_hold + delay));
+            }
 
             let div_cycles = self.prep.props[self.uops[u as usize].prop as usize].div_cycles;
             if div_cycles != 0 {
@@ -953,6 +963,9 @@ impl<'a> Sim<'a> {
                 }
 
                 let flags = self.prep.props[self.uops[u as usize].prop as usize].flags;
+                if flags & pf::LOAD != 0 && self.cfg.load_queue_size != 0 {
+                    self.sched.load_queue_used += 1;
+                }
                 if flags & pf::FIRST != 0 {
                     if flags & pf::STORE_SERIALIZING != 0 {
                         self.sched.pending_store_fence_uops.push_back(u);

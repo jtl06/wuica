@@ -637,7 +637,7 @@ impl<'a> Sim<'a> {
     pub(crate) fn front_end_cycle(&mut self, clock: i64) -> Result<(), SimError> {
         let mut issue_uops = std::mem::take(&mut self.fe.issue_uops);
         issue_uops.clear();
-        if !self.rob_is_full() && !self.scheduler_is_full() {
+        if !self.rob_is_full() && !self.scheduler_is_full() && !self.load_queue_is_full(clock) {
             self.renamer_cycle(&mut issue_uops)?;
         }
         if self.issue_log.is_some() {

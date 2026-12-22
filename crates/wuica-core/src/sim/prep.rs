@@ -75,6 +75,13 @@ pub(crate) struct MemAddrInfo {
     pub disp: Option<i64>,
 }
 
+impl MemAddrInfo {
+    /// an address that `complexAddressLoadDelay` delays
+    pub fn is_complex(&self) -> bool {
+        self.index.is_some() && (self.scale.is_some_and(|s| s > 1) || (self.base.is_some() && self.disp.is_some_and(|d| d != 0)))
+    }
+}
+
 /// whether a MOV from memory writes an 8- or 16-bit register
 fn is_narrow_load(s: &str) -> bool {
     s.contains("R8") || s.contains("R16")

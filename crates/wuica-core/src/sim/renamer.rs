@@ -1,5 +1,6 @@
 //! `Renamer`, `StoreBufferEntry`, and `AbstractValueGenerator` (from `utils.py`).
 
+use std::cmp::Reverse;
 use super::store_search::{CanonicalStores, StoreOrder};
 use super::prep::{inf, pf, AvKind, Key, MemAddrInfo, KEY_NONE, NONE};
 use super::idx;
@@ -621,6 +622,33 @@ impl<'a> Sim<'a> {
     fn first_instr_info(&self, lam: u32) -> Option<&crate::sim::prep::InstrInfo> {
         let prop = &self.prep.props[self.uops[self.lams[lam as usize].first_uop as usize].prop as usize];
         prop.has(pf::FIRST).then(|| &self.prep.info[prop.instr as usize])
+    }
+
+    /// whether the next issue group has more loads than the load queue has free entries (`loadQueueSize`): then the whole group
+    /// waits
+    pub(crate) fn load_queue_is_full(&mut self, clock: i64) -> bool {
+        let cfg = self.cfg;
+        if cfg.load_queue_size == 0 {
+            return false;
+        }
+        while self.sched.load_queue_free.peek().is_some_and(|&Reverse(c)| c <= clock) {
+            self.sched.load_queue_free.pop();
+            self.sched.load_queue_used -= 1;
+        }
+        let (mut n_slots, mut n_mem_ops, mut n_loads) = (0, 0, 0);
+        for i in 0..self.idq.len() {
+            let lam = self.idq[i];
+            let l = &self.lams[lam as usize];
+            let (first, n_uops, n_fused) = (l.first_uop, l.n_uops, l.n_fused_uops);
+            if self.group_is_full(lam, n_slots, n_mem_ops) {
+                break;
+            }
+            n_slots += n_fused as i64 + self.extra_issue_slots(lam);
+            n_mem_ops += self.lam_mem_ops(lam);
+            n_loads +=
+                (first..first + n_uops).filter(|&u| self.prep.props[self.uops[u as usize].prop as usize].has(pf::LOAD)).count() as i64;
+        }
+        n_loads != 0 && self.sched.load_queue_used + n_loads > cfg.load_queue_size
     }
 
     /// `twoSlotIndexedMem`: the issue slots of a laminated uop besides those of its fused uops
