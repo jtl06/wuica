@@ -591,6 +591,8 @@ impl<'a> Sim<'a> {
         let active_cycle = self.rn.renamer_active_cycle;
 
         debug_assert!(renamer_uops.is_empty());
+        // the entries of the IDQ that are issued in this cycle (without merge uops)
+        let mut n_entries: i64 = 0;
         while let Some(&lam) = self.idq.front() {
             let first_unfused_uop = self.lams[lam as usize].first_uop;
             let prop = &self.prep.props[self.uops[first_unfused_uop as usize].prop as usize];
@@ -631,6 +633,10 @@ impl<'a> Sim<'a> {
             if renamer_uops.len() as i64 + fused_uops.len() as i64 > cfg.issue_width {
                 break;
             }
+            if cfg.unlaminated_start_entries != 0 && fused_uops.len() > 1 && n_entries >= cfg.unlaminated_start_entries {
+                break; // unlaminatedStartEntries
+            }
+            n_entries += 1;
             renamer_uops.extend(fused_uops);
             self.idq.pop_front();
         }

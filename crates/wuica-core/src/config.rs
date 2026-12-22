@@ -363,6 +363,10 @@ pub struct UArchConfig {
     /// for this many cycles (`foldedShiftPortCycles`)
     #[serde(rename = "foldedShiftPortCycles", default)]
     pub folded_shift_port_cycles: i64,
+    /// if > 0: a laminated uop of several fused-domain uops is only issued as one of the first this many entries of the instruction
+    /// queue that are issued in a cycle; otherwise it starts the next issue group (`unlaminatedStartEntries`)
+    #[serde(rename = "unlaminatedStartEntries", default)]
+    pub unlaminated_start_entries: i64,
     /// read only by the reference's `convertXML.py`, which synthesizes the ports of the instruction table from these rules (ADL-E;
     /// kept so that a configuration is written back as it was read; `gmPortTable`)
     #[serde(rename = "gmPortTable", default, skip_serializing_if = "Option::is_none")]
