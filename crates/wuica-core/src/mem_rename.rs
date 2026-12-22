@@ -14,6 +14,8 @@ enum AddressForms {
     NoIndexedRmw,
     /// 'baseDisp': only a base register and a displacement, in the load and in the store
     BaseDisp,
+    /// 'noIndex': a base register and a displacement or only a displacement (not relative to RIP), in the load and in the store
+    NoIndex,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -27,11 +29,16 @@ fn is_base_disp(m: &MemAddr) -> bool {
     m.index.is_none() && m.base.as_deref().is_some_and(|b| b != "RIP")
 }
 
+fn has_no_index(m: &MemAddr) -> bool {
+    m.index.is_none() && m.base.as_deref() != Some("RIP")
+}
+
 impl RenameConditions {
     pub fn new(config: &UArchConfig) -> RenameConditions {
         RenameConditions {
             forms: match config.mem_renaming_address_forms.as_str() {
                 "baseDisp" => AddressForms::BaseDisp,
+                "noIndex" => AddressForms::NoIndex,
                 "noIndexedRMW" => AddressForms::NoIndexedRmw,
                 _ => AddressForms::All,
             },
@@ -51,12 +58,17 @@ impl RenameConditions {
             AddressForms::All => true,
             AddressForms::NoIndexedRmw => load.output_mem_operands.is_empty() || address.index.is_none(),
             AddressForms::BaseDisp => is_base_disp(address),
+            AddressForms::NoIndex => has_no_index(address),
         }
     }
 
     /// whether the address form lets the loads of a store be renamed
     pub fn store_form_allowed(&self, address: &MemAddr) -> bool {
-        self.forms != AddressForms::BaseDisp || is_base_disp(address)
+        match self.forms {
+            AddressForms::BaseDisp => is_base_disp(address),
+            AddressForms::NoIndex => has_no_index(address),
+            _ => true,
+        }
     }
 
     /// `is_latest_store`: the store instruction was not executed again between the store and the load; `n_stores_between`: the number of
