@@ -1291,7 +1291,7 @@ impl<'a> Sim<'a> {
             let ren_in_start = idx(self.ren_lists.len());
             let (in_start, n_in) = self.prep.props[prop_id].in_keys;
             // foldedInputs: a register whose value was computed by the renamer, read by an instruction that gets it later
-            let fold_delay = self.prep.props[prop_id].has(pf::FOLD_SHIFT) && self.cfg.folded_shift_delay != 0;
+            let late_register = self.prep.props[prop_id].fold_delay;
             let mut folded_in = 0u32;
             for i in in_start..in_start + n_in {
                 let k = &self.prep.in_key_list[i as usize];
@@ -1309,7 +1309,7 @@ impl<'a> Sim<'a> {
                     );
                     ren_op
                 } else {
-                    if fold_delay && self.rn.folded_width[key as usize].is_some() && i - in_start < 32 {
+                    if late_register && self.rn.folded_width[key as usize].is_some() && i - in_start < 32 {
                         folded_in |= 1 << (i - in_start);
                     }
                     self.rename_dict_setdefault(key).renamed_op

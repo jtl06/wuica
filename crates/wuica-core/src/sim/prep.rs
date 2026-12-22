@@ -221,6 +221,8 @@ pub(crate) struct PropInfo {
     pub budget128: (i64, bool),
     /// whether an input can have a bypass delay (`getReadyForDispatchCycle`: the parameters with "Bypass" in their names)
     pub bypass: bool,
+    /// gets a value computed by the renamer `foldedShiftDelay` cycles later: the uops of shifts and rotates that neither load nor store
+    pub fold_delay: bool,
     /// see `vecMemBudget`
     pub budget: BudgetCost,
     /// its dispatch has a further effect (`Sim::dispatch_effects`)
@@ -1379,6 +1381,7 @@ impl Prep {
                 wb_gpr_lat,
                 budget128: if has_store { budget128(config, instr, p) } else { (0, false) },
                 bypass: false,
+                fold_delay: config.folded_shift_delay != 0 && flags & (pf::LOAD | pf::STORE) == 0 && flags & pf::FOLD_SHIFT != 0,
                 budget: budget_cost(config, &instr.instr_str, flags, p.div_cycles, wb_lat, only_p015),
                 dispatch_effects: (p.is_load_uop && config.load_queue_size != 0)
                     || (p.is_load_uop && config.split_load_cycles != 0 && instr.split_load_pattern.is_some())
@@ -1471,6 +1474,7 @@ impl Prep {
                 wb_gpr_lat: 1,
                 budget128: (0, false),
                 bypass: false,
+                fold_delay: false,
                 budget: budget_cost(config, &instr.instr_str, ss_flags, 0, 1, alu_mask != 0 && alu_mask & !p015 == 0),
                 dispatch_effects: !config.queue_binding.is_empty(),
                 no_fp_entry: false,
