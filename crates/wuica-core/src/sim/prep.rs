@@ -625,6 +625,8 @@ pub(crate) struct InstrInfo {
     pub microcode_dispatch: (i64, i64),
     /// `unsplitPairs`: the instruction has two issue slots, which are taken in the same cycle
     pub is_unsplit_pair: bool,
+    /// XCHG of two registers without a uop: they swap their renamed operands
+    pub swaps_names: bool,
     /// a widening multiply (`extraUops`), an instruction with FP micro-ops that reads no general-purpose register, or one with more ALU
     /// micro-ops than issue slots (BSF): its ALU micro-ops (other than those of ALU1) stand for result slots or for lost cycles and have no
     /// place in an integer queue (`queueBinding`)
@@ -1636,6 +1638,7 @@ impl Prep {
                 gpr_to_vec: (config.gpr_to_vec_one_per_cycle || config.gpr_to_vec_no_fp_entry) && moves_gpr_to_vec(list, instr),
                 has_unqueued_uops: !config.queue_binding.is_empty() && has_unqueued_uops(config, list, instr),
                 is_unsplit_pair: config.unsplit_pairs && instr.retire_slots == 2 && instr.uops_ms == 0,
+                swaps_names: s.starts_with("XCHG (") && instr.uops == 0 && out_regs.len() == 2 && out_regs[0].0 != out_regs[1].0,
                 op_cache_two_slots: super::op_cache::takes_two_slots(list, instr),
                 op_cache_miss_fields: super::op_cache::fields(instr),
                 n_available_simple_decoders: instr.n_available_simple_decoders,

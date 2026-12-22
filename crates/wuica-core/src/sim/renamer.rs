@@ -1254,6 +1254,8 @@ impl<'a> Sim<'a> {
                 }
             }
             self.uops[u as usize].n_out = (idx(self.ren_lists.len()) - ren_out_start) as u16;
+        } else if self.prep.info[ii].swaps_names {
+            self.swap_names(ii);
         } else {
             // e.g., xor rax, rax
             let (out_start, n_out) = self.prep.info[ii].out_regs;
@@ -1327,5 +1329,33 @@ impl<'a> Sim<'a> {
             self.rn.cur_instr_rnd_rename_dict.clear();
         }
         Ok(())
+    }
+
+    /// XCHG without a uop: the two registers change places; a value is ready when it was before
+    #[inline(never)]
+    fn swap_names(&mut self, ii: usize) {
+        let out_start = self.prep.info[ii].out_regs.0;
+        let [a, b] = [0, 1].map(|i| self.prep.out_reg_list[out_start as usize + i].0);
+        for (to, from) in [(a, b), (b, a)] {
+            let entry = self.rename_dict_setdefault(from);
+            let entry = RenameDictEntry { renamed_op: entry.renamed_op, renamed_by_elim_32bit_move: false };
+            dict_set(&mut self.rn.cur_instr_rnd_rename_dict, to, entry);
+            if let Some(w) = self.rn.folded_width[from as usize] {
+                dict_set(&mut self.rn.cur_instr_folded_width, to, w);
+            }
+            let v = self.rn.abs_val_gen.get_abstract_value_for_reg(from);
+            dict_set(&mut self.rn.abs_val_gen.cur_instr_rnd_abstract_value_dict, to, v);
+        }
+        // (the registers that share a renamed operand after eliminated moves)
+        for e in &mut self.rn.multi_use_gpr_dict {
+            let has = |k: Key| e.1.as_slice().contains(&k);
+            let (old, new) = match (has(a), has(b)) {
+                (true, false) => (a, b),
+                (false, true) => (b, a),
+                _ => continue,
+            };
+            e.1.retain(|&k| k != old);
+            e.1.push(new);
+        }
     }
 }
