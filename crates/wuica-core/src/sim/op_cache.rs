@@ -9,7 +9,6 @@ use super::prep::inf;
 use super::Sim;
 use crate::model::{Instr, InstrList, Operand};
 use crate::x64::{canonical_reg_cow, is_gp_reg};
-use std::collections::{BTreeMap, HashMap};
 
 /// The state of the front end for a loop that does not fit.
 #[derive(Default)]
@@ -60,30 +59,29 @@ pub(super) fn fields(instr: &Instr) -> i64 {
     }
 }
 
-/// `opCacheMissPoints` for the entries of an iteration: (set, index of the first instruction).
-fn miss_points(entries: &[(i64, i64)], ways: usize, fill_entries: i64) -> Vec<Option<i64>> {
-    // for each set: the entries that it holds, least recently used first
-    let mut cache: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
-    let mut demand: BTreeMap<i64, usize> = BTreeMap::new();
+/// `opCacheMissPoints` for the entries of an iteration: (set, index of the first instruction), with sets below `sets`.
+fn miss_points(entries: &[(usize, i64)], sets: usize, ways: usize, fill_entries: i64) -> Vec<Option<i64>> {
+    let mut demand = vec![0usize; sets];
     for &(set, _) in entries {
-        cache.entry(set).or_default();
-        *demand.entry(set).or_default() += 1;
+        demand[set] += 1;
     }
-    if demand.values().all(|&n| n <= ways) {
+    if demand.iter().all(|&n| n <= ways) {
         return Vec::new();
     }
+    // for each set: the entries that it holds, least recently used first
+    let mut cache: Vec<Vec<i64>> = vec![Vec::new(); sets];
     let mut points = Vec::new();
-    let mut seen: HashMap<Vec<Vec<i64>>, usize> = HashMap::new();
+    // the states before each iteration (a pattern has about 20 at most: compared one by one)
+    let mut seen: Vec<Vec<Vec<i64>>> = Vec::new();
     loop {
-        let state: Vec<Vec<i64>> = cache.values().cloned().collect();
-        if let Some(&first) = seen.get(&state) {
+        if let Some(first) = seen.iter().position(|s| *s == cache) {
             return points.split_off(first);
         }
-        seen.insert(state, points.len());
+        seen.push(cache.clone());
         let mut point = None;
         let mut n_fills = 0;
         for &(set, i) in entries {
-            let held = cache.get_mut(&set).expect("every set has a list");
+            let held = &mut cache[set];
             let hit = held.iter().position(|&e| e == i);
             if hit.is_none() && point.is_none() {
                 point = Some(i);
@@ -114,7 +112,7 @@ impl Sim<'_> {
         }
         self.fe.op_cache_round = self.new_round();
         let (first, end) = self.fe.op_cache_round;
-        let mut entries: Vec<(i64, i64)> = Vec::new();
+        let mut entries: Vec<(usize, i64)> = Vec::new();
         let (mut cur_slots, mut cur_fields) = (0, 0);
         for inst in first..end {
             let info = &self.prep.info[self.inst_instr(inst)];
@@ -129,14 +127,14 @@ impl Sim<'_> {
             // each two fields beyond 4 cost one slot
             let extra_slots = (cur_fields + fields - 4 + 1).div_euclid(2).max(0);
             if entries.is_empty() || cur_slots + slots + extra_slots > self.cfg.op_cache_entry_ops {
-                entries.push((self.inst_addr(inst).div_euclid(64).rem_euclid(sets), (inst - first) as i64));
+                entries.push((self.inst_addr(inst).div_euclid(64).rem_euclid(sets) as usize, (inst - first) as i64));
                 (cur_slots, cur_fields) = (0, 0);
             }
             cur_slots += slots;
             cur_fields += fields;
         }
         let miss = &mut self.fe.op_cache_miss;
-        miss.points = miss_points(&entries, self.cfg.op_cache_ways.max(0) as usize, self.cfg.op_cache_fill_entries);
+        miss.points = miss_points(&entries, sets as usize, self.cfg.op_cache_ways.max(0) as usize, self.cfg.op_cache_fill_entries);
         miss.hits = miss.points.first().copied().flatten();
     }
 
