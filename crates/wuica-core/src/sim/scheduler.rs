@@ -473,6 +473,8 @@ impl<'a> Sim<'a> {
         let port4 = p4 as usize;
         let mut uops_dispatched = std::mem::take(&mut self.sched.uops_dispatched_spare);
         uops_dispatched.clear();
+        // (in a cycle without a ready uop only the budgets change: long idle stretches are common in blocks that wait for one slow uop)
+        let idle = self.sched.ready_div_uops.is_empty() && self.sched.ready_queue[..self.n_ports].iter().all(|q| q.is_empty());
         // vecMemBudget: loads and stores before the operations (which wait for what is left), each by the age of the oldest ready uop
         let use_budget = self.prep.uses_budget;
         let mut budgets = self.sched.budgets;
@@ -481,6 +483,8 @@ impl<'a> Sim<'a> {
             for b in &mut budgets {
                 *b = (*b + cfg.vec_mem_budget).min(cfg.vec_mem_budget_cap);
             }
+        }
+        if use_budget && !idle {
             let key = |p: u8| (self.prep.p015 >> p & 1, self.sched.ready_queue[p as usize].peek().map_or(0, |&Reverse(u)| u));
             for i in 0..self.n_ports {
                 // (insertion sort of the few ports; stable)
@@ -497,7 +501,7 @@ impl<'a> Sim<'a> {
             waits_for.map_or(true, |a| budgets[a as usize] > 0)
         };
         let mut gpr_reads_left = cfg.gpr_read_ports;
-        for i in 0..self.n_ports {
+        for i in 0..if idle { 0 } else { self.n_ports } {
             let port = if use_budget { port_order[i] } else { self.sched.dispatch_order[i] } as usize;
             if applicable & (1 << port) == 0 {
                 continue;
