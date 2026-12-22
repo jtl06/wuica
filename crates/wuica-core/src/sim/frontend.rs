@@ -1062,7 +1062,7 @@ impl<'a> Sim<'a> {
     /// `FrontEnd.addStackSyncUop`
     fn add_stack_sync_uop(&mut self, clock: i64, uop: u32) {
         let prop = &self.prep.props[self.uops[uop as usize].prop as usize];
-        if !prop.has(pf::FIRST) {
+        if !prop.has(pf::FIRST) || self.cfg.no_stack_sync_uops {
             return;
         }
         let ii = prop.instr as usize;

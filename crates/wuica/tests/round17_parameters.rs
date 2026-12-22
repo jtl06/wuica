@@ -84,6 +84,7 @@ const CASES: &[(&str, &str, &str, &str, &str, Change)] = &[
     ("ICX", "microcodeAfterOddCycles", r#"true"#, r#"{}"#, "4d85ff62d27d28c4cc48ffc975f2", Slower),
     ("ICX", "intDividerPortCyclesBySize", r#"[0, 0, 1]"#, r#"{"intDividerPort": "1"}"#, "c4e27940c949f7fac4e27940c948ffc975ee", Slower),
     ("ICX", "mulHighSecondUop", r#"true"#, r#"{"RSWidth": 24}"#, "c44293f6e6480fa4d8054883c305c44293f6e64883c3054883c30548ffc975e0", Faster),
+    ("ZEN3", "noStackSyncUops", r#"true"#, r#"{}"#, "41544989e1415c4989e048ffc975f1", Faster),
 ];
 
 fn root() -> &'static str {

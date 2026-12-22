@@ -481,6 +481,9 @@ pub struct UArchConfig {
     /// (`gprToVecNoFpEntry`)
     #[serde(rename = "gprToVecNoFpEntry", default)]
     pub gpr_to_vec_no_fp_entry: bool,
+    /// AMD, if true: an instruction that reads RSP behind PUSH, POP, CALL or RET gets no stack-synchronization uop (`noStackSyncUops`)
+    #[serde(rename = "noStackSyncUops", default)]
+    pub no_stack_sync_uops: bool,
     /// AMD, if not empty: the integer micro-ops of an issue group are bound to the four queues of `schedulerQueues` together, by the
     /// number of entries that each queue had some cycles earlier, at most one ALU micro-op per queue and cycle; see `sim::queue_binding`
     /// (`queueBinding`: lag in cycles, micro-ops that may wait for a queue before the issue stops, entries of a queue)
@@ -800,7 +803,8 @@ pub(crate) mod tests {
             "microcodeExtraCycles": [], "lsdStackAndHigh8": false, "memRenamingNotFromVector": false, "storeForwardEarly": false,
             "foldedDelayInstrs": [], "foldedFlagDelay": 0, "foldedStoreDataDelay": 0, "memRenamingFoldedOnlyMov": false,
             "adcMemLateCarry": false, "fmaUnitBudget": [], "accessBudget": [], "accessWeights": [], "retireDelay": 0,
-            "microcodeAfterOddCycles": false, "intDividerPortCyclesBySize": [], "mulHighSecondUop": false
+            "microcodeAfterOddCycles": false, "intDividerPortCyclesBySize": [], "mulHighSecondUop": false,
+            "noStackSyncUops": false
         });
         for (name, value) in first.as_object().unwrap().iter().chain(second.as_object().unwrap()) {
             assert_eq!(config.get(name), Some(value), "{name}");
