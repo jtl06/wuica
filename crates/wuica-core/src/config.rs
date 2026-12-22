@@ -92,6 +92,13 @@ pub struct UArchConfig {
     pub fusible_ports: String,
     #[serde(rename = "dividerPort")]
     pub divider_port: String,
+    /// if not empty: DIV and IDIV use an integer divider behind this port, which is separate from the divider behind `dividerPort`
+    /// (`intDividerPort`)
+    #[serde(rename = "intDividerPort", default)]
+    pub int_divider_port: String,
+    /// cycles for which a uop of the integer divider blocks its port with a 32-bit or 64-bit divisor (`intDividerPortCycles`)
+    #[serde(rename = "intDividerPortCycles", default)]
+    pub int_divider_port_cycles: i64,
     #[serde(rename = "loadLatency")]
     pub load_latency: i64,
     #[serde(rename = "portNames")]

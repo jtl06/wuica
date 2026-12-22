@@ -32,6 +32,8 @@ struct PortNames {
     p9: u8,
     /// `dividerPort`
     divider: u8,
+    /// `intDividerPort`
+    int_divider: u8,
     /// `secondTakenBranchPort`
     second_taken_branch: u8,
     /// '0', '1', '5'
@@ -64,6 +66,10 @@ pub(crate) struct Scheduler {
     /// heaps of uop indices
     ready_queue: Vec<BinaryHeap<Reverse<u32>>>,
     ready_div_uops: BinaryHeap<Reverse<u32>>,
+    /// the uops that wait for the integer divider, and the cycle in which it is free again (`intDividerPort`)
+    ready_int_div_uops: BinaryHeap<Reverse<u32>>,
+    int_div_free: i64,
+    int_div_port_free: i64,
     /// the port indices in the order in which `dispatchUops` visits them: of the ports, or with `gprReadPorts` by their kind (not used
     /// with the budget, which has its own order)
     dispatch_order: Vec<u8>,
@@ -226,6 +232,7 @@ impl Scheduler {
             p7: idx(b'7'),
             p8: idx(b'8'),
             p9: idx(b'9'),
+            int_divider: if cfg.int_divider_port.len() == 1 { idx(cfg.int_divider_port.as_bytes()[0]) } else { NO_PORT },
             divider: if cfg.divider_port.len() == 1 { idx(cfg.divider_port.as_bytes()[0]) } else { NO_PORT },
             second_taken_branch: match cfg.second_taken_branch_port.as_deref().map(str::as_bytes) {
                 Some(&[c]) => idx(c),
@@ -273,6 +280,9 @@ impl Scheduler {
             uops_dispatched_in_prev_cycle: Vec::new(),
             ready_queue: (0..n_ports).map(|_| BinaryHeap::new()).collect(),
             ready_div_uops: BinaryHeap::new(),
+            ready_int_div_uops: BinaryHeap::new(),
+            int_div_free: i64::MIN,
+            int_div_port_free: i64::MIN,
             dispatch_order,
             port_last_assigned: vec![-1; n_ports],
             n_ports_assigned: 0,
@@ -362,7 +372,9 @@ impl<'a> Sim<'a> {
                 let (u, next) = self.sched.uops_ready_in_cycle.next(node);
                 node = next;
                 let uop = &self.uops[u as usize];
-                if self.prep.props[uop.prop as usize].div_cycles != 0 {
+                if self.prep.props[uop.prop as usize].int_div != 0 {
+                    self.sched.ready_int_div_uops.push(Reverse(u));
+                } else if self.prep.props[uop.prop as usize].div_cycles != 0 {
                     self.sched.ready_div_uops.push(Reverse(u));
                 } else {
                     let port = uop.actual_port;
@@ -504,11 +516,14 @@ impl<'a> Sim<'a> {
         }
 
         let divider_port = self.sched.names.divider as usize;
+        let int_divider_port = self.sched.names.int_divider as usize;
         let port4 = p4 as usize;
         let mut uops_dispatched = std::mem::take(&mut self.sched.uops_dispatched_spare);
         uops_dispatched.clear();
         // (in a cycle without a ready uop only the budgets change: long idle stretches are common in blocks that wait for one slow uop)
-        let idle = self.sched.ready_div_uops.is_empty() && self.sched.ready_queue[..self.n_ports].iter().all(|q| q.is_empty());
+        let idle = self.sched.ready_div_uops.is_empty()
+            && self.sched.ready_int_div_uops.is_empty()
+            && self.sched.ready_queue[..self.n_ports].iter().all(|q| q.is_empty());
         // vecMemBudget: loads and stores before the operations (which wait for what is left), each by the age of the oldest ready uop
         let use_budget = self.prep.uses_budget;
         let mut budgets = self.sched.budgets;
@@ -549,6 +564,17 @@ impl<'a> Sim<'a> {
                     }
                 }
             }
+            let mut use_int_div_queue = false;
+            if port == int_divider_port {
+                if clock < s.int_div_port_free {
+                    continue;
+                }
+                if clock >= s.int_div_free {
+                    if let Some(&Reverse(div)) = s.ready_int_div_uops.peek() {
+                        use_int_div_queue = s.ready_queue[port].peek().map_or(true, |&Reverse(u)| div < u);
+                    }
+                }
+            }
             // (a port is only blocked with slow256BitMemAcc, splitLoadCycles, foldedShiftPortCycles or a TP key named after it)
             if (cfg.slow_256bit_mem_acc || cfg.split_load_cycles != 0 || cfg.folded_shift_port_cycles != 0 || self.prep.tp_key_blocks_port)
                 && s.blocked_resources[1 + port] != 0.0
@@ -564,7 +590,11 @@ impl<'a> Sim<'a> {
             };
             if cfg.gpr_read_ports != 0 && self.sched.wb_slot[port] == NONE {
                 let s = &self.sched;
-                let queue = if use_div_queue { &s.ready_div_uops } else { &s.ready_queue[port] };
+                let queue = match (use_int_div_queue, use_div_queue) {
+                    (true, _) => &s.ready_int_div_uops,
+                    (_, true) => &s.ready_div_uops,
+                    _ => &s.ready_queue[port],
+                };
                 let Some(&Reverse(u)) = queue.peek() else { continue };
                 let n = self.n_gpr_reads(u, clock);
                 if n > gpr_reads_left {
@@ -573,7 +603,11 @@ impl<'a> Sim<'a> {
                 gpr_reads_left -= n;
             }
             let s = &mut self.sched;
-            let queue = if use_div_queue { &mut s.ready_div_uops } else { &mut s.ready_queue[port] };
+            let queue = match (use_int_div_queue, use_div_queue) {
+                (true, _) => &mut s.ready_int_div_uops,
+                (_, true) => &mut s.ready_div_uops,
+                _ => &mut s.ready_queue[port],
+            };
             let wb = s.wb_slot[port];
             let u = if wb == NONE && !use_budget {
                 let Some(Reverse(u)) = queue.pop() else { continue };
@@ -685,7 +719,11 @@ impl<'a> Sim<'a> {
             }
 
             let div_cycles = self.prep.props[self.uops[u as usize].prop as usize].div_cycles;
-            if div_cycles != 0 {
+            let int_div = self.prep.props[self.uops[u as usize].prop as usize].int_div;
+            if int_div != 0 {
+                s.int_div_free = clock + div_cycles;
+                s.int_div_port_free = clock + int_div;
+            } else if div_cycles != 0 {
                 s.blocked_resources[RES_DIV] += div_cycles as f64;
                 s.mark_blocked(RES_DIV);
             }

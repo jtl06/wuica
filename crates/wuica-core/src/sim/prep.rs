@@ -201,6 +201,8 @@ pub(crate) struct PropInfo {
     /// `instr.TP` (if `FIRST_TP`)
     pub tp: f64,
     pub div_cycles: i64,
+    /// if not 0: the uop uses the integer divider (`intDividerPort`) and blocks its port for this number of cycles
+    pub int_div: i64,
     pub forward_delay: i64,
     pub forward_fail_delay: i64,
     /// `memAddr`: index into `Prep::mem_addrs` or NONE
@@ -738,6 +740,18 @@ fn instr_prop_flags(instr: &Instr, flags: u32) -> u32 {
     f | partial_forward_kind(&instr.instr_str)
 }
 
+/// `intDividerPort`: the cycles for which a uop of the integer divider blocks its port (one for 8-bit and 16-bit divisors); 0 for all other uops
+fn int_div(cfg: &UArchConfig, instr_str: &str, div_cycles: i64) -> i64 {
+    let Some(divisor) = instr_str.strip_prefix('I').unwrap_or(instr_str).strip_prefix("DIV (") else { return 0 };
+    if div_cycles == 0 || cfg.int_divider_port.is_empty() {
+        0
+    } else if ["R8", "M8", "R16", "M16"].iter().any(|p| divisor.starts_with(p)) {
+        1
+    } else {
+        cfg.int_divider_port_cycles.max(1)
+    }
+}
+
 /// whether a load of the instruction can get some bytes from a store and the others from the cache (`storeForwardPartialDelay`):
 /// [`pf::PARTIAL_GPR`], [`pf::PARTIAL_XMM`] or 0
 fn partial_forward_kind(s: &str) -> u32 {
@@ -1049,6 +1063,7 @@ impl Prep {
                 tp_res: res as u32,
                 tp: instr.tp.unwrap_or(0.0),
                 div_cycles: p.div_cycles,
+                int_div: int_div(config, &instr.instr_str, p.div_cycles),
                 forward_delay: p.forward_delay,
                 forward_fail_delay: p.forward_fail_delay,
                 mem_addr,
@@ -1130,6 +1145,7 @@ impl Prep {
                 tp_res: res as u32,
                 tp: instr.tp.unwrap_or(0.0),
                 div_cycles: 0,
+                int_div: 0,
                 forward_delay: 0,
                 forward_fail_delay: 0,
                 mem_addr: NONE,
