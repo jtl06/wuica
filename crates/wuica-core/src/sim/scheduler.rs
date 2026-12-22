@@ -1444,7 +1444,9 @@ impl<'a> Sim<'a> {
                         }
                     }
                     if let Some(costs) = &costs {
-                        let class = self.vec_value_class(r);
+                        let ii = self.prep.props[self.uops[u as usize].prop as usize].instr as usize;
+                        let zero_live_in = self.ren_ops[r as usize].uop == NONE && self.prep.info[ii].zero_live_in;
+                        let class = if zero_live_in { vc::ZERO } else { self.vec_value_class(r) };
                         if class == vc::LOAD {
                             load_cycle = load_cycle.max(c + costs[class as usize]);
                             continue;

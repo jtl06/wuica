@@ -539,6 +539,8 @@ pub(crate) struct InstrInfo {
     pub vec_class: (u8, u8),
     /// has a vector destination
     pub vec_out: bool,
+    /// one of `zeroLiveInOperands`
+    pub zero_live_in: bool,
     /// the old value of the vector destination counts for `vecBypassCosts` (not for the variable blends of two uops)
     pub old_dest_counts: bool,
 }
@@ -1272,6 +1274,7 @@ impl Prep {
             info.push(InstrInfo {
                 vec_class,
                 vec_out: s.split_once(" (").is_some_and(|(m, ops)| !m.contains("TEST") && ops.starts_with(['X', 'Y', 'Z'])),
+                zero_live_in: vec_class.1 != vr::NONE && config.zero_live_in_operands.iter().any(|x| x == bare_mnemonic(s)),
                 old_dest_counts: vec_class.1 != vr::NONE && !bare_mnemonic(s).starts_with("BLENDV") && !bare_mnemonic(s).starts_with("PBLENDV"),
                 flags,
                 len: (instr.opcode.len() / 2) as i64,

@@ -400,6 +400,10 @@ pub struct UArchConfig {
     /// entry; a result of the multiply-add unit or an AES round arrives one cycle earlier than its latency says
     #[serde(rename = "vecBypassCosts", default, skip_serializing_if = "Option::is_none")]
     pub vec_bypass_costs: Option<[[i64; 6]; 7]>,
+    /// instructions (first words without a leading V) whose vector source that the code never writes is taken to be set by a zeroing
+    /// idiom before it (`zeroLiveInOperands`)
+    #[serde(rename = "zeroLiveInOperands", default, skip_serializing_if = "Vec::is_empty")]
+    pub zero_live_in_operands: Vec<String>,
     /// only results of different classes conflict: FMA (VFM..., VFNM...) and other uops (`wbFmaOnly`)
     #[serde(rename = "wbFmaOnly", default)]
     pub wb_fma_only: bool,
