@@ -45,6 +45,7 @@ pub struct UArchConfig {
     pub n_decoders: i64,
     #[serde(rename = "preDecodeWidth")]
     pub pre_decode_width: i64,
+    /// 16, or 32: the predecoder gets 32-byte blocks (only with a `DSBBlockSize` of 64)
     #[serde(rename = "preDecodeBlockSize")]
     pub pre_decode_block_size: i64,
     #[serde(rename = "predecodeDecodeDelay")]
