@@ -275,6 +275,14 @@ pub struct UArchConfig {
     /// load (`storeForwardFailInterval`)
     #[serde(rename = "storeForwardFailInterval", default)]
     pub store_forward_fail_interval: i64,
+    /// (visible, latency, repeat): if set, a load whose forwarding fails waits until the youngest store that wrote some of its bytes is
+    /// written to the cache, and `storeForwardFailInterval` is not used. The stores are written to the cache in program order after they
+    /// retire: one per cycle, or two neighbors to one line. A load dispatched `visible` or more cycles after that write takes its normal
+    /// latency. The value of one dispatched before is ready `latency` cycles after the write, but no earlier than `repeat` cycles
+    /// after it would have been ready without the store, and no earlier than `storeForwardDelay` + `storeForwardFailDelay` cycles after
+    /// the data of the store (`storeForwardFailCommit`)
+    #[serde(rename = "storeForwardFailCommit", default)]
+    pub store_forward_fail_commit: Option<(i64, i64, i64)>,
     /// if set: the ports of conditional and unconditional branches (their uops without a memory port), replacing those of the
     /// instruction data (`branchPorts`)
     #[serde(rename = "branchPorts", default)]

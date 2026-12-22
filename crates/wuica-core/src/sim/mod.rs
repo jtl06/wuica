@@ -622,6 +622,19 @@ impl<'a> Sim<'a> {
         let ready;
         if is_load && sbe != NONE {
             let sb = &self.rn.sbes[sbe as usize];
+            if let (Some((visible, latency, repeat)), true) = (self.cfg.store_forward_fail_commit, self.uops[u].forward_fails) {
+                let mut ready = dispatched + lat;
+                    let waits_for = sbe;
+                if waits_for != NONE {
+                    let sb = &self.rn.sbes[waits_for as usize];
+                    let (true, Some(d)) = (sb.written != UNSET, sb.data_ready_cycle) else { return None };
+                    if dispatched < sb.written + visible {
+                        ready = ready.max(dispatched + lat + repeat).max(sb.written + latency).max(d + forward_delay + forward_fail_delay);
+                    }
+                }
+                self.ren_ops[ren_op as usize].ready = ready;
+                return Some(ready);
+            }
             let (Some(a), Some(d)) = (sb.address_ready_cycle, sb.data_ready_cycle) else { return None };
             let mut mem_ready = a.max(d) + forward_delay;
             if self.uops[u].forward_fails {

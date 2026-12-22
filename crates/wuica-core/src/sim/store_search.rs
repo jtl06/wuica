@@ -299,6 +299,15 @@ impl CanonicalStores {
         }
         found
     }
+
+    /// calls `f(store buffer entry, distance)` for the most recent store to each address `from` to `to` - 1 bytes after that of a load or
+    /// store uop, in no particular order (`storeForwardFailCommit`)
+    pub fn for_stores_from(&mut self, prop: usize, from: i64, to: i64, mut f: impl FnMut(u32, i64)) {
+        let operand = self.operands[prop] as usize;
+        let mut address = self.addresses.address(operand);
+        address.offset = address.offset.wrapping_add(from as u64);
+        self.stores.for_range(address, (to - from) as u64, &mut self.cursors[operand], |i, &mut sbe| f(sbe, from + i as i64));
+    }
 }
 
 /// What `mayBeMemRenamed` asks about the loads and stores (`memRenamingAddressForms`, `memRenamingLatestStore`,

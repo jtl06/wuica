@@ -1402,6 +1402,16 @@ impl<'a> Sim<'a> {
                 self.fused[fused as usize].retired = clock;
                 self.fused[fused as usize].retire_idx = n_retired_in_same_cycle;
                 n_retired_in_same_cycle += 1;
+                if self.cfg.store_forward_fail_commit.is_some() {
+                    for u in self.fused[fused as usize].unfused_uops() {
+                        let uop = &self.uops[u as usize];
+                        let store_data = self.prep.props[uop.prop as usize].has(pf::STORE_DATA);
+                        if store_data && self.rn.sbes[uop.store_buffer_entry as usize].written == super::UNSET {
+                            let sbe = uop.store_buffer_entry;
+                            self.write_store(clock, sbe);
+                        }
+                    }
+                }
                 if self.regs.enabled {
                     // (the kinds counted when the uop was issued: eliminated and the properties do not change after that)
                     let (v, g) = self.reg_kinds(fused);

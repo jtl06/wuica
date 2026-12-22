@@ -91,6 +91,8 @@ pub(crate) struct StoreBufferEntry {
     /// `seq`: the order of the stores (`storeForwardOverlap`, `canonicalAddresses` or `memRenamingRulesForAll`; 0 for stores without
     /// an address or without one of the parameters)
     pub seq: u64,
+    /// `storeForwardFailCommit`: the cycle in which the store is written to the cache (UNSET: not known yet)
+    pub written: i64,
 }
 
 /// `storeBufferByBase` (`storeForwardOverlap`): (base, index, scale) -> {displacement: store buffer entry}. Each (base, index,
@@ -320,6 +322,8 @@ pub(crate) struct Renamer {
     /// `failSerial[0]`: the ready cycle of the last load whose forwarding failed (`storeForwardFailInterval`; the uops that share the
     /// cell are those with `forward_fails`, if the interval is not 0)
     pub fail_serial_last: Option<i64>,
+    /// `storeForwardFailCommit`: the store written to the cache last, and whether the next one can be written in the same cycle
+    pub last_written: Option<(u32, bool)>,
 }
 
 impl Renamer {
@@ -373,6 +377,7 @@ impl Renamer {
             canonical: None,
             store_order: None,
             fail_serial_last: None,
+            last_written: None,
         }
     }
 }
@@ -591,6 +596,70 @@ impl<'a> Sim<'a> {
             }
         }
         (sbe, overlap_offset, renaming_allowed)
+    }
+
+    /// calls `f(store, distance)` for the most recent store to each address `from` to `to` - 1 bytes after that of a load or store
+    #[inline(never)]
+    fn for_stores_from(&mut self, prop_id: usize, mem_addr_id: u32, mem_addr: &MemAddrInfo, from: i64, to: i64, mut f: impl FnMut(u32, i64)) {
+        if let (Some(canonical), true) = (self.rn.canonical.as_mut(), self.prep.props[prop_id].has(pf::TRACKED)) {
+            canonical.for_stores_from(prop_id, from, to, f);
+            return;
+        }
+        let key = self.get_store_buffer_key(mem_addr_id, Some(mem_addr));
+        let Some(k) = self.rn.addrs.values[key as usize] else { return };
+        let sb = &self.rn.stores_by_base;
+        let Some(&g) = sb.groups.get(&(k.0, k.1, k.2)) else { return };
+        let mut n = sb.heads[g as usize];
+        while n != NONE {
+            let (ds, e, next) = sb.nodes[n as usize];
+            let distance = ds - k.3.unwrap_or(0);
+            if (from..to).contains(&distance) {
+                f(e, distance);
+            }
+            n = next;
+        }
+    }
+
+    /// `storeForwardFailCommit`: the youngest store that begins after the first byte of a load and before its end (NONE: none)
+    fn find_store_inside(&mut self, prop_id: usize, mem_addr_id: u32, mem_addr: &MemAddrInfo, width: Option<i64>) -> u32 {
+        let bytes = width.unwrap_or(0) / 8;
+        let mut found = NONE;
+        if bytes > 1 {
+            self.for_stores_from(prop_id, mem_addr_id, mem_addr, 1, bytes, |e, _| {
+                if found == NONE || e > found {
+                    found = e;
+                }
+            });
+        }
+        found
+    }
+
+    /// `storeForwardFailCommit`: a store retires in cycle `clock`; when it is written to the cache
+    pub(crate) fn write_store(&mut self, clock: i64, sbe: u32) {
+        let mut written = clock;
+        let mut pairs = true;
+        if let Some((last, last_pairs)) = self.rn.last_written {
+            let last_cycle = self.rn.sbes[last as usize].written;
+            if clock <= last_cycle {
+                let line = |s: u32| self.rn.addrs.values[self.rn.sbes[s as usize].abstract_address as usize];
+                let same_line = match (line(last), line(sbe)) {
+                    // (as for the store ports)
+                    (Some(a), Some(b)) => {
+                        (a.0, a.1, a.2) == (b.0, b.1, b.2) && (a.3.unwrap_or(0) - b.3.unwrap_or(0)).abs() < 64
+                    }
+                    _ => false,
+                };
+                if last_pairs && same_line {
+                    written = last_cycle;
+                    pairs = false;
+                } else {
+                    written = last_cycle + 1;
+                    pairs = true;
+                }
+            }
+        }
+        self.rn.sbes[sbe as usize].written = written;
+        self.rn.last_written = Some((sbe, pairs));
     }
 
     /// the renamed operand that the store-data uops of a store read (NONE: none, or more than one)
@@ -901,6 +970,7 @@ impl<'a> Sim<'a> {
                     uops: SmallU32List::default(),
                     address_ready_cycle: None,
                     data_ready_cycle: None,
+                    written: UNSET,
                     width: instr_mem_width,
                     renamable: true,
                     seq: 0,
@@ -986,10 +1056,16 @@ impl<'a> Sim<'a> {
                 } else {
                     self.find_store(prop_id, mem_addr_id, &mem_addr)
                 };
+                let inner = if cfg.store_forward_fail_commit.is_some() { self.find_store_inside(prop_id, mem_addr_id, &mem_addr, instr_mem_width) } else { NONE };
                 let uop = &mut self.uops[u as usize];
                 uop.lat_reduced_due_to_fast_ptr_chasing = lat_reduced;
                 uop.store_buffer_entry = sbe;
-                if sbe != NONE {
+                if inner != NONE && (sbe == NONE || inner > sbe) {
+                    // the youngest store does not have the first byte of the load
+                    uop.store_buffer_entry = inner;
+                    uop.forward_fails = true;
+                    uop.mem_renaming_blocked = true;
+                } else if sbe != NONE {
                     let sb = &self.rn.sbes[sbe as usize];
                     let load_width = instr_mem_width.unwrap_or(0);
                     if sb.width.is_some_and(|w| w != 0 && load_width > w - 8 * overlap_offset) {
