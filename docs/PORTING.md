@@ -776,7 +776,7 @@ both made by `tools/gen_model_r17_rest_cases.py UICA_DIR OUT_DIR`, each case in 
 another result with the parameters `against`; there `extraUops` stands for ZEN3's table without the extra uops of one kind. The boundary
 file has 3,680 cases, in one section per change: loops at both sides of each edge (the number of uops on ALU1 and on the
 other ALUs, one move more or less than multiplies, loops of 1 to 76 uops), other options, and on other CPUs. `gprReadPorts`,
-which no configuration sets, alone and together with ADL-P's `vecMemBudget` (section `both`), and `zeroLatencyDestNotRead` in ICX are only tested here. With each of the 38 deliberate changes of the port in `tools/r17_rest_breaks/` the tests fail.
+which no configuration sets, alone and together with ADL-P's `vecMemBudget` (section `both`), and `zeroLatencyDestNotRead` in ICX are only tested here. With each of the 39 deliberate changes of the port in `tools/r17_rest_breaks/` the tests fail.
 
 `tools/export_data.py --with CHANGE` applies the two proposed changes of ICX's table; with
 both, the table is equal by value to the one that the patched `convertXML.py` makes.
@@ -1031,6 +1031,11 @@ run it under `perfq ssh aethia --mode shared --resumable`. A rerun with the same
   16209): `canonicalAddresses` ZEN3 4,213, ICX 3,488, ADL-P 4,118, ADL-E 3,894; `memRenamingLatestStore` ZEN3 42, ADL-P 133, ADL-E 106;
   `memRenamingAddressForms` ADL-P 626, ADL-E 237; `memRenamingMaxStores` ZEN3 264; `memRenamingRulesForAll` ZEN3 212.
   `canonicalMatchRenamed` has its default on every CPU, so only `wuica:model_r16` tests it.
+- Model round 17, all parts together (`model-r17-all`, reference `912906a`): 45,000 cases, each `same`, no finding: ZEN3 8,000 (seeds 17501, 17511) and
+  7,000 with the small op cache (17507, 17517), ADL-P 8,000 (17502, 17512), 5,000 with the small uop cache and no loop buffer (17508, 17518) and 3,000 with
+  `gprReadPorts` 6 (17506: 1,798 reach it), ADL-E 5,000 (17503, 17513), ICX 5,000 (17504, 17514) and 3,000 with `gprReadPorts` 8 and `zeroLatencyDestNotRead`
+  (17505: 746 and 211 reach them), SKL 1,000 (17519). Of 1,500 more blocks with 256-bit uops that wait for the budget next to uops that read registers
+  (ADL-P, `gprReadPorts` 4), all are the same, and 555 change if the read check looks at the uop that goes instead of the oldest.
 - Model round 17, ADL-P and ADL-E (`model-r17-adlp`, reference `d93f763`): 16,000 cases, each `same`, no finding:
   ADL-P 9,000 (seeds 17101, 17104), ADL-P with a uop cache of 2 sets and 2 ways and no loop buffer, on both sides, 5,000
   (17102, 17105; most blocks then use the predecoder), ADL-E 1,000 (17103), ICX 1,000 (17106).

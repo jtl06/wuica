@@ -39,6 +39,7 @@ BREAKS = {
  'G2-no-waiter': (PREP, ' || (config.vec_mem_budget != 0 && config.gpr_read_ports != 0)', '', "without a uop that waits for an account, the budget's order is left out"),
  'G3-kind': (SCHED, 'port_order[j] = i as u8;', 'port_order[j] = self.sched.dispatch_order[i];', 'the kinds of the ports are mixed up'),
  'G4-chosen': (SCHED, 'let n = self.n_gpr_reads(u, clock);', 'let n = if use_budget && !may_dispatch(&self.prep, &self.uops, &budgets, u) { 0 } else { self.n_gpr_reads(u, clock) };', 'a uop that waits for its account is not counted'),
+ 'G5-goes': (SCHED, 'let n = self.n_gpr_reads(u, clock);', 'let u = if use_budget { queue.iter().map(|&Reverse(x)| x).filter(|&x| may_dispatch(&self.prep, &self.uops, &budgets, x)).min().unwrap_or(u) } else { u };\n                let n = self.n_gpr_reads(u, clock);', 'the uop that goes counts, not the oldest'),
  # zeroLatencyDestNotRead (the parameter of ADL-P and ADL-E, with the forms that only ICX has)
  'U1-read': (BUILD, "            && !rw(d, inp_n).contains('R')\n            && !outs", '            && !outs', 'operands that are read too'),
  'U2-mask': (BUILD, "            && !merges_under_mask(&entry.string)\n", '', 'forms that merge under a mask too'),
