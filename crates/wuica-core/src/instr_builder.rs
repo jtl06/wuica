@@ -1944,6 +1944,9 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
             store_uop_props.push(props);
         }
 
+        // adcMemLateCarry: the uop that is issued behind those of the store
+        let mut flags_uop = None;
+
         if !non_mem_pcs.is_empty() {
             let all = |ins: &[OpId], outs: &[OpId], value: i64| ins.iter().all(|&i| outs.iter().all(|&o| lat(i, o) == Some(value)));
             if instr.mem_addr_operands.is_empty()
@@ -2091,6 +2094,33 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
                 let mut base_uop_prop = uop_properties(ports(non_mem_pcs[0]), base_input_operands, non_mem_output_operands);
                 base_uop_prop.latencies = base_uop_latencies;
                 base_uop_prop.div_cycles = instr.div_cycles;
+                // adcMemLateCarry
+                if config.adc_mem_late_carry
+                    && matches!(instr.instr_str.split(' ').next(), Some("ADC" | "SBB"))
+                    && !instr.input_reg_operands.is_empty()
+                    && load_pseudo_ops.len() == 1
+                    && store_pseudo_ops.len() == 1
+                    && before.len() + after.len() == 2
+                {
+                    // the first uop has the port combination with the most ports
+                    let mut pcs: Vec<_> = non_mem_pcs.to_vec();
+                    pcs.sort_by_key(|&pc| std::cmp::Reverse(ports(pc).map_or(0, |p| p.len())));
+                    let sum = new_operand(operands, Operand::Pseudo);
+                    let mut first_inputs = instr.input_reg_operands.clone();
+                    first_inputs.extend(&load_pseudo_ops);
+                    let mut first = uop_properties(ports(pcs[0]), first_inputs, vec![sum]);
+                    // a high-byte register (R8h) is read one cycle later
+                    first.latencies = vec![(sum, 1 + i64::from(instr.instr_str.contains("R8h")))];
+                    let mut inputs = instr.input_flag_operands.clone();
+                    inputs.push(sum);
+                    let mut flags = uop_properties(ports(pcs[2]), inputs.clone(), arch_output_operands.clone());
+                    flags.latencies = arch_output_operands.iter().map(|&o| (o, 1)).collect();
+                    flags_uop = Some(flags);
+                    base_uop_prop = uop_properties(ports(pcs[1]), inputs, store_pseudo_ops.clone());
+                    base_uop_prop.latencies = store_pseudo_ops.iter().map(|&o| (o, 1)).collect();
+                    before = vec![first];
+                    after.clear();
+                }
                 non_mem_uop_props.extend(before.into_iter().rev());
                 non_mem_uop_props.push_back(base_uop_prop);
                 non_mem_uop_props.extend(after);
@@ -2101,6 +2131,7 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
         let mut list = load_uop_props;
         list.extend(non_mem_uop_props);
         list.extend(store_uop_props);
+        list.extend(flags_uop);
 
         for _ in 0..(instr.retire_slots - list.len() as i64) {
             list.push(uop_properties(None, Vec::new(), Vec::new()));
