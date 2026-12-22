@@ -182,6 +182,12 @@ The reference commit whose model and data are shipped is recorded once, in `ci/d
 - The settings that change a result and are not at their default (alignment offset, simple front end, no micro-fusion, no
   macro-fusion) each have a tag next to the headline, in A–B at the start of its second line; a click sets it back
   (`settingTags` in `web/js/app.js`, `settingButtons` in `web/js/render.js`, `tests-js/web_setting_tags_browser.mjs`).
+- Why a port of the trace was idle in a cycle (`web/js/trace-idle.js`, the tooltip of the port rows): from the uops in the
+  scheduler then that were later dispatched on that port (the simulator assigns the port at issue on every CPU): waiting
+  for operands (for the oldest, the input that finished last), in the issue → dispatch delay, ready but held by the port
+  (divider, write-back conflict, a split or 256-bit access, a second store to another line), or none. Ready uops that this
+  port could have taken but that were assigned to a busy one are named with that port. Outside the log, and where a uop
+  without a logged dispatch may belong to the port, nothing is said (`tests-js/web_trace_idle.mjs`).
 - Copying as text (`web/js/copy-view.js`): a control at the end of the tab row copies the shown view as Markdown
   (Shift+click CSV, Alt+click JSON where the view has them; the key `c` does the same), and one next to the headline
   copies the whole result. The text comes from each view's model through `web/js/markdown.js` (shared with the npm

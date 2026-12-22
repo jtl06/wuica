@@ -29,6 +29,9 @@ What changed for a user of the page, the npm package and the API. The model's hi
   chain, a line says that rounding can change.
 - **Model settings that are on show next to the result.** `simple front end`, `no micro-fusion` and `no macro-fusion` have a
   tag like the alignment offset's, in single mode and in A–B; a click turns the setting off.
+- **The trace says why a port was idle.** The tooltip of an idle cycle in the port rows says what the port waited for: how
+  many uops, the oldest one and the instruction its operand comes from; the fixed delay from issue to dispatch; a busy
+  divider or another limit of the port; or that nothing was waiting for it.
 - **A chain through memory is named.** When a loop's throughput is set by a value that goes through memory from one iteration
   to the next (a store that a later load reads), the report has a `Memory chain:` line with its cycles per iteration, the
   address and the instructions on it. uiCA's own lines are unchanged. It is also in `insights.memoryChains` (`-json`, the

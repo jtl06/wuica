@@ -243,6 +243,22 @@ try {
     await sleep(150);
     const gst = await page.eval(`${HELPERS} return tip();`);
     check(gs.groups < gs.ports && new RegExp('^' + gs.group + ' \\(\\d+ of \\d+ busy\\), cycle ' + gs.c).test(gst.text) && !/none busy/.test(gst.text), 'the compact strip: fewer rows than ports; hovering names how many of the group are busy, and with what', JSON.stringify([gst.text.slice(0, 120), gs]));
+    // an idle cycle: the reason, from the model (trace-idle.js), of the group; of a partly busy one after what is busy
+    const IDLE = `const { idleText } = await import(performance.getEntriesByType('resource').map((r) => r.name).find((n) => /trace-idle[^/]*\\.js/.test(n)));`;
+    const at = async (find) => {
+      const q = await page.eval(`${HELPERS} ${IDLE} const v = viewer(), m = v.model; ${find}`);
+      if (!q) return null;
+      await page.cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x: q.x, y: q.y });
+      await sleep(150);
+      return { ...q, tip: await page.eval(`${HELPERS} const t = document.querySelector('.trace-tip'); return { hidden: t.hidden, lines: [...t.querySelectorAll('p')].map((p) => p.textContent) };`) };
+    };
+    const inView = `const b = v.canvas.getBoundingClientRect(), xOf = (c) => b.left + v.x(c) + v.scale / 2, seen = (c) => v.x(c) > v.G + 2 && xOf(c) < Math.min(b.right, innerWidth) - 4;`;
+    for (const [what, cond] of [['idle', 'busy === 0'], ['partly busy', 'busy > 0 && busy < g.ports.length']]) {
+      const q = await at(`${inView} for (let c = v.c0; c <= v.c1; c++) for (const [k, g] of v.groups.entries()) {
+        const idle = g.ports.map((p) => p.i).filter((p) => m.dispatchedAt[p][c] < 0), busy = g.ports.length - idle.length, text = idle.length ? idleText(m, idle, c) : null;
+        if (${cond} && seen(c) && text && /operands/.test(text)) return { x: xOf(c), y: b.top + 18 + k * 9 + 4, want: text, busy }; } return null;`);
+      check(q && !q.tip.hidden && q.tip.lines.at(-1) === (q.busy ? `idle: ${q.want}` : q.want) && q.tip.lines.length === (q.busy ? 3 : 2), `the compact strip, a group ${what}: the reason`, JSON.stringify(q));
+    }
     // "all ports": a row per port, as before
     const ps = await page.eval(`${HELPERS}
       [...document.querySelectorAll('.trace-toggle')].find((b) => b.textContent === 'all ports').click(); await wait(50);
@@ -254,6 +270,8 @@ try {
     await sleep(150);
     const pst = await page.eval(`${HELPERS} return tip();`);
     check(pst.text.startsWith(`${ps.port}, cycle ${ps.c}`) && pst.key === pt.key, 'hovering the port strip names the dispatched uop', JSON.stringify([pst.text.slice(0, 80), ps]));
+    const pi = await at(`${inView} for (let c = v.c0; c <= v.c1; c++) for (const [k, p] of v.ports.entries()) { const text = idleText(m, [p.i], c); if (seen(c) && text && /operands/.test(text)) return { x: xOf(c), y: b.top + 18 + k * 9 + 4, want: text, head: p.name + ', cycle ' + c }; } return null;`);
+    check(pi && !pi.tip.hidden && JSON.stringify(pi.tip.lines) === JSON.stringify([pi.head, pi.want]), 'one port, an idle cycle: the reason', JSON.stringify(pi));
     await page.cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
 
     // zoom, range, table, theme, re-render

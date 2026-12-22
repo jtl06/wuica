@@ -16,6 +16,7 @@
 // cut off by the end of the simulation.
 
 import { ISSUE_H, issueLog, issueShare, drawIssueStrip, issueText } from './trace-issue.js'; // the issue strip (details)
+import { idleText, portHolds } from './trace-idle.js'; // why a port was idle (its tooltip)
 import { attachRange } from './trace-range-view.js'; // a cycle range for the bound view (viewer.ext: its hooks)
 import { setCopy, waitCopy } from './copy-view.js';
 import { traceRange } from './markdown.js';
@@ -1460,8 +1461,9 @@ export class Viewer {
       if (g && c >= this.c0 && c <= this.c1 && c >= 0 && c < this.model.nCycles) {
         this.portHover = [g, c];
         const busy = g.ports.map((p) => [p, this.model.dispatchedAt[p.i][c]]).filter(([, u]) => u >= 0);
-        const text = busy.length ? busy.map(([p, u]) => `${p.short}: ${uopLabel(this.model, u)}`).join(' · ') : 'none busy';
-        this.setActive(-1, { x, y, textTip: [`${g.name} (${busy.length} of ${g.ports.length} busy), cycle ${c}`, text] });
+        const idle = busy.length < g.ports.length ? idleText(this.model, g.ports.map((p) => p.i).filter((p) => this.model.dispatchedAt[p][c] < 0), c) : null;
+        const text = busy.length ? [busy.map(([p, u]) => `${p.short}: ${uopLabel(this.model, u)}`).join(' · '), idle && `idle: ${idle}`] : [idle ?? 'none busy'];
+        this.setActive(-1, { x, y, textTip: [`${g.name} (${busy.length} of ${g.ports.length} busy), cycle ${c}`, ...text.filter(Boolean)] });
         this.paint();
         return;
       }
@@ -1604,7 +1606,7 @@ export class Viewer {
     const tip = this.tip;
     tip.replaceChildren();
     if (at?.textTip) {
-      tip.append(el('p', { class: 'tt-head', text: at.textTip[0] }), el('p', { class: 'tt-sub', text: at.textTip[1] }));
+      tip.append(el('p', { class: 'tt-head', text: at.textTip[0] }), ...at.textTip.slice(1).map((text) => el('p', { class: 'tt-sub', text })));
       tip.dataset.key = ''; this.placeTip(at); tip.hidden = false; return;
     }
     if (at?.issueCycle) {
@@ -1614,7 +1616,7 @@ export class Viewer {
     if (at?.portCycle) {
       const [p, c, u] = at.portCycle;
       tip.append(el('p', { class: 'tt-head', text: `${p.name}, cycle ${c}` }));
-      if (u < 0) tip.append(el('p', { class: 'tt-sub', text: 'no uop dispatched' }));
+      if (u < 0) tip.append(el('p', { class: 'tt-sub', text: idleText(m, [p.i], c) ?? 'no uop dispatched' }));
       else tip.append(el('p', { class: 'tt-sub', text: `dispatched: ${uopLabel(m, u)} (iteration ${m.uops[u].rnd})${this.rowSet.has(u) ? '' : ', not shown'}` }));
       if (r < 0) { tip.dataset.key = ''; this.placeTip(at); tip.hidden = false; return; }
     }
@@ -1707,6 +1709,7 @@ export async function loadTrace(side, { analyze, config = (_side) => null, trace
     if (!res || res.error) throw new Error(`The trace could not be made: ${res?.error ?? 'no response'}`);
     if (!made.model) throw new Error('The analyzer returned no trace.');
     made.model.issue = issueLog(res.details ?? null);
+    made.model.holds = portHolds(cfg0);
     applyShownLabels(made.model, r?.rows, side.shown);
     return { model: made.model, buildMs: made.model.buildMs ?? 0 };
   }
@@ -1722,6 +1725,7 @@ export async function loadTrace(side, { analyze, config = (_side) => null, trace
   let model;
   try { model = buildModel(trace, { portNames: cfg?.portNames ?? null, retireWidth: cfg?.retireWidth ?? null, issueDispatchDelay: cfg?.issueDispatchDelay ?? null }); } catch (e) { throw new Error(`The trace could not be read: ${e?.message ?? e}`); }
   model.issue = issueLog(details);
+  model.holds = portHolds(cfg);
   applyShownLabels(model, r?.rows, side.shown);
   return { model, buildMs: performance.now() - t0 };
 }
