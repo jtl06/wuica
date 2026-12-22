@@ -5,6 +5,7 @@ use super::prep::{inf, pf, AvKind, Key, MemAddrInfo, KEY_NONE, NONE};
 use super::idx;
 use super::{crash, FxHashMap, InitPolicy, RenamedOperand, SFused, SLam, Sim, SimError, READY_UNSET, UNSET};
 use crate::config::Slots;
+use crate::fasthash::LookupMap;
 use crate::model::InstrList;
 
 /// `AbstractValue`
@@ -269,7 +270,7 @@ pub(crate) struct Renamer {
     rename_dict: Vec<Option<RenameDictEntry>>,
     // renamed operands written by the current instruction
     cur_instr_rnd_rename_dict: Vec<(Key, RenameDictEntry)>,
-    cur_instr_pseudo_op_dict: Vec<(u32, u32)>,
+    cur_instr_pseudo_op_dict: PseudoOps,
     n_gpr_move_elim_in_cycle: CycleCounter,
     /// renamed operand -> registers
     multi_use_gpr_dict: Vec<(u32, SmallKeys)>,
@@ -329,7 +330,7 @@ impl Renamer {
             abs_val_gen: g,
             rename_dict: vec![None; n_keys],
             cur_instr_rnd_rename_dict: Vec::new(),
-            cur_instr_pseudo_op_dict: Vec::new(),
+            cur_instr_pseudo_op_dict: PseudoOps::default(),
             n_gpr_move_elim_in_cycle: CycleCounter::new(window),
             multi_use_gpr_dict: Vec::new(),
             multi_use_gpr_dict_use_in_cycle: CycleCounter::new(window),
@@ -392,6 +393,55 @@ impl CycleCounter {
             debug_assert!(cycle >= self.n - self.len);
             self.ring[(cycle & (self.len - 1)) as usize]
         }
+    }
+}
+
+/// `curInstrPseudoOpDict`: pseudo operand -> renamed operand. A list for most instructions; a microcoded one with
+/// thousands of uops also gets a hash map, since each of its uops looks up an operand.
+#[derive(Default)]
+struct PseudoOps {
+    list: Vec<(u32, u32)>,
+    /// (all entries of `list`, if there are more than `MAX_LIST`; otherwise empty)
+    map: LookupMap<u32, u32>,
+}
+
+impl PseudoOps {
+    const MAX_LIST: usize = 32;
+
+    #[inline]
+    fn get(&self, op: u32) -> Option<u32> {
+        if self.list.len() > Self::MAX_LIST {
+            return self.map.get(&op).copied();
+        }
+        self.list.iter().find(|e| e.0 == op).map(|e| e.1)
+    }
+
+    #[inline]
+    fn set(&mut self, op: u32, ren_op: u32) {
+        if self.list.len() >= Self::MAX_LIST {
+            return self.set_in_map(op, ren_op);
+        }
+        dict_set(&mut self.list, op, ren_op);
+    }
+
+    #[inline(never)]
+    fn set_in_map(&mut self, op: u32, ren_op: u32) {
+        if self.list.len() == Self::MAX_LIST {
+            for &(op, ren_op) in &self.list {
+                self.map.insert(op, ren_op);
+            }
+        }
+        // (the list only counts the entries now; an operand that is set twice counts twice)
+        self.list.push((op, ren_op));
+        self.map.insert(op, ren_op);
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        if self.list.len() > Self::MAX_LIST {
+            self.map.clear();
+        }
+        self.list.clear();
     }
 }
 
@@ -863,8 +913,8 @@ impl<'a> Sim<'a> {
                 let k = &self.prep.in_key_list[i as usize];
                 let (op, is_pseudo, key) = (k.op, k.is_pseudo, k.key);
                 let ren_op = if is_pseudo {
-                    match self.rn.cur_instr_pseudo_op_dict.iter().find(|e| e.0 == op) {
-                        Some(e) => e.1,
+                    match self.rn.cur_instr_pseudo_op_dict.get(op) {
+                        Some(ren_op) => ren_op,
                         // unreachable: a pseudo operand is written by an earlier uop of the same instruction; only move
                         // elimination skips a write, and eliminable moves have a single uop (tables)
                         None => return Err(crash("KeyError: curInstrPseudoOpDict")),
@@ -889,7 +939,7 @@ impl<'a> Sim<'a> {
                 let ren_op = self.new_renamed_operand(u, READY_UNSET, lat);
                 self.ren_lists.push(ren_op);
                 if is_pseudo {
-                    dict_set(&mut self.rn.cur_instr_pseudo_op_dict, op, ren_op);
+                    self.rn.cur_instr_pseudo_op_dict.set(op, ren_op);
                 } else {
                     dict_set(&mut self.rn.cur_instr_rnd_rename_dict, key, RenameDictEntry { renamed_op: ren_op, renamed_by_elim_32bit_move: false });
                     if is_reg {
