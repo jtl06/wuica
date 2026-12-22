@@ -62,6 +62,14 @@ pub fn try_build_instructions(
     if n > max_uops {
         return Err(n);
     }
+    if let Some(rule) = config.store_commit_rule {
+        // (the reference does this at the end of getInstructions; here after the budget)
+        let mut list = InstrList { operands, instrs };
+        if let Some(first) = list.instrs.iter().position(|i| !i.output_mem_operands.is_empty()) {
+            list.instrs[first].store_commit_cycles = crate::store_commit::cycles_per_iteration(&list, rule, alignment_offset);
+        }
+        InstrList { operands, instrs } = list;
+    }
     adjust_latencies_and_add_merge_uops(&mut instrs, &mut operands, config);
     compute_uop_properties(&mut instrs, &mut operands, config);
     Ok(InstrList { operands, instrs })
@@ -501,6 +509,7 @@ fn unknown_instr(d: &DecodedInstr) -> Instr {
         tp_key: TpKey::InstrStr(String::new()),
         op_cache_fields: 0,
         split_load_pattern: None,
+        store_commit_cycles: 0.0,
         is_next_to_last_instr: false,
         is_last_instr: false,
         uop_properties_list: Vec::new(),
@@ -1341,6 +1350,7 @@ fn known_instr(
         tp_key: TpKey::InstrStr(entry.string.clone()),
         op_cache_fields: 0,
         split_load_pattern: None,
+        store_commit_cycles: 0.0,
         is_next_to_last_instr: false,
         is_last_instr: false,
         uop_properties_list: Vec::new(),

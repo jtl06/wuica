@@ -136,11 +136,11 @@ fn mem_addr_of(list: &InstrList, op: OpId) -> &MemAddr {
     }
 }
 
-/// `endAddress` of each instruction, counted from the start of the block
-pub(super) fn end_addresses(list: &InstrList) -> Vec<i64> {
+/// `endAddress` of each instruction, for a block that starts at the address `start`
+pub(super) fn end_addresses(list: &InstrList, start: i64) -> Vec<i64> {
     list.instrs
         .iter()
-        .scan(0, |end, instr| {
+        .scan(start, |end, instr| {
             *end += (instr.opcode.len() / 2) as i64;
             Some(*end)
         })

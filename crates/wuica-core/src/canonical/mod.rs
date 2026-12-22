@@ -11,7 +11,7 @@
 //! - A register only gets the values that can reach an address ([`live_values`]): most instructions of most blocks have no effect.
 //! - Terms are compared by number ([`terms`]), offsets by two residues ([`offset`]).
 //! - The end address of an instruction is counted from the start of the block, not from its alignment offset: only differences
-//!   between code addresses are ever visible.
+//!   between code addresses are ever visible (except to [`crate::store_commit`], which gives the start: [`CanonicalAddresses::with_start`]).
 //!
 //! Nothing here depends on the order of a hash map or on the numbers of the symbols: they are only compared for equality.
 
@@ -262,7 +262,13 @@ impl CanonicalAddresses {
         if operands.iter().all(|o| o.is_store) || !operands.iter().any(|o| o.is_store) {
             return None;
         }
-        let ends = rules::end_addresses(list);
+        Some(Self::with_start(list, operands, init_policy, load_value_numbering, 0))
+    }
+
+    /// The same for any operands (`CanonicalAddresses(...)` of the reference). `start`: the address of the block, for a caller to which
+    /// not only the differences between addresses in the code matter.
+    pub fn with_start(list: &InstrList, operands: &[MemOperand], init_policy: InitPolicy, load_value_numbering: bool, start: i64) -> CanonicalAddresses {
+        let ends = rules::end_addresses(list, start);
         let instrs = &list.instrs;
         let mut others = OtherRegisters::default();
         let sums: Vec<Sum> = operands.iter().map(|o| rules::address(o.mem_addr, ends[o.instr], &instrs[o.instr], o.is_store, &mut others)).collect();
@@ -348,7 +354,7 @@ impl CanonicalAddresses {
                 .collect();
             c.store_cursors = vec![Cursors::NEW; instrs.len()];
         }
-        Some(c)
+        c
     }
 
     fn effect(&mut self, instr: &Instr, uses: &Uses, rule: Option<&Rule>, live: u64, loaded_widths: u8, origins: [Terms; 2]) -> Effect {

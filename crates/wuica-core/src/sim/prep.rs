@@ -147,6 +147,8 @@ pub(crate) mod pf {
     pub const TRACKED: u32 = 1 << 22;
     /// the end of an instruction that changes a register value in `CanonicalAddresses`
     pub const CANONICAL_EFFECT: u32 = 1 << 23;
+    /// `isFirstUopOfInstr and instr.storeCommitCycles`
+    pub const FIRST_STORE_COMMIT: u32 = 1 << 24;
     pub const STORE: u32 = STORE_ADDR | STORE_DATA;
 }
 
@@ -439,6 +441,9 @@ pub(crate) struct Prep {
     /// `int(port, 16)` (-1 for ports that are not hex digits)
     pub port_hex: Vec<i64>,
     pub n_resources: usize,
+    /// index of 'storeCommit' in `blockedResources`, and `storeCommitCycles` of the first store
+    pub store_commit_res: usize,
+    pub store_commit_cycles: f64,
     /// whether the TP key of an instruction is the name of a port's resource ('port' + p), which then also blocks the port
     pub tp_key_blocks_port: bool,
     /// templates for the uops of a new instruction instance: indices are relative to the first uop / fused uop / laminated
@@ -543,6 +548,9 @@ fn instr_prop_flags(instr: &Instr, flags: u32) -> u32 {
     }
     if first && instr.tp.is_some() {
         f |= pf::FIRST_TP;
+    }
+    if first && instr.store_commit_cycles != 0.0 {
+        f |= pf::FIRST_STORE_COMMIT;
     }
     if first && instr.is_serializing_instr {
         f |= pf::FIRST_SERIALIZING;
@@ -706,9 +714,10 @@ impl Prep {
         let rsp = keys.intern("RSP");
         let mut props: Vec<PropInfo> = Vec::new();
         let mut info = Vec::new();
-        // blockedResources: 'div', 'port' + p, and the TP keys
+        // blockedResources: 'div', 'port' + p, 'storeCommit', and the TP keys
+        let store_commit_res = 1 + ports.len();
         let mut tp_res: FxHashMap<&TpKey, usize> = FxHashMap::default();
-        let mut n_resources = 1 + ports.len();
+        let mut n_resources = 1 + store_commit_res;
 
         let mut port_lists: Vec<u8> = Vec::new();
         let mut group_lams: Vec<u32> = Vec::new();
@@ -859,11 +868,14 @@ impl Prep {
         for (ii, instr) in list.instrs.iter().enumerate() {
             let n = tp_res.len();
             let res = *tp_res.entry(&instr.tp_key).or_insert_with(|| {
-                // blockedResources also holds 'div' and 'port' + p: a key of sharedThroughputKeys with one of these names is that
+                // blockedResources also holds 'div', 'port' + p and 'storeCommit': a key of sharedThroughputKeys with one of these names is that
                 // resource (an instruction string never is)
                 if let TpKey::InstrStr(s) = &instr.tp_key {
                     if s == "div" {
                         return RES_DIV;
+                    }
+                    if s == "storeCommit" {
+                        return store_commit_res;
                     }
                     let port = s.strip_prefix("port").filter(|p| p.len() == 1).and_then(|p| ports.iter().position(|&c| c == p.as_bytes()[0]));
                     if let Some(i) = port {
@@ -871,7 +883,7 @@ impl Prep {
                         return 1 + i;
                     }
                 }
-                1 + ports.len() + n
+                1 + store_commit_res + n
             });
             n_resources = n_resources.max(res + 1);
 
@@ -1094,6 +1106,8 @@ impl Prep {
             port_idx,
             port_hex,
             n_resources,
+            store_commit_res,
+            store_commit_cycles: list.instrs.iter().map(|i| i.store_commit_cycles).find(|&c| c != 0.0).unwrap_or(0.0),
             tp_key_blocks_port,
             tmpl_uops: Vec::new(),
             tmpl_fused: Vec::new(),

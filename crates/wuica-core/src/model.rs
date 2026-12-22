@@ -166,6 +166,10 @@ pub struct Instr {
     /// (see `splitLoadCycles`); absent otherwise
     #[serde(rename = "splitLoadPattern", default, skip_serializing_if = "Option::is_none")]
     pub split_load_pattern: Option<Vec<bool>>,
+    /// `storeCommitCycles`: for the first store of a loop, the cycles per iteration that all its stores need (see
+    /// `storeCommitRule`); absent if there is no limit
+    #[serde(rename = "storeCommitCycles", default, skip_serializing_if = "is_zero")]
+    pub store_commit_cycles: f64,
     #[serde(rename = "isNextToLastInstr")]
     pub is_next_to_last_instr: bool,
     #[serde(rename = "isLastInstr")]
@@ -174,6 +178,10 @@ pub struct Instr {
     pub uop_properties_list: Vec<UopProperties>,
     #[serde(rename = "regMergeUopPropertiesList")]
     pub reg_merge_uop_properties_list: Vec<UopProperties>,
+}
+
+fn is_zero(x: &f64) -> bool {
+    *x == 0.0
 }
 
 impl Instr {

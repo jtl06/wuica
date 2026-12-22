@@ -711,6 +711,9 @@ impl<'a> Sim<'a> {
         if is_first && self.sched.blocked_resources[tp_res] >= 1.0 {
             return Ok(false);
         }
+        if flags & pf::FIRST_STORE_COMMIT != 0 && self.sched.blocked_resources[self.prep.store_commit_res] >= 1.0 {
+            return Ok(false);
+        }
 
         let Some(ready_for_dispatch_cycle) = self.get_ready_for_dispatch_cycle(clock, u)? else { return Ok(false) };
 
@@ -720,6 +723,12 @@ impl<'a> Sim<'a> {
         if flags & pf::FIRST_TP != 0 {
             self.sched.blocked_resources[tp_res] += tp;
             self.sched.mark_blocked(tp_res);
+        }
+        if flags & pf::FIRST_STORE_COMMIT != 0 {
+            // unlike TP, this does not delay the retirement of the instruction (stores leave the store queue after they retire)
+            let r = self.prep.store_commit_res;
+            self.sched.blocked_resources[r] += self.prep.store_commit_cycles;
+            self.sched.mark_blocked(r);
         }
         if is_load {
             self.sched.load_uops_since_last_load_fence.push(u);

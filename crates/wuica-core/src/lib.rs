@@ -18,6 +18,7 @@ mod mem_rename;
 pub mod memchain;
 pub mod model;
 pub mod sim;
+mod store_commit;
 mod substr;
 pub mod table_bin;
 pub mod x64;

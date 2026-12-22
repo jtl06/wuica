@@ -129,6 +129,10 @@ pub struct UArchConfig {
     pub vector_store_data_ports: String,
     #[serde(rename = "narrowStorePenalty")]
     pub narrow_store_penalty: i64,
+    /// (block size, unit, window, delay): the cycles per iteration in which the stores of a loop leave the store queue
+    /// (`storeCommitRule`, see [`crate::store_commit`])
+    #[serde(rename = "storeCommitRule", default)]
+    pub store_commit_rule: Option<(i64, i64, i64, i64)>,
     #[serde(rename = "opCacheEntryOps")]
     pub op_cache_entry_ops: i64,
     #[serde(rename = "opCacheMaxFields")]
