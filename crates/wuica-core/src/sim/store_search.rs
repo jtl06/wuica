@@ -37,7 +37,7 @@ struct Append {
     stream: Vec<u32>,
     /// memory operand (store) -> the loads that it may complete (`Append::new`)
     loads: Vec<Vec<u32>>,
-    /// memory operand (load) -> its latest address, until a store writes to it
+    /// memory operand (load) -> its latest address, until a store completes it
     latest: Vec<Option<Address>>,
     /// memory operand (load) -> whether a store has completed it
     appends: Vec<bool>,
@@ -99,8 +99,9 @@ impl Append {
     fn record(&mut self, operand: usize, address: Address, sbe: u32) {
         let mut completes = false;
         for (load, latest) in self.latest.iter_mut().enumerate().filter(|(_, latest)| **latest == Some(address)) {
-            *latest = None;
+            // (another store to this address does not change that the next append store has the same address)
             if self.loads[operand].contains(&(load as u32)) {
+                *latest = None;
                 self.appends[load] = true;
                 completes = true;
             }
