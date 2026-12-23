@@ -659,7 +659,7 @@ impl<'a> Sim<'a> {
         self.rn.sbes[sbe as usize].width.unwrap_or(0) / 8
     }
 
-    /// `storeForwardHiddenStores`: the youngest of `sbe` and the older stores to its address, down to those that are in the cache, that
+    /// `storeForwardHiddenStores`, `storeWriteBuffer`: the youngest of `sbe` and the older stores to its address, down to those that are in the cache, that
     /// writes more than `bytes` bytes (NONE: none)
     fn find_wider_store(&self, sbe: u32, bytes: i64) -> u32 {
         let mut e = sbe;
@@ -672,7 +672,7 @@ impl<'a> Sim<'a> {
         e
     }
 
-    /// `storeForwardHiddenStores`: what the other searches found for a load of `bytes` bytes (the youngest store with its first byte, the
+    /// `storeForwardHiddenStores`, `storeWriteBuffer`: what the other searches found for a load of `bytes` bytes (the youngest store with its first byte, the
     /// distance of the load from the first byte of that store, and the youngest store that begins inside of the load), or a younger store
     /// that they do not see, because a younger one, to the same address, did not write any byte of the load
     #[inline(never)]
@@ -1170,6 +1170,12 @@ impl<'a> Sim<'a> {
                     cfg.store_forward_partial_delay.is_some() || cfg.store_forward_hidden_stores || cfg.store_write_buffer.is_some();
                 if let (true, Some(m)) = (search_behind, &mem_addr) {
                     self.for_stores_from(prop_id, mem_addr_id, m, 0, 1, |e, _| sbe.replaced = e);
+                    if cfg.store_write_buffer.is_some() {
+                        // (this store wrote all bytes of the narrower ones)
+                        while sbe.replaced != NONE && self.store_bytes(sbe.replaced) <= instr_mem_width.unwrap_or(0) / 8 {
+                            sbe.replaced = self.rn.sbes[sbe.replaced as usize].replaced;
+                        }
+                    }
                 }
                 if prop_flags & pf::TRACKED != 0 {
                     self.track_store(prop_id, sbe_id);
@@ -1263,7 +1269,7 @@ impl<'a> Sim<'a> {
                 } else {
                     NONE
                 };
-                if cfg.store_forward_hidden_stores && cfg.store_forward_fail_commit.is_some() {
+                if cfg.store_forward_hidden_stores && cfg.store_forward_fail_commit.is_some() || cfg.store_write_buffer.is_some() {
                     let bytes = instr_mem_width.unwrap_or(0) / 8;
                     (sbe, overlap_offset, inner) = self.find_hidden_store(prop_id, mem_addr_id, &mem_addr, bytes, (sbe, overlap_offset, inner));
                 }
