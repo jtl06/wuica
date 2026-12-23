@@ -247,7 +247,19 @@
     var results = document.getElementById('results');
     if (results) results.dataset.sideView = perSide ? '1' : '';
     var key = (ab ? 'ab:' + side() + ':' : '') + list.map(function (v) { return v.name + (v.details === active ? '+' : '-'); }).join(' ');
-    if (key === lastKey && !force) return;
+    // (a tab's tooltip: its view's summary line, which changes with the result, e.g. bound's next limit)
+    var titleOf = function (v) {
+      var summary = v.details.querySelector(':scope > summary');
+      return (summary ? summary.textContent.replace(/\s+/g, ' ').trim() : v.name) + (ab && !BOTH[v.name] ? ' (of A or B)' : '');
+    };
+    var withKey = function (title, i) { return title + (i < 9 ? ' (' + (i + 1) + ')' : ''); };
+    if (key === lastKey && !force) {
+      list.forEach(function (v, i) {
+        var b = /** @type {HTMLElement | null} */ (strip.querySelector('.view-tab[data-tab="' + v.name + '"]')), title = withKey(titleOf(v), i + 1);
+        if (b && b.title !== title) b.title = title;
+      });
+      return;
+    }
     lastKey = key;
     // (drawn anew: the focus stays on the tab it was on, e.g. one picked by Enter or Space)
     var a = document.activeElement;
@@ -256,8 +268,7 @@
     var first = ab ? { name: 'diff', title: 'the uop tables of A and B, their difference, limits and slots' } : { name: 'table', title: 'uops per instruction' };
     var tabs = [{ name: first.name, title: first.title, on: !active, pick: function () { choose(null); revealSel(); } }];
     list.forEach(function (v) {
-      var summary = v.details.querySelector(':scope > summary');
-      tabs.push({ name: v.name, title: (summary ? summary.textContent.replace(/\s+/g, ' ').trim() : v.name) + (ab && !BOTH[v.name] ? ' (of A or B)' : ''),
+      tabs.push({ name: v.name, title: titleOf(v),
         on: v.details === active, pick: function () { choose(v.name); } });
     });
     tabs.forEach(function (t, i) {
@@ -268,7 +279,7 @@
       b.setAttribute('aria-selected', t.on ? 'true' : 'false');
       b.setAttribute('data-tab', t.name);
       if (i < 9) b.setAttribute('aria-keyshortcuts', String(i + 1));
-      b.title = t.title + (i < 9 ? ' (' + (i + 1) + ')' : '');
+      b.title = withKey(t.title, i);
       b.textContent = t.name;
       b.addEventListener('click', t.pick);
       strip.appendChild(b);
