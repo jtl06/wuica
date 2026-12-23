@@ -93,12 +93,13 @@ export function createInsight(env) {
     label.textContent = parts[0].label;
     row.dataset.reason = parts.map((p) => p.kind).join(',');
     row.classList.toggle('ins-chain-row', parts.some((p) => p.chain));
+    if (parts.length === 1 && parts[0].title) row.title = parts[0].title; else row.removeAttribute('title');
     reason.chain = null;
     let before = 0; // the characters before the chain
     field.replaceChildren(...parts.map((p, k) => {
       const lead = k ? [' · ', h('span', { class: 'k', text: p.label }), ' '] : [];
       before += k ? p.label.length + 4 : 0;
-      const box = h('span', { class: p.chain ? 'ins-chain' : `ins-why${p.warn ? ' caveat' : ''}${p.pending ? ' hint' : ''}`, title: p.title },
+      const box = h('span', { class: p.chain ? 'ins-chain' : `ins-why${p.warn ? ' caveat' : ''}${p.pending ? ' hint' : ''}`, title: parts.length > 1 ? p.title : null },
         p.code ? h('span', { class: 'ins-step', text: p.code }) : null, p.code ? ' ' : null, p.text ?? null);
       if (p.chain) reason.chain = { part: p, box }; else before += box.textContent.length;
       return h('span', { class: 'ins-part' }, lead, box);
