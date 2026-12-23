@@ -837,6 +837,9 @@ pub fn simulate_with_issue_log(list: &InstrList, config: &UArchConfig, uarch: &U
     simulate_impl(list, config, uarch, options, true)
 }
 
+/// a simulation that takes longer fails
+const MAX_CYCLES: i64 = 100_000_000;
+
 fn simulate_impl(list: &InstrList, config: &UArchConfig, uarch: &UArch, options: &SimOptions, log_issue: bool) -> Result<SimResult, SimError> {
     if config.simple_port_assignment {
         return Err(SimError::Unsupported("configurations with simplePortAssignment".to_string()));
@@ -930,8 +933,10 @@ fn simulate_impl(list: &InstrList, config: &UArchConfig, uarch: &UArch, options:
         if rnd >= min_iterations && clock > options.min_cycles {
             break;
         }
-        clock += 1;
-        if clock > 100_000_000 {
+        // (the cycle after `min_cycles` is simulated: the simulation may end with it)
+        let last = if rnd >= min_iterations { options.min_cycles } else { MAX_CYCLES };
+        clock += 1 + sim.skip_idle_cycles(clock, last);
+        if clock > MAX_CYCLES {
             return Err(SimError::InvalidInput("the simulation does not terminate".to_string()));
         }
     }

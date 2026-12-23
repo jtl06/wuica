@@ -116,6 +116,8 @@ pub(crate) struct Scheduler {
     /// the resources that may be non-zero (each once): the others stay 0 in updateBlockedResources
     blocked_active: Vec<u32>,
     blocked_is_active: Vec<bool>,
+    /// a resource became free or a fence finished at the end of this cycle: uops that waited for it can become ready in the next one
+    wakes_next_cycle: bool,
     /// uops that have an operand that is written by a non-executed uop: producer uop -> uops (in insertion order), as linked
     /// lists in `dep_nodes`: (first node, last node) for each producer
     dep_lists: Vec<(u32, u32)>,
@@ -227,6 +229,12 @@ impl CycleBuckets {
     fn take(&mut self, cycle: i64) -> u32 {
         let mask = self.slots.len() as i64 - 1;
         std::mem::replace(&mut self.slots[(cycle & mask) as usize], (NONE, NONE)).0
+    }
+
+    /// the number of cycles from `cycle` on without uops, at most `n`
+    fn n_empty(&self, cycle: i64, n: i64) -> i64 {
+        let mask = self.slots.len() as i64 - 1;
+        (0..n.min(mask + 1)).find(|i| self.slots[(cycle + i & mask) as usize].0 != NONE).unwrap_or(n)
     }
 
     /// (uop, next node) of a node of a taken bucket, which is freed
@@ -358,6 +366,7 @@ impl Scheduler {
             blocked_resources: vec![0.0; n_resources],
             blocked_active: Vec::new(),
             blocked_is_active: vec![false; n_resources],
+            wakes_next_cycle: false,
             dep_lists: Vec::new(),
             dep_nodes: Vec::new(),
             n_fp_uops_in_scheduler: 0,
@@ -453,6 +462,7 @@ impl<'a> Sim<'a> {
         }
         self.process_pending_uops()?;
         self.process_non_ready_uops(clock)?;
+        self.sched.wakes_next_cycle = false;
         self.process_pending_fences(clock);
         // updateBlockedResources (max(0, r - 1) leaves the resources that are 0 unchanged)
         let s = &mut self.sched;
@@ -464,6 +474,7 @@ impl<'a> Sim<'a> {
             s.blocked_resources[r] = v;
             if v == 0.0 {
                 s.blocked_is_active[r] = false;
+                s.wakes_next_cycle = true;
                 s.blocked_active.swap_remove(i);
             } else {
                 i += 1;
@@ -508,6 +519,26 @@ impl<'a> Sim<'a> {
             reads += 1;
         }
         reads
+    }
+
+    /// the accounts (`vecStoreBudget`, `fmaUnitBudget`, `accessBudget`, `vecMemBudget`) get what `cycles` cycles give them
+    fn accrue_budgets(&mut self, cycles: i64) {
+        let (cfg, s) = (self.cfg, &mut self.sched);
+        if let [gain, cap, ..] = cfg.vec_store_budget[..] {
+            s.budget128 = (s.budget128 + cycles * gain).min(cap);
+        }
+        if self.prep.uses_activity {
+            for (a, b) in s.activity.iter_mut().zip([&cfg.fma_unit_budget, &cfg.access_budget]) {
+                if let [gain, cap, ..] = b[..] {
+                    *a = (*a + cycles * gain).min(cap);
+                }
+            }
+        }
+        if self.prep.uses_budget {
+            for b in &mut s.budgets {
+                *b = (*b + cycles * cfg.vec_mem_budget).min(cfg.vec_mem_budget_cap);
+            }
+        }
     }
 
     /// `Scheduler.dispatchUops`
@@ -577,18 +608,9 @@ impl<'a> Sim<'a> {
         let int_divider_port = self.sched.names.int_divider as usize;
         let mut uops_dispatched = std::mem::take(&mut self.sched.uops_dispatched_spare);
         uops_dispatched.clear();
+        self.accrue_budgets(1);
         let b128 = !cfg.vec_store_budget.is_empty();
-        if b128 {
-            self.sched.budget128 = (self.sched.budget128 + cfg.vec_store_budget[0]).min(cfg.vec_store_budget[1]);
-        }
         let use_activity = self.prep.uses_activity;
-        if use_activity {
-            for (a, b) in self.sched.activity.iter_mut().zip([&cfg.fma_unit_budget, &cfg.access_budget]) {
-                if let [gain, cap, ..] = b[..] {
-                    *a = (*a + gain).min(cap);
-                }
-            }
-        }
         // (none in most configurations)
         let accounts = b128 || use_activity || self.prep.uses_budget;
         let mut gpr_reads_left = cfg.gpr_read_ports;
@@ -600,9 +622,6 @@ impl<'a> Sim<'a> {
         let mut port_order = [0u8; 32];
         let mut n_visited = if use_budget { 0 } else { self.n_ports };
         if use_budget {
-            for b in &mut budgets {
-                *b = (*b + cfg.vec_mem_budget).min(cfg.vec_mem_budget_cap);
-            }
             let key = |p: u8| (self.prep.p015 >> p & 1, self.sched.ready_queue[p as usize].peek().map_or(0, |&Reverse(u)| u));
             for p in set_bits(applicable).map(|p| p as u8) {
                 // (insertion sort of the few ports; stable)
@@ -969,12 +988,14 @@ impl<'a> Sim<'a> {
         if let Some(&u) = self.sched.pending_load_fence_uops.front() {
             if self.uops[u as usize].executed_by(clock) {
                 self.sched.pending_load_fence_uops.pop_front();
+                self.sched.wakes_next_cycle = true;
                 self.sched.load_uops_since_last_load_fence.clear();
             }
         }
         if let Some(&u) = self.sched.pending_store_fence_uops.front() {
             if self.uops[u as usize].executed_by(clock) {
                 self.sched.pending_store_fence_uops.pop_front();
+                self.sched.wakes_next_cycle = true;
                 self.sched.store_uops_since_last_store_fence.clear();
             }
         }
@@ -1687,5 +1708,60 @@ impl<'a> Sim<'a> {
             ready_cycle = op_ready_cycle + 1;
         }
         Ok(Some(ready_cycle.max(clock + 1)))
+    }
+}
+
+impl<'a> Sim<'a> {
+    /// Skips the cycles after `clock` in which nothing can happen, the last one at most in cycle `last`; returns their number. An
+    /// instruction with a very low throughput (more than 10,000 cycles in the tables for a few) fills the scheduler or the reorder buffer
+    /// with instructions that wait for it; the result is the same as with one step per cycle.
+    ///
+    /// It only knows the state in which the renamer and the front end stand still, no uop is ready or unfinished after its dispatch, no
+    /// fence is pending or finished in this cycle, and something waits for a blocked resource. It lasts until an operand becomes ready,
+    /// the oldest uop of the reorder buffer can retire, or a blocked resource is about to be free. A new rule that looks at the clock has
+    /// to be added here, or has to exclude the state, as `queueBinding` and `storeWriteBuffer` do.
+    pub(super) fn skip_idle_cycles(&mut self, clock: i64, last: i64) -> i64 {
+        let (cfg, s) = (self.cfg, &self.sched);
+        let waits_for_resource = !s.blocked_active.is_empty()
+            && !s.wakes_next_cycle
+            && s.ready_mask == 0
+            && s.uops_dispatched_in_prev_cycle.is_empty()
+            && s.pending_uops.is_empty()
+            && s.ready_div_uops.is_empty()
+            && s.ready_int_div_uops.is_empty()
+            && s.fp_non_scheduling_queue.is_empty()
+            && s.pending_load_fence_uops.is_empty()
+            && s.pending_store_fence_uops.is_empty();
+        if !waits_for_resource || s.binding.is_some() || cfg.store_write_buffer.is_some() || self.issue_log.is_some() {
+            return 0;
+        }
+        let renamer_waits = self.rob.len() as i64 + cfg.issue_width > cfg.rb_width || self.scheduler_is_full();
+        let front_end_waits = self.idq.len() as i64 + cfg.dsb_width > cfg.idq_width;
+        if !renamer_waits || !front_end_waits {
+            return 0;
+        }
+        // (blockedResources counts down by 1 per cycle; a uop can go below 1)
+        let blocked = s.blocked_active.iter().map(|&r| s.blocked_resources[r as usize]).fold(f64::INFINITY, f64::min);
+        let mut n = (last - clock).min(blocked as i64 - 1);
+        if let Some(&fused) = self.rob.front() {
+            // (NaN: not executed)
+            let executed = self.fused[fused as usize].of(&self.uops).iter().map(|u| u.executed);
+            if executed.clone().all(|e| !e.is_nan()) {
+                n = n.min(executed.fold(0.0, f64::max) as i64 + cfg.retire_delay - clock);
+            }
+        }
+        n = s.uops_ready_in_cycle.n_empty(clock + 1, n);
+        if n <= 0 {
+            return 0;
+        }
+        self.accrue_budgets(n);
+        let s = &mut self.sched;
+        for &r in &s.blocked_active {
+            s.blocked_resources[r as usize] -= n as f64;
+        }
+        // (portUsageAtStartOfCycle of the last skipped cycle)
+        s.port_usage_cur_cycle.copy_from_slice(&s.port_usage);
+        self.regs.clock = clock + n;
+        n
     }
 }
