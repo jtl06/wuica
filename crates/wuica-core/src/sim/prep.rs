@@ -251,6 +251,8 @@ pub(crate) struct VecRegUse {
     pub takes: bool,
 }
 pub(crate) const NO_VREG: u8 = 255;
+const FIRST_MMX: u8 = 32;
+pub(crate) const N_VREGS: usize = 40;
 
 impl VecRegUse {
     fn changes_map(&self) -> bool {
@@ -258,12 +260,15 @@ impl VecRegUse {
     }
 }
 
-/// the number of an XMM, YMM or ZMM register
+/// the number of an XMM, YMM or ZMM register; those behind [`FIRST_MMX`] are the MMX registers, which have names of their own
 fn vec_reg_number(reg: &str) -> u8 {
-    match reg.get(1..3) {
-        Some("MM") => reg.get(3..).and_then(|n| n.parse().ok()).unwrap_or(NO_VREG),
-        _ => NO_VREG,
+    let number = |s: &str| s.parse().ok();
+    match (reg.strip_prefix("MM"), reg.get(1..3)) {
+        (Some(n), _) => number(n).map(|n: u8| FIRST_MMX + n),
+        (None, Some("MM")) => reg.get(3..).and_then(number),
+        _ => None,
     }
+    .unwrap_or(NO_VREG)
 }
 
 fn vec_reg_use(config: &UArchConfig, list: &InstrList, instr: &Instr, p: &UopProperties) -> VecRegUse {

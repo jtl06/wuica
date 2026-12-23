@@ -195,9 +195,9 @@ pub(crate) struct RegFiles {
     pub gpr_frees: VecDeque<(i64, i64)>,
     /// `ReorderBuffer.clock`: the cycle of its last `cycle` (-1 before the first)
     pub clock: i64,
-    /// `vecRegMap`: the physical register of each register name (NONE: zero), the number of names that point to each physical register,
+    /// `vecRegMap`: the physical register of each register name (NONE: zero, or an MMX register that was not written yet), the number of names that point to each physical register,
     /// the unused numbers, and what the fused uops in flight release when they retire (fused uop, physical register)
-    map: [u32; 32],
+    map: [u32; super::prep::N_VREGS],
     refs: Vec<u32>,
     unused: Vec<u32>,
     releases: VecDeque<(u32, u32)>,
@@ -246,10 +246,10 @@ impl RegFiles {
             let r = self.alloc_vec();
             self.releases.push_back((fused, r));
         }
-        if v.dest >= 32 {
+        if v.dest == NO_VREG {
             return;
         }
-        let new = if eliminated && v.src < 32 {
+        let new = if eliminated && v.src != NO_VREG {
             let r = self.map[v.src as usize];
             if r != NONE {
                 self.refs[r as usize] += 1;
