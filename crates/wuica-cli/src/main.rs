@@ -72,7 +72,7 @@ fn main() {
     let mut request = Request::new("SKL");
     let mut data_dir = std::env::var("WUICA_DATA").unwrap_or_else(|_| "data".to_string());
     let (mut tp_only, mut json, mut hex, mut compare) = (false, false, None, None);
-    let mut value = |args: &mut dyn Iterator<Item = String>, name: &str| args.next().unwrap_or_else(|| fail(&format!("{name} needs a value")));
+    let value = |args: &mut dyn Iterator<Item = String>, name: &str| args.next().unwrap_or_else(|| fail(&format!("{name} needs a value")));
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" | "-help" => {
