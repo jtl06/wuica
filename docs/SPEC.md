@@ -339,7 +339,7 @@ Counts from the last local `scripts/check.sh full` run (development machine, 202
 | End to end, bytes → complete report text | `wuica:end_to_end` (native), `tests-js/analyze_fixtures.mjs 1` in 4 shards (wasm: `tp` and `text`) | 24,280 cases each |
 | `details` changes no other field; critical path; dependency cycle | `wuica:details`, `critical_path`, `wuica-core:dependency_cycle` | 10,420; 10,420 (8,995 with a path); 48,540 (44,961 with a cycle) |
 | No panics | `wuica:fuzz_short`, `details_fuzz` (`crates/wuica/tests/fuzz/mod.rs`) | random real encodings, random options, all 16 CPUs |
-| Same result through every interface but the page | `tests-js/interfaces.mjs` (library, wasm via `engine.js`, the reference binary, npm CLI, REST, both MCP servers; random requests) | 2,648 checks |
+| Same result through every interface but the page | `tests-js/interfaces.mjs` (library, wasm via `engine.js`, the reference binary, npm CLI, REST, both MCP servers; random requests) | 2,645 checks |
 | Accuracy of the prototype models against measured loops | `wuica:accuracy_gate` | 7,925 loops, 22,905 predictions, per set and CPU; the development half of the third set of real loops |
 | The parameters of model round 11, one at a time, against the reference | `wuica:model_r11` | 23 cases, and 258 at the boundaries of each mechanism |
 | The parameters of model round 12, one at a time, against the reference | `wuica:model_r12` | 22 cases, and 333 at the boundaries of each mechanism |
@@ -354,7 +354,7 @@ Counts from the last local `scripts/check.sh full` run (development machine, 202
 | The later changes of model round 17 (ZEN3, ICX) and the parameters off everywhere, against the reference | `wuica:model_r17_rest` | 68 cases, and 3,680 at the boundaries of each mechanism |
 | The rules of the finished model of round 17, against the reference | `wuica:model_r17` | 305 cases, and 8,467 at the boundaries of each mechanism |
 | The store that each load reads (model round 16), against the reference | `rust:unit` (`canonical` in `wuica-core`) | 1,891 blocks, 19,950 loads |
-| npm package; server | `node --test` | 151; 81 tests |
+| npm package; server | `node --test` | 152; 81 tests |
 | Page logic in Node (38 suites) | `tests-js/web_*.mjs` without a browser | 22,115 checks |
 | Page in headless Chrome (29 suites) | `tests-js/web_*_browser.mjs`, `web_browser*.mjs` via `tests-js/cdp.mjs` | 1,870 checks |
 

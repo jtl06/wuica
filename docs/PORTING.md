@@ -485,7 +485,8 @@ Before a release, on the reference machine: `tools/fuzz/run.sh --cases 100000 --
 
 Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 unless said otherwise). Model round 16 took the analyzer
 (without the name section) from 3,206,166 to 3,280,046 bytes (+2.3 %; brotli -q 11 606,893 to 626,113, -q 4 790,282 to 813,873, gzip
-854,985 to 879,467).
+854,985 to 879,467), round 17 to 3,637,277 (+10.9 %; -q 11 701,820). An analysis takes 14 to 18 % longer on ZEN3, ADL-P and ICX with
+round 17 and 7 % on SKL (WebAssembly on the development Mac, 328 blocks of the corpus, 0.70 to 0.86 ms -> 0.75 to 1.00 ms).
 
 - The analyzer, `wuica_wasm.wasm`: 4,307,652 with the name section, 3,093,000 without (shipped without it after 0.1.8, `build-wasm.sh`):
   code 1,898,829, data 1,125,476, function table (element section) 46,422, the rest under 22 kB. Brotli -q 11: 629,775 ->

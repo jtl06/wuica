@@ -29,7 +29,7 @@ exactly. The reference commit is recorded in `docs/DESIGN.md`.
 | Bottleneck analysis (`facile.py`, `printBottlenecks`) | `crates/wuica-core` (`facile`) | identical report text |
 | Analysis API | `crates/wuica` | the request/response of [WASM-API.md](WASM-API.md) |
 | Reference/test binary (not a product: the CLI to install is the npm package's) | `crates/wuica-cli` | `wuica HEX -arch SKL` prints uiCA's report; the exactness checks use it as an independent interface |
-| WebAssembly module | `crates/wuica-wasm` | 3.06 MB, 0.8 MB gzipped (binary tables only: no JSON table loader) |
+| WebAssembly module | `crates/wuica-wasm` | 3.64 MB, 0.7 MB brotli (binary tables only: no JSON table loader) |
 | Assembler (LLVM 22.1.2 MC, x86 only) | `assembler/` | identical bytes to `llvm-mc` on 3000 files; 3.8 MB, 0.7 MB brotli |
 | Web page | `web/` | static site, runs entirely in the browser |
 
