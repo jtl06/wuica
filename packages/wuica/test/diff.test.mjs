@@ -200,12 +200,13 @@ test('diff: steps that differ are said (steps, workRatio, a caveat); the numbers
     assert.doesNotMatch(diffText(p) + diffMarkdown(await diffAnalyses(w, 'ZEN3', { ...REQ2, per })), /steps differ/);
   }
   assert.equal((await w.diff('ZEN3', { ...REQ2, per: [1, 16] })).perElement.verdict, 'better');
-  // the same step, other registers: silent
+  // the same step: silent
+  const s = await w.diff('ZEN3', { a: REQ2.a, b: REQ2.a });
+  assert.deepEqual([s.steps, s.workRatio, s.caveats], [undefined, undefined, undefined]);
+  // other registers (another compiler), every address 16 times as far: the same as above
   const other = loopOf('dot', WIDE, 64).replace(/rax|eax/g, (x) => (x === 'rax' ? 'rcx' : 'ecx'));
-  for (const b of [REQ2.a, block(other)]) {
-    const s = await w.diff('ZEN3', { a: REQ2.a, b });
-    assert.deepEqual([s.steps, s.workRatio, s.caveats], [undefined, undefined, undefined]);
-  }
+  const o = await w.diff('ZEN3', { a: REQ2.a, b: block(other) });
+  assert.deepEqual([o.steps.b, o.workRatio, o.caveats.map((c) => [c.id, c.per])], [{ register: 'rcx', step: 64, bytes: 64 }, 16, [['steps', [1, 16]]]]);
   // the MCP tool: the same fields
   const m = JSON.parse((await callTool(mcpTools(w), 'diff_blocks', { arch: 'ZEN3', ...REQ2 })).content[0].text);
   assert.deepEqual([m.workRatio, m.caveats[0].id], [16, 'steps']);

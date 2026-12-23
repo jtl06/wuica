@@ -1,6 +1,6 @@
 // A–B of two loops that do other amounts of work per iteration (web/js/steps.js, ab.js): "steps differ ×16" in place of
-// "B worse", the steps of both sides and a click that counts per element; nothing of it with counts given or where the
-// loops step other registers. Single mode: "elems 8?" for a scaled index. In headless Chrome with the real analyzer.
+// "B worse", the steps of both sides and a click that counts per element; also where the loops step other
+// registers; nothing of it with counts given or the same step. Single mode: "elems 8?" for a scaled index. In headless Chrome with the real analyzer.
 //
 //   node tests-js/web_steps_browser.mjs [--chrome PATH] [--shots DIR]
 import fs from 'node:fs';
@@ -47,7 +47,9 @@ try {
   await shot('ab-after-dark');
   await open({ ab: true, text: B, bMode: 'asm', bText: A });
   check((await ab()).text === 'steps differ ×1/16 Δ −1.00 (−25%)', 'the other way round: ×1/16', J(await ab()));
-  for (const [what, more] of [['counts given', { bText: B, aWork: 2, bWork: 32 }], ['other registers', { bText: B.replace(/rax/g, 'rcx') }], ['the same step', { bText: A.replace('mulss', 'addss') }]]) {
+  await open({ ab: true, text: A, bMode: 'asm', bText: B.replace(/rax/g, 'rcx') });
+  { const r = await ab(); check(r.text === 'steps differ ×16 Δ +1.00 (+33%)' && r.neutral && r.hint === 'A rax += 4 B rcx += 64 · compare per element: elems 1 and 16', 'other registers: the same, with the register of each side', J(r)); }
+  for (const [what, more] of [['counts given', { bText: B, aWork: 2, bWork: 32 }], ['the same step', { bText: A.replace('mulss', 'addss') }]]) {
     await open({ ab: true, text: A, bMode: 'asm', ...more });
     const r = await ab();
     check(r.hint === null && !r.steps && /^(?:B better|B worse|no change)/.test(r.text), `${what}: nothing of it`, J(r));
