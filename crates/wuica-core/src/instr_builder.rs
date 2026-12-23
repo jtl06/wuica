@@ -13,7 +13,7 @@
 use crate::config::{UArch, UArchConfig};
 use crate::data::{ArchData, AttrData, InstrEntry, LatData, LatKind, PerfData, PortData};
 use crate::decoded::{DecodedInstr, MemAddr};
-use crate::model::{ExtraUops, Instr, InstrList, OpId, Operand, TpKey, UopProperties};
+use crate::model::{port_name, ExtraUops, Instr, InstrList, OpId, Operand, PortName, TpKey, UopProperties};
 use crate::fasthash::FastMap;
 use crate::substr::has;
 use crate::x64::{canonical_reg, canonical_reg_cow, gp_reg_index, is_gp_reg, is_high8_reg, mem_width, reg_size};
@@ -1137,11 +1137,11 @@ fn known_instr(
     // (without vecRegMap also with a memory operand, which is wrong, and not with another destination: the configurations with that
     // behavior are left as they are)
     let mut sources = d.reg_operands.iter().filter(|(n, _)| rw(d, n).contains('R')).map(|(_, r)| r);
-    let zero_idiom = match sources.next() {
+    let mut zero_idiom = || match sources.next() {
         Some(first) if config.vec_reg_map => d.mem_operands.is_empty() && sources.all(|r| r == first),
         _ => same_reg && !config.vec_reg_map,
     };
-    if zero_idiom && config.gm_zero_idiom_no_port.iter().any(|m| m == first_word) {
+    if config.gm_zero_idiom_no_port.iter().any(|m| m == first_word) && zero_idiom() {
         // gmZeroIdiomNoPort
         uops = 0;
         port_data = Ports::New(Dict::new());
@@ -1776,7 +1776,7 @@ fn adjust_latencies_and_add_merge_uops(instructions: &mut [Instr], operands: &mu
                     // the canonical register is REGS[i]
                     let canonical_in_op = new_reg(operands, REGS[i]);
                     let canonical_out_op = new_reg(operands, REGS[i]);
-                    let mut props = uop_properties(Some(vec!["1".to_string(), "5".to_string()]), vec![canonical_in_op], vec![canonical_out_op]);
+                    let mut props = uop_properties(Some(vec!["1".into(), "5".into()]), vec![canonical_in_op], vec![canonical_out_op]);
                     props.latencies = vec![(canonical_out_op, 1)];
                     props.is_reg_merge_uop = true;
                     instr.reg_merge_uop_properties_list.push(props);
@@ -1789,7 +1789,7 @@ fn adjust_latencies_and_add_merge_uops(instructions: &mut [Instr], operands: &mu
 }
 
 /// `UopProperties(instr, possiblePorts, inputOperands, outputOperands, {})` with the defaults of the other attributes
-fn uop_properties(possible_ports: Option<Vec<String>>, input_operands: Vec<OpId>, output_operands: Vec<OpId>) -> UopProperties {
+fn uop_properties(possible_ports: Option<Vec<PortName>>, input_operands: Vec<OpId>, output_operands: Vec<OpId>) -> UopProperties {
     UopProperties {
         possible_ports,
         input_operands,
@@ -1835,7 +1835,11 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
             }
         }
         // the possible ports of a uop: the ports of `pc`, one character each
-        let ports = |pc: &str| -> Option<Vec<String>> { Some(pc.chars().map(String::from).collect()) };
+        let ports = |pc: &str| -> Option<Vec<PortName>> {
+            let mut names = Vec::with_capacity(pc.len());
+            names.extend(pc.chars().map(port_name));
+            Some(names)
+        };
 
         while store_data_pcs.len() > store_address_pcs.len() {
             if let Some(pc) = load_pcs.pop() {
@@ -2137,7 +2141,7 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
                 {
                     // the first uop has the port combination with the most ports
                     let mut pcs: Vec<_> = non_mem_pcs.to_vec();
-                    pcs.sort_by_key(|&pc| std::cmp::Reverse(ports(pc).map_or(0, |p| p.len())));
+                    pcs.sort_by_key(|&pc| std::cmp::Reverse(pc.chars().count()));
                     let sum = new_operand(operands, Operand::Pseudo);
                     let mut first_inputs = instr.input_reg_operands.clone();
                     first_inputs.extend(&load_pseudo_ops);

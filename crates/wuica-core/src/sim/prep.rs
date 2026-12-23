@@ -11,7 +11,7 @@ use crate::config::{UArch, UArchConfig};
 use crate::decoded::MemAddr;
 use crate::model::{ExtraUops, Instr, InstrList, OpId, Operand, TpKey, UopProperties};
 use crate::substr::has;
-use crate::x64::{canonical_reg, is_gp_reg, reg_size};
+use crate::x64::{canonical_reg_cow, is_gp_reg, reg_size};
 
 pub(crate) const NONE: u32 = u32::MAX;
 /// index of 'div' in `blockedResources`; 'port' + p is at 1 + (index of p), the TP keys follow
@@ -60,7 +60,7 @@ impl Keys {
         if let Some(&k) = self.reg_map.get(reg) {
             return k;
         }
-        let k = self.intern(&canonical_reg(reg));
+        let k = self.intern(&canonical_reg_cow(reg));
         self.reg_map.insert(reg.to_string(), k);
         k
     }
@@ -296,7 +296,7 @@ fn vec_reg_use(config: &UArchConfig, list: &InstrList, instr: &Instr, p: &UopPro
     }
     if p.is_first_uop_of_instr {
         // the uops with a vector result: those on the ports of the FP scheduler
-        let on_fp = |q: &UopProperties| q.possible_ports.iter().flatten().any(|p| config.fp_scheduler_ports.contains(p.as_str()));
+        let on_fp = |q: &UopProperties| q.possible_ports.iter().flatten().any(|p| config.fp_scheduler_ports.contains(&**p));
         let no_mem = |q: &&UopProperties| !(q.is_load_uop || q.is_store_address_uop || q.is_store_data_uop);
         let n = instr.uop_properties_list.iter().filter(no_mem).filter(|q| on_fp(q)).count();
         let visible = !(instr.output_reg_operands.is_empty() && instr.output_flag_operands.is_empty());
@@ -341,7 +341,7 @@ fn budget_cost(config: &UArchConfig, instr_str: &str, flags: u32, div_cycles: i6
 }
 
 /// what a uop takes from the accounts of `fmaUnitBudget` and `accessBudget`; `wide_code`: the code uses 512-bit registers
-fn activity_cost(cfg: &UArchConfig, instr_str: &str, access_width: Option<i64>, p: &UopProperties, wide_code: bool) -> [i64; 2] {
+fn activity_cost(cfg: &UArchConfig, instr_str: &str, access_width: impl Fn() -> Option<i64>, p: &UopProperties, wide_code: bool) -> [i64; 2] {
     let mut cost = [0, 0];
     let access = p.is_load_uop || p.is_store_data_uop;
     if let &[_, _, w] = &cfg.fma_unit_budget[..] {
@@ -354,7 +354,7 @@ fn activity_cost(cfg: &UArchConfig, instr_str: &str, access_width: Option<i64>, 
             // (a load counts by the widest vector register of its instruction, also when it reads fewer bytes, as a broadcast, VPMOVZX
             // or VINSERTI128 does; a store by what it writes; a prefetch, which brings nothing to a register, has the smallest weight)
             let reg = [("ZMM", 512), ("YMM", 256), ("XMM", 128)].iter().find(|r| has(instr_str, r.0)).map_or(0, |r| r.1);
-            let mem = if instr_str.starts_with("PREFETCH") { Some(8) } else { access_width };
+            let mem = if instr_str.starts_with("PREFETCH") { Some(8) } else { access_width() };
             let bits = match mem {
                 Some(m) if p.is_load_uop => reg.max(m),
                 Some(m) => m,
@@ -383,7 +383,7 @@ fn uses_fma_unit(instr_str: &str, p: &UopProperties) -> bool {
     if m.starts_with("PCLMUL") {
         return true;
     }
-    matches!(vec_class(instr_str).0, vc::FMA | vc::AES) && p.possible_ports.as_deref().unwrap_or(&[]).iter().any(|q| q.to_string() == "0")
+    matches!(vec_class(instr_str).0, vc::FMA | vc::AES) && p.possible_ports.as_deref().unwrap_or(&[]).iter().any(|q| q == "0")
 }
 
 /// `BUDGET_OP_RE`: operations of [`budget_cost`]'s class whose latency in the tables is above 1: tests and moves of masks to
@@ -860,7 +860,7 @@ fn closes_loop(instr: &Instr) -> bool {
 /// fused-domain uops of each laminated-domain uop to `lam_sizes`.
 fn compute_uop_grouping(instr: &Instr, props: &[UopProperties], config: &UArchConfig, fused_sizes: &mut Vec<u32>, lam_sizes: &mut Vec<u32>) {
     let is_fusible = |p: &UopProperties| match &p.possible_ports {
-        Some(ports) => ports.iter().any(|p| config.fusible_ports.contains(p.as_str())),
+        Some(ports) => ports.iter().any(|p| config.fusible_ports.contains(&**p)),
         None => false,
     };
     let n = props.len();
@@ -913,13 +913,25 @@ pub(crate) fn reg_file_kind(reg: &str) -> u32 {
     }
 }
 
-/// the [`pf`] bits of a property that come from its instruction
-fn instr_prop_flags(instr: &Instr, flags: u32) -> u32 {
-    let mut f = flags;
-    let first = flags & pf::FIRST != 0;
-    if is_fma(&instr.instr_str) {
+/// the [`pf`] bits that the string of an instruction gives to all its properties
+fn string_flags(instr_str: &str) -> u32 {
+    let mut f = partial_forward_kind(instr_str);
+    if is_fma(instr_str) {
         f |= pf::FMA;
     }
+    if has(instr_str, "M256") {
+        f |= pf::M256;
+    }
+    if is_folded_shift(instr_str) {
+        f |= pf::FOLD_SHIFT;
+    }
+    f
+}
+
+/// `flags` and the [`pf`] bits of a property that come from its instruction (`from_string`: [`string_flags`])
+fn instr_prop_flags(instr: &Instr, from_string: u32, flags: u32) -> u32 {
+    let mut f = flags | from_string;
+    let first = flags & pf::FIRST != 0;
     if instr.is_load_serializing {
         f |= pf::LOAD_SERIALIZING;
     }
@@ -953,13 +965,7 @@ fn instr_prop_flags(instr: &Instr, flags: u32) -> u32 {
     if instr.is_taken_branch_uop_instr {
         f |= pf::TAKEN_BRANCH;
     }
-    if has(&instr.instr_str, "M256") {
-        f |= pf::M256;
-    }
-    if is_folded_shift(&instr.instr_str) {
-        f |= pf::FOLD_SHIFT;
-    }
-    f | partial_forward_kind(&instr.instr_str)
+    f
 }
 
 /// `intDividerPort`: the cycles for which a uop of the integer divider blocks its port (one for 8-bit and 16-bit divisors); 0 for all other uops
@@ -991,7 +997,7 @@ fn budget128(cfg: &UArchConfig, instr: &Instr, p: &crate::model::UopProperties) 
     let ports = p.possible_ports.as_deref().unwrap_or(&[]);
     // (the 16-bit multipliers do not take part)
     if p.is_store_address_uop || p.div_cycles != 0 || !(s.contains("XMM") || s.contains("YMM")) || ports.is_empty()
-        || ports.iter().any(|q| !["0", "1", "5"].contains(&q.to_string().as_str()))
+        || ports.iter().any(|q| !["0", "1", "5"].contains(&&**q))
         || ["PMULL", "PMULH", "PMADD"].iter().any(|m| s.strip_prefix('V').unwrap_or(s).starts_with(m))
     {
         return (0, false);
@@ -1060,7 +1066,7 @@ fn starts_with_one_of(instr_str: &str, prefixes: &[impl AsRef<str>]) -> bool {
 }
 
 fn any_gpr(list: &InstrList, ops: &[OpId]) -> bool {
-    ops.iter().any(|&o| matches!(list.operands.get(o as usize), Some(Operand::Reg { reg, .. }) if is_gp_reg(&canonical_reg(reg))))
+    ops.iter().any(|&o| matches!(list.operands.get(o as usize), Some(Operand::Reg { reg, .. }) if is_gp_reg(&canonical_reg_cow(reg))))
 }
 
 /// [`InstrInfo::gpr_to_vec`]
@@ -1297,6 +1303,7 @@ impl Prep {
         #[allow(clippy::too_many_arguments)]
         let convert = |p: &UopProperties,
                        instr: &Instr,
+                       from_string: u32,
                        ii: u32,
                        res: usize,
                        keys: &mut Keys,
@@ -1373,7 +1380,7 @@ impl Prep {
             let wb_gpr_lat = p
                 .latencies
                 .iter()
-                .filter(|&&(o, _)| matches!(list.operands.get(o as usize), Some(Operand::Reg { reg, .. }) if is_gp_reg(&canonical_reg(reg))))
+                .filter(|&&(o, _)| matches!(list.operands.get(o as usize), Some(Operand::Reg { reg, .. }) if is_gp_reg(&canonical_reg_cow(reg))))
                 .map(|&(_, l)| l)
                 .reduce(|a, b| if config.wb_first_result { a.min(b) } else { a.max(b) })
                 .or_else(|| {
@@ -1420,7 +1427,7 @@ impl Prep {
                     flags |= f;
                 }
             }
-            let flags = instr_prop_flags(instr, flags) | reg_files;
+            let flags = instr_prop_flags(instr, from_string, flags) | reg_files;
             let only_p015 = mask != 0 && mask & !p015 == 0;
             Ok(PropInfo {
                 flags,
@@ -1456,7 +1463,7 @@ impl Prep {
                     || (!config.queue_binding.is_empty() && port_idx[b'd' as usize] != u8::MAX && mask >> port_idx[b'd' as usize] & 1 != 0),
                 no_fp_entry: false,
                 vreg: vec_reg_use(config, list, instr, p),
-                activity: activity_cost(config, &instr.instr_str, instr.access_width(), p, wide_code),
+                activity: activity_cost(config, &instr.instr_str, || instr.access_width(), p, wide_code),
             })
         };
 
@@ -1503,12 +1510,13 @@ impl Prep {
             n_resources = n_resources.max(res + 1);
 
             let first_prop = idx(props.len());
+            let from_string = string_flags(&instr.instr_str);
             for p in &instr.uop_properties_list {
-                props.push(convert(p, instr, ii as u32, res, &mut keys, &mut port_lists, &mut in_key_list, &mut out_key_list, &mut mem_addrs)?);
+                props.push(convert(p, instr, from_string, ii as u32, res, &mut keys, &mut port_lists, &mut in_key_list, &mut out_key_list, &mut mem_addrs)?);
             }
             let first_merge_prop = idx(props.len());
             for p in &instr.reg_merge_uop_properties_list {
-                props.push(convert(p, instr, ii as u32, res, &mut keys, &mut port_lists, &mut in_key_list, &mut out_key_list, &mut mem_addrs)?);
+                props.push(convert(p, instr, from_string, ii as u32, res, &mut keys, &mut port_lists, &mut in_key_list, &mut out_key_list, &mut mem_addrs)?);
             }
             let stack_sync_prop = idx(props.len());
             // (the stack-sync uop writes RSP)
@@ -1516,7 +1524,7 @@ impl Prep {
             if n_alu_ports > 0 {
                 ss_flags |= pf::HAS_PORTS;
             }
-            let ss_flags = instr_prop_flags(instr, ss_flags);
+            let ss_flags = instr_prop_flags(instr, from_string, ss_flags);
             props.push(PropInfo {
                 flags: ss_flags,
                 instr: ii as u32,
@@ -1915,7 +1923,7 @@ mod tests {
     /// a uop of the kind 'load', 'store' (its data) or another one, on port 0
     fn uop(kind: &str) -> UopProperties {
         UopProperties {
-            possible_ports: Some(vec!["0".to_string()]),
+            possible_ports: Some(vec!["0".into()]),
             input_operands: Vec::new(),
             output_operands: Vec::new(),
             latencies: Vec::new(),
@@ -1951,8 +1959,8 @@ mod tests {
             ("VFMADD231PS (YMM, YMM, YMM)", "", false, [7, 0]),
             ("ADD (R64, R64)", "", false, [0, 0]),
         ] {
-            assert_eq!(activity_cost(&on, s, mem_width(s), &uop(kind), wide_code), cost, "{s}");
-            assert_eq!(activity_cost(&off, s, mem_width(s), &uop(kind), wide_code), [0, 0], "{s}");
+            assert_eq!(activity_cost(&on, s, || mem_width(s), &uop(kind), wide_code), cost, "{s}");
+            assert_eq!(activity_cost(&off, s, || mem_width(s), &uop(kind), wide_code), [0, 0], "{s}");
         }
     }
 

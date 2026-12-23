@@ -9,6 +9,7 @@
 
 use crate::decoded::MemAddr;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// Index into [`InstrList::operands`].
 pub type OpId = u32;
@@ -42,12 +43,25 @@ pub enum TpKey {
     Own(String, usize),
 }
 
+/// The name of a port: one character. The names that [`port_name`] knows need no memory of their own.
+pub type PortName = Cow<'static, str>;
+
+pub(crate) fn port_name(port: char) -> PortName {
+    // (the characters from '0' on, in the order of their codes)
+    const NAMES: &str = "0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz";
+    let i = (port as usize).wrapping_sub('0' as usize);
+    match NAMES.get(i..i.wrapping_add(1)) {
+        Some(name) => Cow::Borrowed(name),
+        None => Cow::Owned(port.to_string()),
+    }
+}
+
 /// The properties of an (unfused-domain) uop of an instruction (uiCA's `UopProperties`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UopProperties {
     /// `None` for uops that do not need a port
     #[serde(rename = "possiblePorts")]
-    pub possible_ports: Option<Vec<String>>,
+    pub possible_ports: Option<Vec<PortName>>,
     #[serde(rename = "inputOperands")]
     pub input_operands: Vec<OpId>,
     #[serde(rename = "outputOperands")]
@@ -311,5 +325,17 @@ impl InstrList {
             }
         }
         InstrList { operands, instrs }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::port_name;
+
+    #[test]
+    fn port_names_are_their_characters() {
+        for c in (' '..='~').chain(['\u{e9}']) {
+            assert_eq!(port_name(c), c.to_string());
+        }
     }
 }
