@@ -18,6 +18,7 @@ import { compareResponses, cycles, signed, signedCycles, MINOR } from './ab-diff
 import { branchLabels, analyzedLines } from './branch-label.js';
 import { shownOutcome } from './whatif-core.js';
 import { cannotRun, noData, noDataText } from './caveats.js';
+import { compareSteps, ratioText, stepText } from './steps.js';
 
 export { cycles, signedCycles };
 
@@ -279,6 +280,10 @@ export function compare(a, b, meta = {}) {
   const bad = [['A', badA, meta.archA ?? a.arch], ['B', badB, meta.archB ?? b.arch]].filter(([, x]) => x);
   const strike = (x, v) => (x ? `~~${cycles(v)}~~` : cycles(v));
   const lines = [`**A ${strike(badA, t.a)} · B ${strike(badB, t.b)} ${unit}**${bad.length ? ` (not comparable: ${bad.map(([k, x, arch]) => `${k} ${text(x.reason)}${arch ? ` on ${text(arch)}` : ''}`).join(', ')})` : t.verdict === 'same' ? ' (the same)' : ` (Δ ${t.delta === 0 ? '0' : signedCycles(t.delta)}, ${percent(t.pct)})`}${sides}`];
+  // (steps.js: B does another amount of work per iteration, and no elements per iteration were given; meta.counted: they
+  // were, as 1 and 1)
+  const work = cmp.perElement || meta.counted || bad.length ? null : compareSteps(a, b);
+  if (work?.known === 'differ') lines.push(`steps differ ${ratioText(work.ratio)}: A ${code(stepText(work.a))}, B ${code(stepText(work.b))} per iteration${work.per ? ` (elements per iteration: ${work.per.join(' and ')})` : ''}`);
   const bn = cmp.bottlenecks;
   const names = (xs) => (xs.length ? xs.join(', ') : 'unknown');
   lines.push(bn.same && bn.a.length ? `bottleneck: ${bn.a.join(', ')} (both)` : `bottleneck: A ${names(bn.a)} → B ${names(bn.b)}`);

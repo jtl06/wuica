@@ -17,7 +17,7 @@ const same = (a, b, what) => check(j(a) === j(b), what, `${j(a)} instead of ${j(
 // a loop of these instructions (each "text" or ["text", bytes of machine code, the byte repeated])
 const loop = (...ls) => ({ mode: 'loop', rows: ls.map((l) => (Array.isArray(l) ? { kind: 'instr', label: l[0], opcode: (l[2] ?? '00').repeat(l[1]) } : { kind: 'instr', label: l })) });
 const steps = (...ls) => inductionSteps(loop(...ls));
-const rel = (a, b) => { const x = compareSteps(loop(...a), loop(...b)); return x.known === 'differ' ? [x.ratio, x.per, `${x.a.register} ${x.a.step}`, `${x.b.register} ${x.b.step}`] : x.known; };
+const rel = (a, b, opts) => { const x = compareSteps(loop(...a), loop(...b), opts); return x.known === 'differ' ? [x.ratio, x.per, `${x.a.register} ${x.a.step}`, `${x.b.register} ${x.b.step}`] : x.known; };
 
 // ---- the steps of one loop
 same(steps('add rax, qword ptr [rdi+rcx*8]', 'add rcx, 0x4', 'cmp rcx, rdx'), ['rcx += 4 per iteration (index; ×8 bytes in [rdi+rcx*8])'], 'a scaled index');
@@ -48,6 +48,8 @@ same(rel(['mov eax, dword ptr [rdi]', 'sub rdi, 0xffffffffffffffc0'], ['mov eax,
 same(rel(A, [...A, 'nop']), 'same', 'work: the same step is the same work');
 same(rel(A, ['movss xmm0, dword ptr [rdi+rcx*1]', 'add rcx, 0x4', 'cmp rcx, rdx']), 'same', 'work: the same distance of another register is the same work');
 same(rel(A, ['movups xmm0, xmmword ptr [rdi+rcx*1]', 'add rcx, 0x40', 'cmp rcx, rdx']), null, 'silent: other registers');
+same(rel(['mov ebx, dword ptr [rdi+rax*4]', 'inc rax'], ['vmovups ymm0, ymmword ptr [rdi+rcx*4]', 'add rcx, 0x20'], { infer: true }), [32, [1, 32], 'rax 1', 'rcx 32'], 'infer: other registers, every address 32 times as far');
+same(rel(['mov ebx, [rdi]', 'mov [rsi], ebx', 'add rdi, 0x4', 'add rsi, 0x4'], ['mov ebx, [r8]', 'mov [r9], ebx', 'add r8, 0x40', 'add r9, 0x4'], { infer: true }), null, 'infer: other factors say nothing');
 same(rel(['mov eax, [rdi]', 'mov [rsi], eax', 'add rdi, 0x4', 'add rsi, 0x4'], ['mov eax, [rdi]', 'mov [rsi], eax', 'add rdi, 0x40', 'add rsi, 0x4']), null, 'silent: the common registers disagree');
 same(rel(['mov eax, [rdi]', 'add rdi, 0x4'], ['mov eax, [rdi]', 'add rdi, 0xfffffffffffffffc']), null, 'silent: other directions');
 same(rel(['imul rax, rbx', 'sub rcx, 0x1', 'cmp rcx, rdx'], ['imul rax, rbx', 'sub rcx, 0x4', 'cmp rcx, rdx']), null, 'silent: a counter no address uses');

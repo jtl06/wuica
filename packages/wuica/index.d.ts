@@ -511,6 +511,8 @@ export type WhatIfPerElement = WhatIfResult & { elementsPerIteration?: number; p
 export interface DiffRequest { a: AnalyzeRequest; b: AnalyzeRequest; options?: AnalysisOptions; per?: number | [number, number] }
 /** One side of a DiffResult: as analyze gives it; perElement = tp / per (unrounded, as compare's and what-if's). */
 export interface DiffSide { tp: number; mode: 'loop' | 'unroll'; bottlenecks: string[]; decodeErrors: number; memoryChains?: MemoryChain[]; unsupported?: string; perElement?: number; loop?: LoopInfo; stderr?: StderrLine[] }
+/** The register a loop advances per iteration (step: in its own units; bytes: times the scale of its address). */
+export interface DiffStep { register: string; step: number; bytes: number }
 /** The result of Wuica.diff. tp and limits as analyze gives them; delta (B − A, 0 when the same within 0.25 %) and
  * speedup (A / B) rounded to two decimals; perElement's a, b and delta unrounded; uop changes rounded to two decimals.
  * Both blocks must be analyzed the same way (both loops, or both unrolled): else a Failure "not comparable". */
@@ -526,6 +528,13 @@ export interface DiffResult {
   perElement?: { a: number; b: number; delta?: number; speedup?: number | null; verdict: 'better' | 'worse' | 'same' | 'not comparable' };
   /** The warnings of both sides (decode errors, assembler warnings), each starting with "A: " or "B: ". */
   stderr?: StderrLine[];
+  /** What one iteration of each loop advances, and B's work per iteration / A's: where both advance the same address
+   * register by other constants. delta, speedup and verdict do not use it. */
+  steps?: { a: DiffStep; b: DiffStep };
+  workRatio?: number;
+  /** What the numbers do not say: steps (as above, and no `per` was given: `per` is what to give), functions (the loops
+   * are in functions of other names), others (`names`: functions with a loop that were not compared). */
+  caveats?: { id: 'steps' | 'functions' | 'others'; text: string; title: string; per?: [number, number] | null; names?: string[] }[];
   bottlenecks: { a: string[]; b: string[]; gone: string[]; new: string[] };
   limits: { name: string; a: number | null; b: number | null; delta: number | null }[];
   /** uops per iteration of each execution port (both sides' ports; [] if they differ). */
@@ -543,8 +552,8 @@ export function diffAnalyses(w: Pick<Wuica, 'analyze'>, arch: string, request: D
 export function diffResult(a: AnalyzeResult, b: AnalyzeResult, options?: { per?: [number, number] | null; sourceA?: string | null; sourceB?: string | null }): DiffResult | Failure;
 /** Markdown of diffAnalyses' result (the page's A–B tables; markdown.compare), naming the microarchitecture (archTitle, else its id), with the warnings. */
 export function diffMarkdown(x: Awaited<ReturnType<typeof diffAnalyses>>, options?: { archTitle?: string }): string;
-/** The result as text (wuica diff; REST text/plain). */
-export function diffText(result: DiffResult | Failure): string;
+/** The result as text (wuica diff; REST text/plain); cli: with the command line's flags in its hints. */
+export function diffText(result: DiffResult | Failure, options?: { cli?: boolean }): string;
 /** The request of Wuica.whatIf, the MCP tool what_if and POST /api/what-if/<arch>. */
 export type WhatIfRequest = AnalyzeRequest & { variants?: readonly WhatIfVariant[]; per?: number };
 /** whatIf with a request as the interfaces take it (`variants`, `per`), with w's analyze and assemble. */

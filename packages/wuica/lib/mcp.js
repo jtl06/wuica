@@ -165,7 +165,9 @@ export function mcpTools(w) {
         'Two blocks, A (before) and B (after), on one microarchitecture, in one result: `a` and `b` (tp, bottlenecks, ' +
         'decodeErrors, memoryChains as analyze\'s insights give them), `delta` (B - A), `speedup` (A / B), `verdict`, `perElement` (with `per`), `bottlenecks` (gone, new), ' +
         '`limits` and `ports` (uops per iteration) before and after, and `instructions` (the ones changed, added or removed, ' +
-        'with the change of their uops). Each block as analyze takes it; `options` apply to both unless a block has its own. ' +
+        'with the change of their uops). Read `caveats` before `verdict`: when one iteration of B does other work than one of A ' +
+        '(unrolled, vectorized), `workRatio` and the caveat `steps` say so, and its `per` is what to give for a comparison per ' +
+        'element; `functions` and `others`: which functions were compared or left out. Each block as analyze takes it; `options` apply to both unless a block has its own. ' +
         'A loop against a block without a branch is not comparable. A failure of one block starts with "A: " or "B: ".',
       inputSchema: obj({
         arch: str('microarchitecture id (default "SKL"); see list_archs'),

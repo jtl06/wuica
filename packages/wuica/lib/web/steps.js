@@ -101,7 +101,10 @@ const eq = (a, b) => a.length === b.length && a.every((v, k) => v === b[k]);
 //                                         scaled index, else the smallest whole numbers with that ratio), null if there
 //                                         are none in the page's range
 //   {known: null}                         the steps differ but do not say by how much, or nothing is known
-export function compareSteps(ra, rb) {
+// infer: loops that advance other registers (another compiler or flag: [rdi+rax*4] against [rdi+rcx*4]) are also 'differ'
+// where every address of B moves the same number of times as far as A's. Not certain, so never for the hint.
+/** @param {any} ra @param {any} rb @param {{infer?: boolean}} [opts] @returns {any} */
+export function compareSteps(ra, rb, { infer = false } = {}) {
   const none = { known: null };
   if (ra?.mode !== 'loop' || rb?.mode !== 'loop') return none;
   const instrs = (r) => r.rows.filter((x) => x.kind === 'instr').map((x) => x.opcode || x.label);
@@ -118,21 +121,26 @@ export function compareSteps(ra, rb) {
     return { a: { ...a, bytes: a.step * ka }, b: { ...b, bytes: b.step * kb }, scale: ka === kb ? ka : 0 };
   });
   const branches = branchInside(ra) || branchInside(rb);
-  if (scaled.length && !branches) {
-    const { a, b } = scaled[0];
+  const differ = (list) => {
+    const { a, b } = list[0];
     const ratio = b.bytes / a.bytes;
-    if (!(ratio > 0) || !scaled.every((x) => x.b.bytes * a.bytes === x.a.bytes * b.bytes)) return none;
+    if (!(ratio > 0) || !list.every((x) => x.b.bytes * a.bytes === x.a.bytes * b.bytes)) return none;
     if (ratio === 1) return { known: 'same' };
-    const index = scaled.find((x) => x.scale > 1);
+    const index = list.find((x) => x.scale > 1);
     const na = Math.abs(a.bytes), nb = Math.abs(b.bytes), g = gcd(na, nb);
     const per = [index ? [Math.abs(index.a.step), Math.abs(index.b.step)] : null, [na / g, nb / g]].find((p) => p?.every((n) => n >= 1 && n <= MAX_ELEMENTS)) ?? null;
-    const shown = index ?? scaled[0];
+    const shown = index ?? list[0];
     return { known: 'differ', ratio, a: shown.a, b: shown.b, per };
-  }
+  };
+  if (scaled.length && !branches) return differ(scaled);
   // no common register (or branches): the same distances of other registers are the same work
-  const distances = (s) => s.filter(inAddress).map((x) => Math.abs(x.step) * Math.max(...x.scales)).sort((x, y) => x - y);
+  const distances = (list) => list.filter(inAddress).map((x) => ({ ...x, bytes: x.step * Math.max(...x.scales) })).sort((x, y) => Math.abs(x.bytes) - Math.abs(y.bytes));
   const da = distances(sa), db = distances(sb);
-  if (da.length || db.length) return eq(da, db) ? { known: 'same' } : none;
+  if (da.length || db.length) {
+    if (eq(da.map((x) => Math.abs(x.bytes)), db.map((x) => Math.abs(x.bytes)))) return { known: 'same' };
+    if (!infer || branches || da.length !== db.length) return none;
+    return differ(da.map((a, k) => ({ a, b: db[k], scale: Math.max(...a.scales) === Math.max(...db[k].scales) ? Math.max(...a.scales) : 0 })));
+  }
   // no address says it: the same counters, and blocks of about the same length
   const counts = (s) => s.map((x) => Math.abs(x.step)).sort((x, y) => x - y);
   return eq(counts(sa), counts(sb)) && Math.max(ia.length, ib.length) <= 1.3 * Math.min(ia.length, ib.length) ? { known: 'same' } : none;

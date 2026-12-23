@@ -175,3 +175,56 @@ test('diffMarkdown: the page\'s A–B tables with branch targets as labels', asy
   assert.match(md, /`jb loop`/);
   assert.equal(diffMarkdown({ failure: { code: 2, error: 'B: assembly failed' } }), '**diff failed:** B: assembly failed\n');
 });
+
+// ---- the work per iteration, what was compared, every function, -max-slowdown ----------------------------------------------
+const loopOf = (name, body, step) => `${name}:\n xor eax, eax\n.L${name}:\n${body}\n add rax, ${step}\n cmp rax, rdx\n jne .L${name}\n ret\n`;
+const SCALAR = ' movss xmm0, [rdi+rax]\n mulss xmm0, [rsi+rax]\n addss xmm1, xmm0';
+const WIDE = ' vmovups ymm0, [rdi+rax]\n vmovups ymm1, [rdi+rax+32]\n vfmadd231ps ymm2, ymm0, [rsi+rax]\n vfmadd231ps ymm3, ymm1, [rsi+rax+32]';
+const block = (s) => ({ source: s });
+
+test('diff: steps that differ are said (steps, workRatio, a caveat); the numbers and the verdict stay; silent with per', async () => {
+  const REQ2 = { a: block(loopOf('dot', SCALAR, 4)), b: block(loopOf('dot', WIDE, 64)) };
+  const r = await w.diff('ZEN3', REQ2);
+  assert.deepEqual([r.a.tp, r.b.tp, r.delta, r.verdict], [3, 4, 1, 'worse']);
+  assert.deepEqual(r.steps, { a: { register: 'rax', step: 4, bytes: 4 }, b: { register: 'rax', step: 64, bytes: 64 } });
+  assert.equal(r.workRatio, 16);
+  assert.deepEqual(r.caveats.map((c) => [c.id, c.text, c.per]), [['steps', 'steps differ ×16', [1, 16]]]);
+  assert.match(diffText(r), /^steps differ ×16: A rax \+= 4, B rax \+= 64 per iteration; per element: per \[1, 16\]$/m);
+  assert.match(diffText(r, { cli: true }), /; per element: -per 1,16$/m);
+  assert.match(diffMarkdown(await diffAnalyses(w, 'ZEN3', REQ2)), /steps differ ×16: A `rax \+= 4`, B `rax \+= 64` per iteration \(elements per iteration: 1 and 16\)/);
+  // per given (also 1 and 1): no caveat, no line; the fields stay
+  for (const per of [[1, 16], 1]) {
+    const p = await w.diff('ZEN3', { ...REQ2, per });
+    assert.equal(p.caveats, undefined);
+    assert.equal(p.workRatio, 16);
+    assert.doesNotMatch(diffText(p) + diffMarkdown(await diffAnalyses(w, 'ZEN3', { ...REQ2, per })), /steps differ/);
+  }
+  assert.equal((await w.diff('ZEN3', { ...REQ2, per: [1, 16] })).perElement.verdict, 'better');
+  // the same step, other registers: silent
+  const other = loopOf('dot', WIDE, 64).replace(/rax|eax/g, (x) => (x === 'rax' ? 'rcx' : 'ecx'));
+  for (const b of [REQ2.a, block(other)]) {
+    const s = await w.diff('ZEN3', { a: REQ2.a, b });
+    assert.deepEqual([s.steps, s.workRatio, s.caveats], [undefined, undefined, undefined]);
+  }
+  // the MCP tool: the same fields
+  const m = JSON.parse((await callTool(mcpTools(w), 'diff_blocks', { arch: 'ZEN3', ...REQ2 })).content[0].text);
+  assert.deepEqual([m.workRatio, m.caveats[0].id], [16, 'steps']);
+});
+
+const OLD = loopOf('dot', SCALAR, 4) + loopOf('hist', ' movzx ecx, byte ptr [rdi+rax]\n mov [rsi+rcx*4], ecx', 1) + loopOf('same', SCALAR, 4) + loopOf('gone', SCALAR, 4) + loopOf('body', SCALAR, 4) + 'leaf:\n ret\n';
+const NEW = loopOf('dot', WIDE, 64) + loopOf('hist', ' movzx ecx, byte ptr [rdi+rax]\n imul ecx, ecx\n imul ecx, ecx\n imul ecx, ecx\n imul ecx, ecx\n mov [rsi+rcx*4], ecx', 1) + loopOf('same', SCALAR, 4) + loopOf('fresh', SCALAR, 4)
+  // (body: the function without its loop)
+  + 'body:\n mov eax, [rdi]\n ret\n';
+
+test('diff: the functions compared and not compared', async () => {
+  const r = await w.diff('ZEN3', { a: block(OLD), b: block(NEW) });
+  const c = r.caveats.find((x) => x.id === 'others');
+  assert.equal(c.text, '5 other functions not compared');
+  assert.deepEqual(c.names, ['hist', 'same', 'gone', 'body', 'fresh']);
+  const d = await w.diff('ZEN3', { a: block(loopOf('g', SCALAR, 4)), b: block(loopOf('h', SCALAR, 4)) });
+  assert.deepEqual(d.caveats.map((x) => [x.id, x.text]), [['functions', 'other functions: A g, B h']]);
+  assert.match(diffText(d), /^warning: other functions: A g, B h$/m);
+  // Mach-O's "_" is no other name; with func, nothing else is said
+  assert.equal((await w.diff('ZEN3', { a: block(loopOf('_g', SCALAR, 4)), b: block(loopOf('g', SCALAR, 4)) })).caveats, undefined);
+  assert.equal((await w.diff('ZEN3', { a: { source: OLD, func: 'same' }, b: { source: NEW, func: 'same' } })).caveats, undefined);
+});

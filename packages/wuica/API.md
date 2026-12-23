@@ -282,6 +282,19 @@ The request is `{a: block, b: block, options?, per?}`. Each block is an analyze 
 `changes`: `changed`, `modified`, `added`, `removed`, with the change of their uops). A failure of one block has an
 `error` that starts with `A: ` or `B: `. `text/plain` gives the CLI's text, `text/markdown` the web page's A–B tables.
 
+When the steps of the two loops show that one iteration of B does another amount of work (both advance the same address
+register, by other constants), the response has `steps` (`{a: {register, step, bytes}, b: {...}}`) and `workRatio` (B's
+work per iteration / A's). `delta`, `speedup` and `verdict` stay per iteration. `caveats`, if there are any, is a list of
+`{id, text, title}`: `steps` (the above, when no `per` was given; its `per` is the `[A, B]` to give, or null),
+`functions` (A's loop and B's are in functions of other names) and `others` (`names`: the functions with a loop that were
+not compared). No `steps` means that the work is the same or not known.
+
+`wuica diff A B -loop all -json` (the CLI only) gives `{code, arch, functions}`, a row per function: `function`, `status`
+(`changed`, `unclear`, `failed`, `not comparable`, `same`, `only in A`, `only in B`), `a`, `b`, `delta`, `speedup`, `verdict`
+(per iteration), `steps`, `workRatio`, `sameWork` (`a`, `b`, `delta`, `percent`, `speedup`, `verdict`, with B's cycles divided
+by `workRatio`), `alignment` (the same code at other alignment offsets), `loops` (how many each side has). With
+`-max-slowdown`, `code` is 4 when B is slower by more, and `maxSlowdown` is `{percent, exceeded, slower, notJudged}`.
+
 ## Assemble: `POST /api/assemble`
 
 Request: `{"source": "...", "syntax": "intel"}`. The whole text is assembled as it is (no loop finding, no region

@@ -11,6 +11,7 @@
 import { compareResponses, MINOR } from './ab-diff.js';
 import { compare as compareMarkdown, shownLabels, text as mdText, memoryChainsAB } from './markdown.js';
 import { memoryChains } from './bound-core.js';
+import { compareSteps, ratioText, stepText } from './steps.js';
 
 const r2 = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
 const side = (r, per) => ({
@@ -22,6 +23,38 @@ const side = (r, per) => ({
 });
 
 // A's and B's modes differ (a loop against a block run unrolled): not comparable, as what-if says of such a variant.
+// What the numbers of the two blocks do not say ([] if nothing), as insights.caveats:
+//   steps      B does another amount of work per iteration (an unrolled or vectorized loop: steps.js), and no elements per
+//              iteration were given: `per`, what to give (or null)
+//   functions  A's loop is in one function, B's in another of another name
+//   others     functions with a loop in either text that were not compared: `names`
+// A function's name without Mach-O's "_" and without the address of a repeated name (NAME.0xADDR).
+export const functionKey = (name) => String(name).replace(/^_/, '').replace(/\.0x[0-9a-f]+$/i, '');
+// {steps, workRatio} of a result, from compareSteps' 'differ'
+export function stepFields({ a, b, ratio }) {
+  const step = (x) => ({ register: x.register, step: x.step, bytes: x.bytes });
+  return { steps: { a: step(a), b: step(b) }, workRatio: ratio };
+}
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+function diffCaveats(ra, rb, work) {
+  const out = [];
+  if (work) {
+    const { a, b, ratio, per } = work;
+    out.push({ id: 'steps', text: `steps differ ${ratioText(ratio)}`,
+      title: `A ${stepText(a)}, B ${stepText(b)} per iteration: one iteration of B does ${ratioText(ratio)} the work of A's, so the cycles per iteration do not compare the two${per ? `; per [${per.join(', ')}] compares them per element` : ''}`, per });
+  }
+  const fa = ra.loop?.function ?? null, fb = rb.loop?.function ?? null;
+  if (fa && fb && functionKey(fa) !== functionKey(fb)) out.push({ id: 'functions', text: `other functions: A ${fa}, B ${fb}`, title: `A is ${ra.loop.name} in ${fa}, B ${rb.loop.name} in ${fb}: a function (func) or a loop picks what is compared` });
+  const names = new Map();
+  for (const r of [ra, rb]) for (const l of r.otherLoops ?? []) if (l.function && !names.has(functionKey(l.function))) names.set(functionKey(l.function), l.function);
+  for (const f of [fa, fb]) if (f) names.delete(functionKey(f));
+  if (names.size) {
+    const list = [...names.values()];
+    out.push({ id: 'others', text: `${plural(list.length, 'other function')} not compared`, title: `functions with a loop that were not compared: ${list.slice(0, 10).join(', ')}${list.length > 10 ? `, and ${list.length - 10} more` : ''}`, names: list });
+  }
+  return out;
+}
+
 const modeName = (m) => (m === 'loop' ? 'as a loop' : 'unrolled (it does not end with a branch)');
 function notComparable(ra, rb) {
   const error = `not comparable: A is analyzed ${modeName(ra.mode)}, B ${modeName(rb.mode)}`;
@@ -45,6 +78,11 @@ export function diffResult(ra, rb, { per = null, sourceA = null, sourceB = null 
     const pe = compareResponses(ra, rb, { workA: pa, workB: pb }).tp;
     out.perElement = { a: ra.tp / pa, b: rb.tp / pb, ...(no ? { verdict: 'not comparable' } : { delta: pe.delta, speedup: r2(pe.speedup), verdict: pe.verdict }) };
   }
+  // B's work per iteration against A's, where the steps of the loops say it (steps.js); the numbers above do not use it
+  const work = compareSteps(ra, rb);
+  if (work.known === 'differ') Object.assign(out, stepFields(work));
+  const caveats = diffCaveats(ra, rb, work.known === 'differ' && !(pa && pb) && !no ? work : null);
+  if (caveats.length) out.caveats = caveats;
   out.bottlenecks = { a: cmp.bottlenecks.a, b: cmp.bottlenecks.b, gone: cmp.bottlenecks.gone, new: cmp.bottlenecks.new };
   out.limits = cmp.limits.map((l) => ({ name: l.name, a: l.a, b: l.b, delta: r2(l.delta) }));
   // uops per iteration of each port (the ports both sides have), and the change
@@ -126,8 +164,9 @@ export function diffMarkdown(x, { archTitle } = {}) {
   const shownA = shownLabels(x.a, typeof x.sourceA === 'string' ? { source: x.sourceA } : {});
   const shownB = shownLabels(x.b, typeof x.sourceB === 'string' ? { source: x.sourceB } : {});
   const head = `**A–B on ${mdText(archTitle ?? x.result.arch)}**\n\n`;
-  const warnings = (x.result.stderr ?? []).map((l) => `- ${mdText(l.text)}`).join('\n');
-  return head + compareMarkdown(x.a, x.b, { workA: pa, workB: pb, shownA, shownB }) + (warnings ? `\n${warnings}\n` : '');
+  const said = (x.result.caveats ?? []).filter((c) => c.id !== 'steps').map((c) => (c.id === 'others' ? c.title : c.text)); // (steps: compareMarkdown's)
+  const warnings = [...said, ...(x.result.stderr ?? []).map((l) => l.text)].map((t) => `- ${mdText(t)}`).join('\n');
+  return head + compareMarkdown(x.a, x.b, { workA: pa, workB: pb, shownA, shownB, counted: !!x.per }) + (warnings ? `\n${warnings}\n` : '');
 }
 
 // The result as text (the CLI without -md, the REST API's text/plain): cycles with two decimals, per element as the CLI
@@ -135,7 +174,9 @@ export function diffMarkdown(x, { archTitle } = {}) {
 const f2 = (v) => (v === null || v === undefined ? '-' : Number(v).toFixed(2));
 const fe = (v) => (v === null || v === undefined ? '-' : v !== 0 && Math.abs(v) < 0.1 ? Number(v).toPrecision(3) : f2(v));
 const sg = (v, f = f2) => (v === null || v === undefined ? '' : `${v > 0 ? '+' : ''}${f(v)}`);
-export function diffText(r) {
+// cli: name the command line's flags (-per, -loop all) instead of the request's fields
+/** @param {any} r @param {{cli?: boolean}} [opts] */
+export function diffText(r, { cli = false } = {}) {
   if (r.code) return `diff failed: ${r.error}\n`;
   const pct = r.a.tp > 0 ? ` ${sg((100 * (r.b.tp - r.a.tp)) / r.a.tp, (v) => Number(v).toFixed(1))}%` : '';
   // a side whose code the CPU cannot run (unsupported): its number is no result, so no verdict
@@ -143,6 +184,10 @@ export function diffText(r) {
   const verdict = (v, same) => (bad.length ? `not comparable: ${bad.join(', ')}` : same ? 'the same' : v);
   const lines = [`${r.arch}: A ${f2(r.a.tp)}  B ${f2(r.b.tp)} cycles per iteration  (${verdict(`${sg(r.delta)},${pct}; speedup ${f2(r.speedup)}x`, r.verdict === 'same')})`];
   if (r.perElement) lines.push(`per element: A ${fe(r.perElement.a)}  B ${fe(r.perElement.b)}  (${verdict(`${sg(r.perElement.delta, fe)}; speedup ${f2(r.perElement.speedup)}x`, r.perElement.verdict === 'same')})`);
+  const cv = (id) => (r.caveats ?? []).find((c) => c.id === id);
+  { const c = cv('steps');
+    if (c) lines.push(`${c.text}: A ${stepText(r.steps.a)}, B ${stepText(r.steps.b)} per iteration${c.per ? `; per element: ${cli ? `-per ${c.per.join(',')}` : `per [${c.per.join(', ')}]`}` : ''}`); }
+  { const c = cv('functions'); if (c) lines.push(`warning: ${c.text}`); }
   const names = (xs) => (xs.length ? xs.join(', ') : 'unknown');
   lines.push(`bottleneck: A ${names(r.bottlenecks.a)} -> B ${names(r.bottlenecks.b)}`);
   { const line = memoryChainsAB(r.a, r.b); if (line) lines.push(line); }
@@ -164,5 +209,6 @@ export function diffText(r) {
     lines.push(`  ${MARK[x.status]} ${what}${uops ? `  (${uops})` : ''}`);
   }
   if (said.length) lines.push(`  (~ other operands, * same instruction with other uops, + only in B, - only in A; uops per iteration, B - A)`);
+  { const c = cv('others'); if (c) lines.push('', `${c.text}: ${c.names.slice(0, 10).join(', ')}${c.names.length > 10 ? ', …' : ''}${cli ? ' (-loop all compares them)' : ''}`); }
   return lines.join('\n') + '\n';
 }
