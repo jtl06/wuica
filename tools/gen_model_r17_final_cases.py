@@ -457,6 +457,7 @@ rule('joined', 'ZEN3 ADL-P ICX', {}, {
    'hidden_behind': 'mov [rbx+0x26], eax; vmovdqu [rbx+0x11], ymm14; mov [rbx+0x11], eax; mov [rbx+0x11], rax; add r9d, [rbx+0x29]',
    'sync_shift': 'mov r12, [rsp+8]; push 5; shr rsp, 3; lea rsp, [rsp-8]; add r12, 1', 'sync_bswap': 'pop rax; add rsp, 8; push rbx; bswap rsp; add rax, 8',
    'no_width_inside': ('rep movsb; sub rsp, 8; mov rax, [rsp+2]; mov [r15+0x2b0], ax', None), 'no_width_load': 'mov rsi, rdi; sub rdi, 1; add [rsi-1], rax; rep stosq; movzx eax, byte ptr [rbx+4]; lodsq',
+   'no_width_banks': ('mov al, [rdi]; rep stosb', None), 'no_width_bank2': 'mov al, [rdi]; stosb; add rbx, rax; sub rdi, 1', 'xsave_blocked': ('xsave [rdi]; vmaskmovdqu xmm0, xmm1; vmaskmovpd [rdi], ymm0, ymm0', None),
    'xchg_address': 'mov [rsi], cl; xchg rsi, rsi; mov eax, [rsi]; mov [rsi-8], rdx; mov ecx, [rsi-2]', 'xchg_two': 'mov [rsi], cl; xchg rsi, rdi; mov [rdi+4], eax; mov rdx, [rdi]; add rdi, 1',
    'mmx_moves': 'movq mm1, rax; movq mm2, rbx; movd mm3, ecx; pinsrw mm4, edx, 1; movq xmm1, r8', 'mmx_regs': 'sqrtpd xmm0, xmm0; ' + seq(24, lambda i: 'paddd mm%d, mm%d' % (i % 8, (i + 1) % 8)),
 }, near={'ZEN3': [{'vecRegFileSize': 40}]})
