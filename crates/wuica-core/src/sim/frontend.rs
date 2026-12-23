@@ -6,7 +6,7 @@
 //! as one queue of entries and a queue of block lengths, and the lists that the Python methods return are written to buffers
 //! that are reused from cycle to cycle.
 
-use super::prep::{inf, pf, NONE};
+use super::prep::{inf, pf, NONE, NO_VREG};
 use super::idx;
 use super::op_cache::OpCacheMiss;
 use super::{crash, FxHashSet, Sim, SimError, UopSource};

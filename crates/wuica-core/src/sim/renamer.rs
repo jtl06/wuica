@@ -600,12 +600,12 @@ impl<'a> Sim<'a> {
             return (NONE, 0, true);
         }
         let (mut sbe, mut overlap_offset) = self.find_store_by_operands(mem_addr_id, mem_addr);
-        // The operand-by-operand comparison tells whether the canonical address was needed. If it finds the same store, its distance
-        // counts, as in the reference: it is another one if the abstract values are wrong (they do not follow the implicit changes of
-        // RSP).
+        // The operand-by-operand comparison tells whether the canonical address was needed. The distance is always that of the canonical
+        // addresses: the abstract values of the operands do not follow the implicit changes of RSP (PUSH and POP between the two).
         let mut canonical_only = false;
-        if let Some((store, distance)) = found.filter(|f| f.0 != sbe) {
-            (sbe, overlap_offset, canonical_only) = (store, distance, true);
+        if let Some((store, distance)) = found {
+            canonical_only = store != sbe;
+            (sbe, overlap_offset) = (store, distance);
         }
         let mut renaming_allowed = true;
         if let (Some(order), true) = (&self.rn.store_order, sbe != NONE && self.prep.props[prop_id].has(pf::MEM_RENAMING)) {
