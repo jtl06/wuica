@@ -1130,9 +1130,6 @@ impl<'a> Sim<'a> {
                 if !second_dsb_block_loaded && next_ok {
                     second_dsb_block_loaded = true;
                     dsb_block_is_empty = false;
-                    if let Some(run) = &mut self.fe.dsb_run {
-                        run.joined_taken_branch |= after_taken_branch;
-                    }
                     let Some(&(prev_inst, _)) = ret_list.last() else {
                         // unreachable: every entry has a uop (added to ret_list) or MS uops (which end the cycle); no
                         // instruction in the tables has uopsMITE == uopsMS == 0
@@ -1163,6 +1160,14 @@ impl<'a> Sim<'a> {
                 };
                 if entry.requires_extra_entry && remaining_slots < 2 {
                     return Ok(());
+                }
+                let (inst, last) = (entry.inst, self.fe.dsb_last_entry.0);
+                if last != NONE && last != inst {
+                    let info = &self.prep.info[self.inst_instr(last)];
+                    let loop_branch = info.has(inf::LAST_DECODED) && info.has(inf::BRANCH | inf::MACRO_FUSED_NEXT);
+                    if let (Some(run), true) = (&mut self.fe.dsb_run, loop_branch) {
+                        run.joined_taken_branch = true;
+                    }
                 }
             }
             let entry = self.fe.dsb_block_queue.pop_first_entry().unwrap();
