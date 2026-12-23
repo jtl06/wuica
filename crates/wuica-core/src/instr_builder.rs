@@ -457,7 +457,8 @@ fn bank_limited_loads(
                 if is_stack_operation(instr) && m.base.as_deref() == Some("RSP") {
                     offset += instr.implicit_rsp_change;
                 }
-                stores.push((i, regs, offset, width(instr)));
+                // (a store without a width in its name (STOS, MOVS) gives no load its value)
+                stores.push((i, regs, offset, instr.access_width().map_or(0, |_| width(instr))));
             }
         }
     }
