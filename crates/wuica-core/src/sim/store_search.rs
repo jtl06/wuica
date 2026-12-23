@@ -7,7 +7,7 @@ use super::{InitPolicy, SUop};
 use crate::canonical::{Address, CanonicalAddresses, Cursors, LineMap, MemOperand};
 use crate::config::UArchConfig;
 use crate::mem_rename::RenameConditions;
-use crate::model::{InstrList, Operand};
+use crate::model::InstrList;
 use crate::reg_use::{assign, contains, union, RegisterSet, RegisterUses};
 use crate::x64::canonical_reg;
 
@@ -54,12 +54,13 @@ impl Append {
         if !(0..operands.len()).any(|l| (l + 1..operands.len()).any(|s| wider(l, s))) {
             return None;
         }
-        let flow = Flow::new(list);
+        let flow = Flow::new(list, operands);
         let mut streams: Vec<RegisterSet> = Vec::new();
         let stream: Vec<u32> = operands
             .iter()
-            .map(|o| {
-                let Some(roots) = flow.stream(o.instr) else { return NONE };
+            .enumerate()
+            .map(|(k, _)| {
+                let Some(roots) = flow.stream(k) else { return NONE };
                 let n = streams.iter().position(|s| *s == roots).unwrap_or_else(|| {
                     streams.push(roots);
                     streams.len() - 1
@@ -74,7 +75,11 @@ impl Append {
             let loads = operands.iter().zip(&stream).filter(|(o, &s)| !o.is_store && s == n as u32);
             loads.map(|(o, _)| o.instr).collect()
         };
-        let records: Vec<bool> = (0..streams.len()).map(|n| flow.reach_address(&loads_of(n))).collect();
+        let address_of_load = |i: usize, tainted: RegisterSet, n: usize| {
+            let of_instr = |&k: &usize| operands[k].instr == i && !operands[k].is_store && stream[k] == n as u32;
+            (0..operands.len()).filter(of_instr).any(|k| flow.registers[k].iter().any(|&r| contains(tainted, r)))
+        };
+        let records: Vec<bool> = (0..streams.len()).map(|n| flow.reach_address(&loads_of(n), |i, t| address_of_load(i, t, n))).collect();
         for (l, load) in operands.iter().enumerate().filter(|&(l, _)| stream[l] != NONE) {
             let wider = |s: usize| wider(l, s) && stream[s] == stream[l];
             if records[stream[l] as usize] || !(0..operands.len()).any(wider) {
@@ -82,7 +87,7 @@ impl Append {
             }
             let merged = flow.merged_by(load.instr);
             for (s, store) in operands.iter().enumerate().filter(|&(s, store)| wider(s) && merged[store.instr]) {
-                if flow.can_overlap(store.instr, store.mem_addr.scale, bytes[s]) {
+                if flow.can_overlap(s, store.mem_addr.scale, bytes[s]) {
                     loads[s].push(l as u32);
                 }
             }
@@ -128,7 +133,9 @@ impl Append {
 /// How values go through the registers of the loop.
 struct Flow {
     uses: RegisterUses,
-    /// instruction -> the registers at the start of the iteration that its address depends on, without a load in between
+    /// memory operand -> the registers of its address
+    registers: Vec<Vec<usize>>,
+    /// memory operand -> the registers at the start of the iteration that its address depends on, without a load in between
     addresses: Vec<RegisterSet>,
     /// the same for the base register alone
     bases: Vec<RegisterSet>,
@@ -139,27 +146,23 @@ struct Flow {
 }
 
 impl Flow {
-    fn new(list: &InstrList) -> Flow {
+    fn new(list: &InstrList, operands: &[MemOperand]) -> Flow {
         let uses = RegisterUses::new(list);
-        let base_of: Vec<Option<usize>> = (list.instrs.iter())
-            .map(|i| {
-                let base = i.input_mem_operands.iter().chain(&i.output_mem_operands).find_map(|&op| match &list.operands[op as usize] {
-                    Operand::Mem { mem_addr } => mem_addr.base.as_deref(),
-                    _ => None,
-                })?;
-                uses.numbers.get(&canonical_reg(base)).copied()
-            })
-            .collect();
+        let registers: Vec<Vec<usize>> = operands.iter().map(|o| uses.of_address(o.mem_addr)).collect();
+        let base_of: Vec<Option<usize>> =
+            operands.iter().map(|o| uses.numbers.get(&canonical_reg(o.mem_addr.base.as_deref()?)).copied()).collect();
         let n = uses.numbers.len();
-        let (mut addresses, mut bases) = (vec![0; uses.instrs.len()], vec![0; uses.instrs.len()]);
+        let (mut addresses, mut bases) = (vec![0; operands.len()], vec![0; operands.len()]);
         // register -> the registers at the start of the iteration that it depends on; and the registers with a loaded value in them
         let (mut state, mut loaded): (_, RegisterSet);
         let mut start_loaded = 0;
         loop {
             (state, loaded) = (uses.singletons(), start_loaded);
             for (i, instr) in uses.instrs.iter().enumerate() {
-                addresses[i] = union(&state, &instr.address);
-                bases[i] = union(&state, base_of[i].as_slice());
+                for k in (0..operands.len()).filter(|&k| operands[k].instr == i) {
+                    addresses[k] = union(&state, &registers[k]);
+                    bases[k] = union(&state, base_of[k].as_slice());
+                }
                 let new = union(&state, &instr.value);
                 let new_loaded = !list.instrs[i].input_mem_operands.is_empty() || instr.value.iter().any(|&r| contains(loaded, r));
                 for &r in &instr.outputs {
@@ -182,12 +185,12 @@ impl Flow {
             }
         }
         let position = (0..n).fold(0, |a, r| a | reach[r] & start_loaded & 1 << r);
-        Flow { uses, addresses, bases, position }
+        Flow { uses, registers, addresses, bases, position }
     }
 
     /// the stream of a memory operand: the registers that its address depends on, if one of them is a position
-    fn stream(&self, instr: usize) -> Option<RegisterSet> {
-        Some(self.addresses[instr]).filter(|roots| roots & self.position != 0)
+    fn stream(&self, operand: usize) -> Option<RegisterSet> {
+        Some(self.addresses[operand]).filter(|roots| roots & self.position != 0)
     }
 
     /// Marks the registers that hold a value computed from the values of the instructions `from`, after instruction `i`; returns whether
@@ -207,13 +210,14 @@ impl Flow {
         (0..self.uses.instrs.len()).map(|i| i >= load && self.step(&mut tainted, &[load], i)).collect()
     }
 
-    /// whether the address of one of the loads depends on the value of one of them, over all iterations
-    fn reach_address(&self, loads: &[usize]) -> bool {
+    /// Whether the address of one of the loads depends on the value of one of them, over all iterations. `address(i, set)`: whether the
+    /// address of such a load of instruction `i` has a register of the set.
+    fn reach_address(&self, loads: &[usize], address: impl Fn(usize, RegisterSet) -> bool) -> bool {
         let mut tainted = 0;
         loop {
             let before = tainted;
             for i in 0..self.uses.instrs.len() {
-                if loads.contains(&i) && self.uses.instrs[i].address.iter().any(|&r| contains(tainted, r)) {
+                if address(i, tainted) {
                     return true;
                 }
                 self.step(&mut tainted, loads, i);
@@ -226,8 +230,8 @@ impl Flow {
     }
 
     /// Whether a store of `bytes` bytes can overlap the next one: not if the address moves in steps of at least as many.
-    fn can_overlap(&self, instr: usize, scale: Option<i64>, bytes: u32) -> bool {
-        scale.unwrap_or(1) < bytes as i64 || self.bases[instr] & self.position != 0
+    fn can_overlap(&self, operand: usize, scale: Option<i64>, bytes: u32) -> bool {
+        scale.unwrap_or(1) < bytes as i64 || self.bases[operand] & self.position != 0
     }
 }
 

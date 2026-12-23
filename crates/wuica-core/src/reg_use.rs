@@ -1,6 +1,7 @@
 //! The registers that the instructions of a loop read and write, as numbers: for the rules that ask which addresses depend on which
 //! registers (`storeForwardAppend`, `storeCommitBlocksLoads`).
 
+use crate::decoded::MemAddr;
 use crate::fasthash::LookupMap;
 use crate::model::{InstrList, OpId, Operand};
 use crate::x64::canonical_reg_cow;
@@ -20,8 +21,6 @@ pub(crate) fn assign(set: &mut RegisterSet, r: usize, is_in: bool) {
 pub(crate) struct RegisterUse {
     /// the registers of the value that the instruction computes or stores (of LEA: those of its memory operand)
     pub value: Vec<usize>,
-    /// those of the address of its memory operand
-    pub address: Vec<usize>,
     /// those that it writes
     pub outputs: Vec<usize>,
 }
@@ -56,13 +55,20 @@ impl RegisterUses {
         let instrs = (list.instrs.iter())
             .map(|i| RegisterUse {
                 value: [registers(&i.input_reg_operands), registers(&i.agen_operands)].concat(),
-                address: registers(&i.mem_addr_operands),
                 outputs: registers(&i.output_reg_operands),
             })
             .collect();
+        for i in &list.instrs {
+            registers(&i.mem_addr_operands);
+        }
         // (x86-64 has about 115, with the control and debug registers)
         assert!(numbers.len() <= RegisterSet::BITS as usize, "too many registers");
         RegisterUses { instrs, numbers }
+    }
+
+    /// the registers of the address of one memory operand (PUSH, POP and MOVS have two)
+    pub fn of_address(&self, mem_addr: &MemAddr) -> Vec<usize> {
+        [&mem_addr.base, &mem_addr.index].into_iter().flatten().filter_map(|r| self.numbers.get(&*canonical_reg_cow(r)).copied()).collect()
     }
 
     /// for each register the set that holds only itself

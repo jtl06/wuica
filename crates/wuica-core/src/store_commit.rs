@@ -36,7 +36,7 @@ struct Store {
     pos: i64,
     /// in bytes, not 0
     size: i64,
-    /// `streams` of its instruction (0 without `storeCommitBlocksLoads`)
+    /// `streams` of its operand (0 without `storeCommitBlocksLoads`)
     stream: u32,
 }
 
@@ -49,22 +49,25 @@ struct Follower<'a> {
     sizes: Vec<i64>,
     terms: LookupMap<Terms, u32>,
     n_terms: u32,
-    /// for each instruction its stream (`streams`; empty without `storeCommitBlocksLoads`)
+    /// for each operand its stream (`streams`; empty without `storeCommitBlocksLoads`)
     streams: Vec<u32>,
     block: i64,
 }
 
-/// For each instruction the number of its stream: equal if the addresses of the memory operands depend on the same registers (over all
-/// iterations, without a load in between).
-fn streams(list: &InstrList) -> Vec<u32> {
+/// For each store the number of its stream: equal if their addresses depend on the same registers (over all iterations, without a load
+/// in between).
+fn streams(list: &InstrList, operands: &[MemOperand]) -> Vec<u32> {
     let uses = RegisterUses::new(list);
     // register -> the registers at the start of an earlier iteration that it depends on
     let mut state = uses.singletons();
-    let mut addresses: Vec<RegisterSet> = vec![0; uses.instrs.len()];
+    let registers: Vec<Vec<usize>> = operands.iter().map(|o| uses.of_address(o.mem_addr)).collect();
+    let mut addresses: Vec<RegisterSet> = vec![0; operands.len()];
     loop {
         let start = state.clone();
         for (i, instr) in uses.instrs.iter().enumerate() {
-            addresses[i] = union(&state, &instr.address);
+            for (k, _) in operands.iter().enumerate().filter(|(_, o)| o.instr == i) {
+                addresses[k] = union(&state, &registers[k]);
+            }
             let new = union(&state, &instr.value);
             for &r in &instr.outputs {
                 state[r] = new;
@@ -101,7 +104,7 @@ impl<'a> Follower<'a> {
             }
             of_instr.push(start..operands.len());
         }
-        let streams = if blocks_loads { streams(list) } else { vec![] };
+        let streams = if blocks_loads { streams(list, &operands) } else { vec![] };
         // (always with initPolicy 'diff' and value numbering, whatever the options and the configuration are)
         let addresses = CanonicalAddresses::with_start(list, &operands, InitPolicy::Diff, true, alignment_offset);
         Follower { addresses, operands, of_instr, sizes, terms: LookupMap::default(), n_terms: 0, streams, block }
@@ -110,8 +113,8 @@ impl<'a> Follower<'a> {
     /// the stores of the next iteration
     fn iteration(&mut self, stores: &mut Vec<Store>) {
         for i in 0..self.of_instr.len() {
-            let stream = self.streams.get(i).copied().unwrap_or(0);
             for k in self.of_instr[i].clone() {
+                let stream = self.streams.get(k).copied().unwrap_or(0);
                 let address = self.addresses.address(k);
                 self.addresses.record_store(address, self.operands[k].instr);
                 let size = self.sizes[k];
