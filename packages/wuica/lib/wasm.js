@@ -199,10 +199,21 @@ export function codeModeError(text) {
 // The text as the assembler module gets it (a NUL as a space, {load}/{store}, clang 23's .prefalign, ...): one
 // preparation, web/js/assembler.js prepareSource, shared with the page
 export { stripHints, prepareSource } from './web/assembler.js';
-import { prepareSource } from './web/assembler.js';
+import { prepareSource, bracketErrors } from './web/assembler.js';
 
 const OUT_CAP = 1 << 20;
 const ERR_CAP = 1 << 16;
+
+// Diagnostics as LLVM prints them: the message, the source line and a caret.
+function llvmStyle(diagnostics, text) {
+  const lines = text.split('\n');
+  let out = '';
+  for (const d of diagnostics) {
+    out += `<input>:${d.line}:${d.column}: ${d.severity}: ${d.message}\n${lines[d.line - 1]}\n${lines[d.line - 1].slice(0, d.column - 1).replace(/[^\t]/g, ' ')}^\n`;
+    if (out.length > ERR_CAP) break;
+  }
+  return out.slice(0, ERR_CAP); // (as much as the module gives)
+}
 
 export class Assembler {
   /** @type {any} */
@@ -229,7 +240,7 @@ export class Assembler {
   assemble(text, syntax) {
     this.#live();
     const x = this.#x;
-    const src = enc.encode(prepareSource(text) + '\0');
+    const plain = prepareSource(text), src = enc.encode(plain + '\0');
     let textPtr = 0, outPtr = 0, errPtr = 0;
     try {
       textPtr = x.malloc(src.length); outPtr = x.malloc(OUT_CAP); errPtr = x.malloc(ERR_CAP);
@@ -238,7 +249,8 @@ export class Assembler {
       const mem = new Uint8Array(x.memory.buffer);
       const end = mem.indexOf(0, errPtr);
       const message = dec.decode(mem.subarray(errPtr, end < 0 ? errPtr : end));
-      const r = n >= 0 ? { ok: true, bytes: mem.slice(outPtr, outPtr + n), message } : { ok: false, status: n, message };
+      const brackets = n >= 0 ? bracketErrors(plain) : [];
+      const r = brackets.length ? { ok: false, status: -1, message: message + llvmStyle(brackets, plain) } : n >= 0 ? { ok: true, bytes: mem.slice(outPtr, outPtr + n), message } : { ok: false, status: n, message };
       x.free(textPtr); x.free(outPtr); x.free(errPtr);
       return r;
     } catch (e) {

@@ -102,6 +102,57 @@ export function codeModeError(text) {
   return null;
 }
 
+// LLVM's Intel syntax accepts operands whose brackets do not match and reads something else: "add rax, [rdi" as the
+// address 0. The errors of a text that it accepted: [{line, column, severity, message}] for the brackets that are not
+// closed, or closed without being open. Not in strings, character constants, comments and directives, in code between
+// .if and .endif (which may not be assembled) and after .end; the first 100; not in a text with macros (their arguments are any text).
+export function bracketErrors(text) {
+  const out = [];
+  if (!/[([\])]/.test(text) || /^[ \t]*\.(?:macro|irpc?)\b/im.test(text)) return out;
+  const CLOSE = { '(': ')', '[': ']' };
+  let block = false, skipped = 0; // in a block comment; the .if around the line
+  const lines = text.split('\n');
+  for (let n = 0; n < lines.length; n++) {
+    const s = lines[n];
+    if (!block && !/[([\])]|\/\*|\.(?:if|end)/i.test(s)) continue;
+    const at = (i, message) => { if (!skipped) out.push({ line: n + 1, column: i + 1, severity: 'error', message }); };
+    /** @type {any[]} */
+    let open = []; // the open brackets of the statement: [character, index]
+    let start = 0; // of the statement
+    const end = (i) => {
+      const d = /^\s*(?:[\w.$@]+:\s*)*\.(if|endif|end\b)?/i.exec(s.slice(start, i));
+      if (!d && open.length) at(open[0][1], `'${open[0][0]}' is not closed`);
+      const name = d?.[1]?.toLowerCase();
+      if (name === 'if') skipped++; else if (name === 'endif' && skipped) skipped--;
+      open = [];
+      start = i + 1;
+      return name === 'end' && !skipped;
+    };
+    let i = 0;
+    for (; i < s.length; i++) {
+      const c = s[i];
+      if (block) { if (c === '*' && s[i + 1] === '/') { block = false; i++; } continue; }
+      if (c === '#' || (c === '/' && s[i + 1] === '/')) break;
+      if (c === '/' && s[i + 1] === '*') { block = true; i++; }
+      else if (c === '"') { for (i++; i < s.length && s[i] !== '"'; i++) if (s[i] === '\\') i++; }
+      else if (c === "'") { const k = s[i + 1] === '\\' ? i + 3 : i + 2; if (s[k] === "'") i = k; }
+      else if (c === ';') { if (end(i)) return out; }
+      else if (c === '[' || c === '(') open.push([c, i]);
+      else if (c === ']' || c === ')') {
+        const o = /** @type {any} */ (open.pop());
+        if (o && CLOSE[o[0]] === c) continue;
+        if (!/^\s*(?:[\w.$@]+:\s*)*\./.test(s.slice(start, start + 200))) {
+          if (open.some((x) => CLOSE[x[0]] === c)) at(o[1], `'${o[0]}' is not closed`); else at(i, `'${c}' closes nothing`);
+        }
+        open = [];
+        while (i + 1 < s.length && !/[;#]/.test(s[i + 1])) i++; // (one error per statement)
+      }
+    }
+    if (end(i) || out.length >= 100) break;
+  }
+  return out.slice(0, 100);
+}
+
 // True if the bytes are a WebAssembly module. A static host may answer a missing file with an HTML page and
 // status 200, so the status of the response is not enough.
 export function isWasm(bytes) {
@@ -210,7 +261,10 @@ export class WasmAssembler {
       return { ok: false, diagnostics: [{ line: null, column: null, severity: 'error', message: `the assembler failed: ${message}` }] };
     }
     const diagnostics = parseDiagnostics(r.message);
-    if (r.status >= 0) return { ok: true, bytes: r.bytes, diagnostics };
+    if (r.status >= 0) {
+      const brackets = bracketErrors(plain);
+      return brackets.length ? { ok: false, diagnostics: [...diagnostics, ...brackets] } : { ok: true, bytes: r.bytes, diagnostics };
+    }
     semicolonHint(diagnostics, plain);
     if (!diagnostics.some((d) => d.severity === 'error')) {
       diagnostics.push({ line: null, column: null, severity: 'error', message: `the assembler failed (code ${r.status})` });

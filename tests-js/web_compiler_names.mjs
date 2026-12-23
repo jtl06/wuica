@@ -1,8 +1,9 @@
-// Tests of pasted compiler text (web/js/compiler-names.js: C++ names, undefined constants, GCC's and MSVC's own spellings)
-// with the real assembler. The texts of fixtures/compiler-names/ce.json are Compiler Explorer's, with demangled names and with
+// Tests of pasted compiler text (web/js/compiler-names.js: C++ names, undefined constants, GCC's and MSVC's own spellings),
+// of the brackets check (web/js/assembler.js, bracketErrors) and of the note for a loop's own branch (loop-find.js), with
+// the real assembler. The texts of fixtures/compiler-names/ce.json are Compiler Explorer's, with demangled names and with
 // the mangled ones: both must give the same code. Usage: node tests-js/web_compiler_names.mjs
 import fs from 'node:fs';
-import { WasmAssembler } from '../web/js/assembler.js';
+import { WasmAssembler, bracketErrors } from '../web/js/assembler.js';
 import { assembleMarked } from '../web/js/asm-regions.js';
 import { plainNames, originalNames } from '../web/js/compiler-names.js';
 import { preparePaste } from '../web/js/loop-find.js';
@@ -78,7 +79,7 @@ for (const t of ['.L3:\n  movss xmm0, [rdi+rax*4] # a(b)\n  jne .L3\n', '  movl 
 const mistyped = [
   ['mov (%rax), %rbx:', 'att'], ['add rax, 1:'], ['add rax, [rdi]:'], ['add (rax):'], ['foo bar:'], ['mov foo(x):'], ['foo(int:'], ['foo(int)'], ['foo(int) nop'], ['  foo(int):'],
   ['call foo(rax)'], ['call foo(%rax)', 'att'], ['mov eax, foo(rax)'], ['call foo(4)'], ['call foo(int'], ['call foo(int) bar'], ['jmp foo(int):'], ['mov rax foo::x'], ['mov eax, ::x'], ['mov eax, foo::'],
-  ['movsx eax, esi'], ['mov eax, 0fgH'], ['a<b:'], ['addd eax, foo::x[rip]'],
+  ['movsx eax, esi'], ['mov eax, 0fgH'], ['a<b:'], ['addd eax, foo::x[rip]'], ['call [QWORD PTR [rax+16]'],
 ];
 for (const [t, syntax = 'intel'] of mistyped) { const r = await paste(`  nop\n${t}\n`, syntax, 'whole'); check(!r.ok && r.diagnostics.some((d) => d.severity === 'error' && d.line === 2 && d.column > 0), `an error with its place: ${j(t)}`, hex(r)); }
 {
@@ -102,6 +103,17 @@ for (const [t, syntax = 'intel'] of mistyped) { const r = await paste(`  nop\n${
   check(/^2 \.L3 is not/.test(await notes('  addss xmm0, [rdi]\n  je .L3\n  cmp rdi, rsi\n  jne .L3\n')), 'an earlier branch to the same label too');
 }
 
+// ---- brackets ------------------------------------------------------------------------------------------------------------
+for (const [t, want] of [
+  ['add rax, [rdi', "1:10 '[' is not closed"], ['movss xmm0, [rdi', "1:13 '[' is not closed"], ['  nop\n  mov dword ptr [rdi+rax*4, eax # ]', "2:17 '[' is not closed"], ['jmp [rax ; x', "1:5 '[' is not closed"],
+  ['mov eax, dword ptr foo[rip', "1:23 '[' is not closed"], ['mov eax, [rdi+(4+4]', "1:15 '(' is not closed"], ['mov eax, [rdi+4)]', "1:16 ')' closes nothing"], ['add rax, [rdi]]', '1:15 unknown token in expression'],
+]) check(errors(await paste(t, 'intel', 'whole')).startsWith(want), `brackets: ${j(t)}`, errors(await paste(t, 'intel', 'whole')));
+for (const t of ['addq (%rdi, %rax', 'addq %rax, 8(%rdi,%rcx,4', 'addq (%rdi)), %rax']) check(/^1:\d+ unexpected token/.test(errors(await paste(t, 'att'))), `brackets, AT&T: ${j(t)}`, errors(await paste(t, 'att')));
+for (const t of ["mov al, '['", "mov al, '\\''", 'add rax, [rdi][rax]', 'lea rax, [rdi+8*(2)]', '/* [\n ( */ nop', 'nop # [ (', 'nop // [', '.ascii "[("\n nop', '.if 0\n add rax, [rdi\n.endif\n nop', ' nop\n.end\n add rax, [rdi',
+  '.macro f a\n add rax, \\a]\n.endm\n f [rdi', 'xor eax, eax ; load a[i']) check((await paste(t, 'intel', 'whole')).ok, `accepted: ${j(t)}`, errors(await paste(t, 'intel', 'whole')));
+check((await paste("movb $'(', %al", 'att')).ok, "accepted, AT&T: '('");
+check(bracketErrors(' add rax, [rdi\n'.repeat(5000)).length === 100, 'at most 100 errors');
+
 // ---- long inputs: the time grows with the length, not faster ------------------------------------------------------------------
 {
   const N = 400000;
@@ -112,6 +124,7 @@ for (const [t, syntax = 'intel'] of mistyped) { const r = await paste(`  nop\n${
     for (const t of [u.repeat(N / u.length), `call ${u.repeat(N / u.length)}`, `a PROC\n mov eax, ${u.repeat(N / u.length)}`, `${u.repeat(8)}\n`.repeat(N / (8 * u.length + 1))]) {
       const t0 = performance.now();
       const p = plainNames(t);
+      bracketErrors(t);
       originalNames(t, p.names);
       if (p.text.length > 2 * t.length) slow.push([u, 'grows']);
       if (performance.now() - t0 > 3000) slow.push([u, Math.round(performance.now() - t0)]);

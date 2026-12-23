@@ -349,6 +349,8 @@ line of each instruction. In `"auto"`:
 - **Compiler Explorer's text** (`compiler-names.js`): C++ names, constants that were not pasted (`.LC0`), and GCC's and
   MSVC's own spellings are replaced by plain ones of the same length before the text is assembled, so every line and
   column stays; messages get the names back. A text with macros is left as it is.
+- **Brackets**: LLVM accepts `[rdi` without `]` and drops the rest of the operand; `bracketErrors` (`assembler.js`) makes
+  it an error with its place.
 - **objdump**: recognized by a header, a byte column or `<sym+off>` targets, else only if every line is address-prefixed
   (three or more, with steps that fit the instructions). Targets are addresses (`jne 1b <f+0x1b>` is 0x1b). Lines with
   bytes are assembled as those bytes. A line the assembler rejects is left out if it is outside the analyzed loop

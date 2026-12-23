@@ -210,6 +210,13 @@ test("Compiler Explorer's text: C++ names and constants that are not in it; mess
   assert.match(bad.stderr[0].text, /:6:9: error: invalid instruction mnemonic 'addd'/);
 });
 
+test('a bracket that is not closed is an error with its place, in analyze and assemble', async () => {
+  for (const r of [await w.analyze('SKL', { source: '  nop\n  addss xmm0, [rdi\n' }), await w.assemble('  nop\n  addss xmm0, [rdi\n')]) {
+    assert.equal(r.code, 2);
+    assert.match(r.stderr[0].text, /:2:15: error: '\[' is not closed/);
+  }
+});
+
 test("the loop's own branch, its label not in the text: no note", async () => {
   const r = await w.analyze('SKL', { source: '  addss xmm0, [rdi]\n  add rdi, 4\n  cmp rdi, rsi\n  jne .L3\n' });
   assert.equal(r.code, 0);

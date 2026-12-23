@@ -84,7 +84,8 @@ Request:
   Compiler Explorer's text is taken as it is, from GCC, clang, ICX and (Intel syntax) MSVC: C++ names are symbols
   (`foo(int):`, `call operator new(unsigned long)`, `foo(int)::table[rip]`, `vtable for X+16`), a compiler's constants
   that the text does not define (`.LC0`, `.LCPI0_0`) are external symbols, and GCC's own spellings (`OFFSET FLAT:`,
-  `movsx rax, edx`) are read as GCC means them. Messages have the lines, columns and names of the text as sent.
+  `movsx rax, edx`) are read as GCC means them. Messages have the lines, columns and names of the text as sent. A
+  bracket in an operand that is not closed is an error (LLVM would read `[rdi` as address 0).
 
   objdump lines with their bytes are assembled as those bytes. With addresses, the alignment offset is the analyzed
   code's address modulo 64, unless `options.alignmentOffset` is given. When something other than the whole text was
