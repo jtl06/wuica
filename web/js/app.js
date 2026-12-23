@@ -1044,7 +1044,7 @@ async function run({ auto = false } = {}) {
       // the time is shown here (not in the result): how fast the analyzer is
       // with several CPUs checked, their number: the table has the others (the time is this CPU's)
       const n = checked.length > 1 && !state.ab ? ` · ${checked.length} CPUs` : '';
-      if (tell) flash(`${Number(response.tp).toFixed(2)} cycles/iteration · ${archKey}${lastView.invalid ? ` (not a result: ${lastView.invalid.reason})` : ''}${n}${response.mock ? ' (mock data)' : ` · ${elapsedMs < 10 ? elapsedMs.toFixed(1) : Math.round(elapsedMs)} ms`}`, { ms: 6000, key });
+      if (tell) flash(`${lastView.noData > 0 ? '≥ ' : ''}${Number(response.tp).toFixed(2)} cycles/iteration · ${archKey}${lastView.invalid ? ` (not a result: ${lastView.invalid.reason})` : ''}${n}${response.mock ? ' (mock data)' : ` · ${elapsedMs < 10 ? elapsedMs.toFixed(1) : Math.round(elapsedMs)} ms`}`, { ms: 6000, key });
       panels.update({ hex, arch: archKey, options: opts, elapsedMs, response, code: analyzedText(srcA) }, { auto });
       if (!warmedUp && engine.warmUp) { warmedUp = true; setTimeout(() => engine.warmUp(archKey), 0); }
     } else if (tell) {

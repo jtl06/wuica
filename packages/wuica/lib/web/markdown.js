@@ -99,7 +99,10 @@ export function cannotRunOf(r, meta = {}) {
   return cannotRun(r, { arch: meta.arch ?? r?.arch ?? null, code: meta.analyzed ?? null });
 }
 
-// The headline: cycles per iteration (or per element), the CPU, loop or unrolled, the bottleneck. A CPU that cannot run
+// The number of its instructions without data: the page's own (meta.noData), the library's `noData`, or from the response
+const noDataOf = (r, meta) => meta.noData ?? r.noData ?? noData(r, { arch: meta.arch ?? r.arch ?? null });
+
+// The headline: cycles per iteration (or per element; "≥" with instructions without data), the CPU, loop or unrolled, the bottleneck. A CPU that cannot run
 // the code: its number struck through (not a result), and why.
 //   meta: {arch, archTitle (the CPU's title: "SKL · Skylake (2015)"), per (elements per iteration), invalid}
 export function headline(r, meta = {}) {
@@ -107,7 +110,8 @@ export function headline(r, meta = {}) {
   const tp = Number(r.tp);
   const bad = cannotRunOf(r, meta);
   const strike = (t) => (bad ? `~~${t}~~` : t);
-  const head = (per > 1 ? `**${strike(cycles(tp / per))} cycles/element** (${f2(tp)} cycles/iteration, ${per} elements per iteration)` : `**${strike(f2(tp))} cycles/iteration**`)
+  const least = !bad && noDataOf(r, meta) > 0 ? '≥ ' : ''; // (instructions without data: their cost is left out)
+  const head = (per > 1 ? `**${least}${strike(cycles(tp / per))} cycles/element** (${least}${f2(tp)} cycles/iteration, ${per} elements per iteration)` : `**${least}${strike(f2(tp))} cycles/iteration**`)
     + (bad ? ` (not a result: ${text(bad.reason)})` : '');
   const mc = memoryChains(r)[0];
   const ff = failedForwards(r);
@@ -152,7 +156,7 @@ export function report(r, meta = {}) {
   if (r.limits?.length && !bad) lines.push(`limits: ${limitsOf(r).map((l) => `${l.name} ${per > 1 ? cycles(Number(l.tp) / per) : f2(l.tp)}`).join(' · ')}`);
   if (ins?.next && ins.binding.length) lines.push(`next limit: ${ins.next.limit} ${per > 1 ? cycles(ins.next.tp / per) : f2(ins.next.tp)} (at most ${f2(ins.next.maxSpeedup)}x faster without ${ins.binding.join(', ')})`);
   if (r.decodeErrors > 0) lines.push(`${r.decodeErrors} position(s) could not be decoded: the throughput leaves them out`);
-  { const n = meta.noData ?? r.noData ?? noData(r, { arch: meta.arch ?? r.arch ?? null }); if (n > 0) lines.push(`${noDataText(n)}: not in the instruction tables, their cost is left out`); }
+  { const n = noDataOf(r, meta); if (n > 0) lines.push(`${noDataText(n)}: not in the instruction tables, their cost is left out`); }
   blocks.push(lines.join(BR));
   if (ins?.caveats?.length) blocks.push(ins.caveats.map((c) => `- **not modelled:** ${text(c.text)}: ${text(c.title)}`).join('\n'));
   if (ins?.chain?.length) {

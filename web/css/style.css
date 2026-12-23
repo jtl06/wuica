@@ -371,7 +371,7 @@ fieldset.opt > label { clear: both; padding-left: 1.5ch; }
 
 .row.lead { grid-template-columns: minmax(0, 1fr); }
 .tp { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 2ch; }
-.tp .value { font-size: 1.35rem; line-height: 1.15; color: var(--heading); }
+.tp .value, .tp .at-least { font-size: 1.35rem; line-height: 1.15; color: var(--heading); }
 .tp .unit { color: var(--text); }
 .copy-all { color: var(--subtle); text-decoration: none; } /* (copy-view.js: the whole result) */
 .k { color: var(--accent); }

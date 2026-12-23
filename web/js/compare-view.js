@@ -265,7 +265,7 @@ export function createComparePanels(env) {
           h('button', { type: 'button', class: 'plain pick', 'data-focus': `cpu-${r.key}`, title: `details for ${r.title}`, 'aria-pressed': r.current ? 'true' : 'false', text: r.key })),
         h('td', { class: 'cmp-name' }, name, r.experimental ? h('span', { class: 'caveat', text: ` · ${PROTOTYPE}` }) : null),
         h('td', { class: 'cmp-tp', title: r.state === 'error' ? r.error : r.invalid ? `not a result: ${r.invalid.title} (${fmtTp(r.tp)} cycles/iteration as computed)` : r.state === 'ok' && work > 1 ? `${fmtTp(r.tp)} cycles/iteration ÷ ${work}` : null,
-          text: r.state === 'ok' ? (work > 1 ? cyc(r.tp / work) : fmtTp(r.tp)) : r.state === 'error' ? 'failed' : '…' }),
+          text: r.state === 'ok' ? (r.noData ? '≥ ' : '') + (work > 1 ? cyc(r.tp / work) : fmtTp(r.tp)) : r.state === 'error' ? 'failed' : '…' }),
         h('td', { class: 'cmp-bar', 'aria-hidden': 'true' }, gauge),
         // a CPU that cannot run the code (caveats.js cannotRun): why, instead of a bottleneck
         h('td', { class: 'cmp-bn' }, r.state !== 'ok' ? '' : r.invalid ? invalidNote(r) : r.bottlenecks.length ? r.bottlenecks.join(', ')

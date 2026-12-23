@@ -598,7 +598,7 @@ export async function main(argv, io = { stdin: process.stdin, stdout: process.st
     else d.unshift(...mc);
     out.write(text);
     if (r.unsupported) d.unshift(`Not a result for ${r.arch}: ${r.unsupported} (the throughput leaves out what it cannot run)`);
-    else if (r.noData) d.push(`${r.noData} instruction${r.noData === 1 ? '' : 's'} without data (not in the instruction tables): the throughput leaves their cost out`);
+    else if (r.noData) d.push(`${r.noData} instruction${r.noData === 1 ? '' : 's'} without data (not in the instruction tables): the throughput leaves their cost out: ≥ ${fmt(r.tp)}`);
     if (o.per) d.push(`Per element: ${fmtEl(per(r.tp))} cycles (${fmt(r.tp)} cycles/iteration, ${o.per} elements per iteration)`);
     if (d.length) out.write(`\n${d.join('\n')}\n`);
     const steps = !o.per ? inductionSteps(r) : [];

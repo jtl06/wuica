@@ -91,7 +91,10 @@ test('3b. code a CPU cannot run (AVX-512 on SKL, ZEN3): not a result in text, Ma
   assert.match(run([ld, '-arch', 'SKL,ZEN3']).out, /^SKL\s+Skylake\s+2015\s+1\.00\s+.*2 without data \(cost left out\)$/m);
   const lj = JSON.parse(run([ld, '-arch', 'SKL,ZEN3', '-json']).out);
   assert.deepEqual(lj.results.map((r) => [r.arch, r.unsupported ?? null, r.noData ?? null, 'xOps' in r]), [['SKL', null, 2, false], ['ZEN3', null, 2, false]]);
-  assert.match(run([ld, '-arch', 'SKL']).out, /^2 instructions without data \(not in the instruction tables\): the throughput leaves their cost out$/m);
+  assert.match(run([ld, '-arch', 'SKL']).out, /^2 instructions without data \(not in the instruction tables\): the throughput leaves their cost out: ≥ 1\.00$/m);
+  assert.match(run([ld, '-arch', 'SKL', '-md']).out, /^\*\*≥ 1\.00 cycles\/iteration\*\*/);
+  assert.match(run([ld, '-arch', 'SKL']).out, /^Throughput \(in cycles per iteration\): 1\.00$/m); // (uiCA's line, which scripts read, as it is)
+  assert.equal(run([ld, '-arch', 'SKL', '-TPonly']).out, '1.00\n');
   // what-if of a base SKL cannot run: once, no variants (text, -TPonly, JSON)
   const wt = run([avx, '-arch', 'SKL', '-whatif']).out;
   assert.match(wt, /^What if \(SKL\): not a result: needs AVX-512 .*: no variants$/m);

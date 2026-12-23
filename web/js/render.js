@@ -292,6 +292,8 @@ export function renderResult(root, view) {
     out.push(leadRow('throughput',
       h('div', { class: 'tp' },
         h('span', { class: 'tp-main' },
+          // (instructions without data: their cost is left out, the number is a lower bound; not in .value, the number)
+          view.noData > 0 && !bad ? h('span', { class: 'at-least', title: NO_DATA_TITLE, text: '≥ ' }) : null,
           h('span', { class: `value${bad ? ' invalid' : ''}`, title: bad ? `not a result: ${bad.title} (${Number(r.tp).toFixed(2)} cycles/iteration as computed)` : w > 1 ? `${Number(r.tp).toFixed(2)} cycles/iteration ÷ ${w}` : null, text: w > 1 ? cyc(Number(r.tp) / w) : Number(r.tp).toFixed(2) }), ' ',
           h('span', { class: `unit${view.workFlag ? ' caveat' : ''}`, title: view.workFlag ? 'the code changed since its elements per iteration were set' : null, text: `${w > 1 ? 'cycles/element' : 'cycles/iteration'}${view.workFlag ? '?' : ''}` })),
         h('span', { class: 'meta', title: details }, mode, sep(), h('span', { class: view.experimental ? 'caveat' : null, text: view.archTitle })),

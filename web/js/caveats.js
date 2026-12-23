@@ -319,4 +319,4 @@ export function noData(r, { arch = null } = {}) {
   return xOpsOf(r).length;
 }
 export const noDataText = (n) => plural(n, 'instruction without data', 'instructions without data');
-export const NO_DATA_TITLE = 'not in the instruction tables of this CPU (uops.info has no data for them): the throughput leaves their cost out';
+export const NO_DATA_TITLE = 'not in the instruction tables of this CPU (uops.info has no data for them): the throughput leaves their cost out (≥: a lower bound)';
