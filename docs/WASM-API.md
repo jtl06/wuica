@@ -360,7 +360,8 @@ line of each instruction. In `"auto"`:
 - **Line ends**: CRLF and a lone CR are line feeds.
 - **Syntax**: the API's `syntax` defaults to `"auto"`, which counts `%registers`, `$immediates` and `(%base,…)` against
   `ptr [` and `[register…]` (`detectSyntax` in `loop-find.js`); a leading `.att_syntax` / `.intel_syntax` decides. The
-  page's select follows the pasted text unless the user has picked a syntax.
+  page's select follows the pasted text unless the user has picked a syntax; a few lines that do not show theirs and do
+  not assemble as AT&T are read as Intel if that assembles, with a note.
 - **`;`**: at the start of a line, `;` starts a comment. After a statement, the text after `;` is assembled if it
   assembles, with a note that names it unless the `;` follows the statement without a space (`dec rcx; jnz 1b`).
   Otherwise it is a comment, with a note if it starts with a mnemonic. Nothing after a `;` makes a valid line an error.

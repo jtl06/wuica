@@ -908,6 +908,15 @@ async function machineCode(id) {
         state.loop = 'auto';
         r = await assembler.assemble(text, state.syntax, { signal: assembling?.signal, loop: state.loop });
       }
+      // a few lines that do not show their syntax ("inc rax": detectSyntax), after a paste in AT&T: as Intel, if that
+      // assembles (AT&T text shows its %registers). Not where the user chose the syntax.
+      if (!r.ok && state.syntax === 'att' && !syntaxChosen && !state.ab && id === runSeq && text.length < 2000 && !/[%$]/.test(text)) {
+        const intel = await assembler.assemble(text, 'intel', { signal: assembling?.signal, loop: state.loop });
+        if (intel.ok && id === runSeq) {
+          state.syntax = el.syntax.value = 'intel';
+          r = { ...intel, diagnostics: [...intel.diagnostics, { line: null, column: null, severity: 'note', message: 'read as Intel syntax' }] };
+        }
+      }
     } catch (e) {
       if (e?.name === 'CancelledError') return null; // replaced by a newer run, an edit, or Cancel
       throw e;
@@ -1012,6 +1021,7 @@ async function run({ auto = false } = {}) {
     return;
   }
   inputError(false);
+  if (input.syntax === 'att' && !syntaxChosen) input.syntax = state.syntax; // (read as Intel: machineCode)
   // the assembly can set the alignment offset (from the text's addresses) and the loop (back to auto): the key of the
   // input this run assembled, with those
   if (runKey(input) !== key) { key = runKey(input); opts = options(); syncUrl(); }
