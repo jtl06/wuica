@@ -25,6 +25,7 @@ import { ThreadPool, threadLimit, threadOption, threadsForWork } from './threads
 // the web page's reading of pasted assembly (copies of web/js in lib/web: tests-js/web_pkg_copies.mjs): the loop of a whole function, objdump lines,
 // exits as not taken, ';' comments, region markers
 import { assembleMarked, commentFixes, separatorNotes, spanLines } from './web/asm-regions.js';
+import { plainNames, originalNames } from './web/compiler-names.js';
 import { normalizeText, detectSyntax, preparePaste, syntaxSigns, parseRange } from './web/loop-find.js';
 export { detectSyntax };
 
@@ -292,7 +293,7 @@ class Wuica {
     // a byte order mark (a file saved by some Windows editors) is not part of the code: LLVM would reject it
     const asm = await this.#getAssembler();
     // (CRLF and a lone CR are line feeds)
-    let text = normalizeText(source).replace(/^\uFEFF/, '');
+    let { text, names } = plainNames(normalizeText(source).replace(/^\uFEFF/, ''));
     const s = syntaxOf(syntax, text).code;
     let r = asm.assemble(text, s);
     // ';' comments: a ';' whose rest the assembler rejects is retried as '#' (web/js/asm-regions.js)
@@ -306,6 +307,7 @@ class Wuica {
       text = lines.join('\n');
       r = asm.assemble(text, s);
     }
+    r = { ...r, message: originalNames(r.message, names) };
     if (!r.ok) {
       if (r.status === 'trap') return failure(CODES.ASSEMBLER, r.message, undefined, { trapped: true });
       const first = parseDiagnostics(r.message).find((d) => d.severity === 'error');
@@ -313,7 +315,7 @@ class Wuica {
       return failure(CODES.ASSEMBLER, error, stderrLines(r.message));
     }
     return { code: CODES.OK, hex: Buffer.from(r.bytes).toString('hex'), length: r.bytes.length, bytes: r.bytes,
-      stderr: [...stderrLines(r.message), ...diagnosticLines([...notes, ...separatorNotes(text)])] };
+      stderr: [...stderrLines(r.message), ...diagnosticLines([...notes, ...separatorNotes(text)].map((n) => ({ ...n, message: originalNames(n.message, names) })))] };
   }
 
   // The machine code an analysis of assembly text gets (as the web page reads it): the loop of a whole function, objdump
@@ -347,7 +349,8 @@ class Wuica {
       const first = r.diagnostics.find((d) => d.severity === 'error');
       const error = first ? `assembly failed: ${first.line ? `line ${first.line}: ` : ''}${first.message}` : 'assembly failed';
       // llvm-mc's own lines (with the source line and the caret) when the text alone fails on the same line
-      const plain = asm.assemble(text, s);
+      const named = plainNames(text), plain = asm.assemble(named.text, s);
+      plain.message = originalNames(plain.message, named.names);
       const same = !plain.ok && first && parseDiagnostics(plain.message).find((d) => d.severity === 'error')?.line === first.line;
       const hint = syntaxHint(text, syn.name);
       return failure(CODES.ASSEMBLER, error, [...(same ? stderrLines(plain.message) : diagnosticLines(r.diagnostics)), ...(hint ? [{ text: hint }] : [])]);

@@ -186,3 +186,26 @@ test('insights.caveats: the known blind spots the block meets', async () => {
   const plain = w.summarize(await w.analyze('SKL', { source: CRC_LOOP }));
   assert.equal(plain.insights.caveats, undefined);
 });
+
+const CE_LOOP = `foo(int)::sum(std::vector<int, std::allocator<int>> const&):
+        xor     eax, eax
+.L3:
+        add     eax, DWORD PTR foo(int)::table[rip]
+        movss   xmm1, DWORD PTR .LC0[rip]
+        add     rdi, 4
+        cmp     rdi, rsi
+        jne     .L3
+        ret
+`;
+
+test("Compiler Explorer's text: C++ names and constants that are not in it; messages with the text's names and columns", async () => {
+  const r = await w.analyze('SKL', { source: CE_LOOP, loop: '.L3' });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.loop.function, 'foo(int)::sum(std::vector<int, std::allocator<int>> const&)');
+  assert.equal(r.hex, (await w.analyze('SKL', { source: CE_LOOP.replaceAll('foo(int)::table', 'T').replace('.LC0', 'C').replace(/^foo.*/, 'f:'), loop: '.L3' })).hex);
+  assert.equal((await w.analyze('SKL', { source: CE_LOOP, func: 'foo(int)::sum(std::vector<int, std::allocator<int>> const&)' })).hex, r.hex);
+  assert.equal((await w.assemble(CE_LOOP)).code, 0);
+  const bad = await w.analyze('SKL', { source: CE_LOOP.replace('add     rdi', 'addd    rdi') });
+  assert.equal(bad.code, 2);
+  assert.match(bad.stderr[0].text, /:6:9: error: invalid instruction mnemonic 'addd'/);
+});

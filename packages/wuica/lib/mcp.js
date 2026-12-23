@@ -26,7 +26,7 @@ const ASSUMPTIONS =
   "validated than uiCA's Intel models.";
 
 const INPUT_NOTE =
-  'The block: `source` (x86-64 assembly, Intel or AT&T, detected; a whole function, gcc/clang -S or objdump -d output ' +
+  'The block: `source` (x86-64 assembly, Intel or AT&T, detected; a whole function, gcc/clang -S, Compiler Explorer or objdump -d output ' +
   'is fine: its innermost loop is analyzed (the widest vector loop, else the largest); `loop` picks another: "whole", an index or a label; `func` one ' +
   "function's; `range` an address range of objdump text) or `hex` (machine code).";
 

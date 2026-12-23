@@ -19,6 +19,7 @@
 // for a reason of its own (a region or a .loc in another section), the plain text is assembled instead.
 
 import { stripHints } from './assembler.js';
+import { plainNames, originalNames } from './compiler-names.js';
 import { statements, preparePaste, loopName, normalizeText, isText } from './loop-find.js';
 
 const MAGIC = 0x77756963; // 'ciuw'
@@ -344,6 +345,18 @@ export function separatorNotes(text) {
   return notes;
 }
 
+// LLVM finds an undefined .L symbol after it has read the text, and says so without a line: the first line that uses it.
+function undefinedSymbol(d, text) {
+  const name = d.line === null ? /^<unknown>:0: error: Undefined temporary symbol (\.L[\w.$@]*)$/.exec(d.message)?.[1] : null;
+  if (!name) return d;
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].includes(name)) continue;
+    for (const st of statements(lines[i])) for (const m of st.text.matchAll(/[\w.$@]+/g)) if (m[0] === name) return { ...d, line: i + 1, column: st.at + m.index + 1, message: `undefined symbol ${name}` };
+  }
+  return d;
+}
+
 // Assembles text with its marked region and .loc lines: assembler.assemble's result plus region ({name, line, index,
 // count} | null) and source ({text: null, file, spans: [{off, line}]} | null). assemble(text) -> promise of that result.
 // A ';' comment after a statement is retried as '#' (above).
@@ -357,7 +370,8 @@ export async function assembleMarked(assemble, text, opts = {}) {
   const analysis = opts.loop !== undefined && opts.loop !== null;
   const prep = analysis ? preparePaste(text, { loop: opts.loop, func: opts.func, range: opts.range }) : null;
   if (prep?.error) return { ok: false, diagnostics: [{ line: null, column: null, severity: 'error', message: prep.error }] };
-  let work = prep ? prep.text : normalizeText(text);
+  // (C++ names and undefined constants as plain symbols: compiler-names.js)
+  let { text: work, names } = prep ?? plainNames(normalizeText(text));
   const fallback = new Map(prep?.fallback ?? []);
   const commentNotes = [];
   let r;
@@ -375,10 +389,12 @@ export async function assembleMarked(assemble, text, opts = {}) {
     for (const [l, t] of fixes) lines[l - 1] = t;
     work = lines.join('\n');
   }
+  if (!r.ok) r = { ...r, diagnostics: r.diagnostics.map((d) => undefinedSymbol(d, work)) };
   if (r.ok) {
     const notes = [...commentNotes, ...separatorNotes(work)];
     if (notes.length) r = { ...r, diagnostics: [...r.diagnostics, ...notes] };
   }
+  if (names) r = { ...r, diagnostics: r.diagnostics.map((d) => ({ ...d, message: originalNames(d.message, names) })) };
   if (!prep) return r;
   const loop = prep.choice === null ? null : {
     index: Number.isInteger(prep.choice) ? prep.choice : null, count: prep.loops.length, name: loopName(prep), auto: !!prep.auto,

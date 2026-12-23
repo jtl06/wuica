@@ -12,6 +12,8 @@
 //     a <sym+off> branch target; without those, by three or more lines that are all address-prefixed, with
 //     increasing addresses whose steps fit their instructions and no branch to a GNU numeric label ("jnz 1b"). In
 //     objdump text, a branch target is always an address ("jne 1b <psum+0x1b>" goes to 0x1b).
+//   - C++ names (Compiler Explorer's demangled labels, calls and operands) and undefined constants (.LC0) are plain
+//     symbols of the same length (compiler-names.js); `names` and what is reported give them as they were pasted.
 //   - line ends: CRLF and a lone CR are line feeds (normalizeText).
 //   - a ';' that starts a line is a comment (as '#'); one after a statement stays a separator unless the assembler
 //     rejects what follows it (asm-regions.js: commentFixes, separatorNotes).
@@ -30,6 +32,8 @@
 //     objdump --start-address --stop-address would print them; the other lines are left out (blank, so that lines keep
 //     their numbers) and no loop is picked. START and END must be instruction boundaries of the text.
 
+import { plainNames, originalNames } from './compiler-names.js';
+
 // (white space before them within their line: \s also matches line ends, and ^\s* would read every empty line that
 // follows each line start again; the lines these match are the same)
 const MARKER = /^[^\S\n\r\u2028\u2029]*(?:#|\/\/|;)\s*(?:LLVM-MCA-BEGIN|wuica-begin)(?![\w-])/im;
@@ -37,7 +41,7 @@ const IACA = /^[^\S\n\r\u2028\u2029]*mov[l]?\s+(?:ebx\s*,\s*111|\$111\s*,\s*%ebx
 const LABELS = /^(?:\s*(?:[\w.$@]+|"[^"]*")\s*:)*\s*/;
 const LABEL_ONE = /\s*([\w.$@]+|"[^"]*")\s*:/y;
 // data directives: bytes in the code that are not an instruction's line
-const DATA = /^(?:byte|short|word|hword|long|int|quad|octa|zero|fill|space|skip|ascii|asciz|string(?:8|16|32|64)?|[248]byte|value|single|float|double|[su]leb128|incbin|dc(?:b|\.\w)?|ds(?:\.\w)?)$/;
+const DATA = /^(?:byte|short|word|hword|long|int|quad|octa|zero|fill|space|skip|ascii|asciz|string(?:8|16|32|64)?|[248]byte|value|single|float|double|[su]leb128|incbin|nops|dc(?:b|\.\w)?|ds(?:\.\w)?)$/;
 const PREFIX = /^(?:lock|rep|repe|repz|repne|repnz|bnd|notrack|data16|data32|addr32|cs|ds|es|ss|fs|gs|rex(?:\.\w+)?|\{[\w ]+\})$/i;
 export const JCC = /^(?:j(?:a|ae|b|be|c|e|g|ge|l|le|na|nae|nb|nbe|nc|ne|ng|nge|nl|nle|no|np|ns|nz|o|p|pe|po|s|z|rcxz|ecxz)|loop(?:e|ne|z|nz)?|xbegin)$/i;
 export const JMP = /^jmp[lqw]?$/i;
@@ -45,6 +49,9 @@ const CALL = /^call[lqw]?$/i;
 const RET = /^ret[lqw]?$/i;
 const SYMBOL = /^[A-Za-z_.$@][\w.$@]*$/;
 const GPR = /^(?:[re]?(?:ax|bx|cx|dx|si|di|sp|bp|ip)|[abcd][lh]|(?:si|di|sp|bp)l|r(?:[89]|1[0-5])[dwb]?)$/i;
+
+// a label that is not a function's: .L3, 1, ICC's ..B1.4
+const isLocal = (name) => /^(?:\.L|\.\.B\d|\d+$)/.test(name);
 
 export const OUTSIDE_PREFIX = '.Lwuica_x';
 // directives after which the lines of a text are not its instructions one to one
@@ -515,7 +522,7 @@ export function findLoops(s) {
     if (r) { r[0] = Math.min(r[0], x.line); r[1] = Math.max(r[1], x.line); } else refs.set(x.target, [x.line, x.line]);
   }
   const labelList = [...s.labels].map(([name, d]) => {
-    const r = name.startsWith('.L') || /^\d+$/.test(name) ? null : s.functions?.has(name) ? [-Infinity, Infinity] : refs.get(name) ?? null;
+    const r = isLocal(name) ? null : s.functions?.has(name) ? [-Infinity, Infinity] : refs.get(name) ?? null;
     return { line: d.line, first: r ? r[0] : Infinity, last: r ? r[1] : -Infinity };
   }).sort((a, b) => a.line - b.line);
   const firstRef = minTable(labelList.map((d) => d.first)), lastRef = minTable(labelList.map((d) => -d.last));
@@ -566,7 +573,7 @@ export function findLoops(s) {
     for (let i = e + 1; i <= ends.length; i += i & -i) tree[i]++;
   });
   // the labels a loop can be in the function of (not local), in the order of their lines
-  const named = [...s.labels].filter(([name]) => !name.startsWith('.L') && !/^\d+$/.test(name) && !name.startsWith('wuica'))
+  const named = [...s.labels].filter(([name]) => !isLocal(name) && !name.startsWith('wuica'))
     .map(([name, d]) => ({ name, line: d.line })).sort((a, b) => a.line - b.line);
   for (const l of merged) {
     l.inner = inner.get(l);
@@ -933,7 +940,7 @@ export function functionBody(s) {
 //   loop or the body: a choice matters), pick: {begin, end, lines: [the line of each instruction]} | null,
 //   body: {begin, end} | null, alignment: number | null, address: number | null, stubs: [names], lines: [the line of each
 //   instruction of the text],
-//   notes: [{line, column, severity, message}], fallback: Map line -> text, error?}
+//   notes: [{line, column, severity, message}], fallback: Map line -> text, names: Map | null (plainNames), error?}
 /**
  * @param {string} text
  * @param {{loop?: string | number, func?: string | null, range?: string | {start: number, end: number} | null}} [opts]
@@ -955,7 +962,12 @@ export function preparePaste(text, { loop = 'auto', func = null, range = null } 
   const od = fromObjdump(t, cut);
   if (cut && !od.objdump) return { error: 'range: the text has no addresses (a range needs objdump -d or perf annotate --stdio output, or an object file)', loops: [] };
   if (od.error) return { error: od.error, loops: [] };
+  /** @type {Map<string, string> | null} */
+  let names = null;
   if (od.objdump) t = od.text;
+  else ({ text: t, names } = plainNames(t));
+  const pasted = (name) => (name && names ? originalNames(name, names) : name);
+  if (func && names) func = [...names].find(([, n]) => n === func)?.[0] ?? func;
   // code sections other than .text (gcc's main in .text.startup, -ffunction-sections): into .text, which the assembler
   // returns (the statement keeps its line; it is the same layout as one .text)
   t = t.replace(/^([ \t]*)\.(?:section|pushsection)[ \t]+"?\.text\.[^\n#;]*/gm, (m, ind) => (/^\s*\.push/.test(m) ? `${ind}.pushsection .text` : `${ind}.text`));
@@ -967,17 +979,17 @@ export function preparePaste(text, { loop = 'auto', func = null, range = null } 
   // -func: the loops of one function
   if (func !== null && func !== undefined && func !== '') {
     const fnames = new Set(all.map((l) => l.function).filter(Boolean));
-    if (!s.labels.has(func)) return { error: `func: ${JSON.stringify(func)} is not a label of the text${fnames.size ? ` (functions with loops: ${[...fnames].join(', ')})` : ''}`, loops: [] };
+    if (!s.labels.has(func)) return { error: `func: ${JSON.stringify(func)} is not a label of the text${fnames.size ? ` (functions with loops: ${[...fnames].map(pasted).join(', ')})` : ''}`, loops: [] };
     loops = loops.filter((l) => l.function === func);
   }
-  const named = (l) => (l.label.startsWith('.Lwuica_a') ? `0x${l.label.slice(9)}` : l.label);
+  const named = (l) => (l.label.startsWith('.Lwuica_a') ? `0x${l.label.slice(9)}` : pasted(l.label));
   // a loop by its label ("-loop .LBB0_12", "-loop 0x10"): as its index
   if (typeof loop === 'string' && loop !== 'auto' && loop !== 'whole' && loop !== LEGACY_AUTO) {
     const name = loop;
     const hits = loops.flatMap((l, i) => (named(l) === name || l.label === name || named(l) === `.${name}` || (/^0x/i.test(name) && named(l).toLowerCase() === name.toLowerCase()) ? [i] : []));
     const k = hits.length ? hits[0] : -1;
     // the same label in several functions (numeric labels: "1:" ... "jnz 1b"): not a guess
-    if (hits.length > 1) return { error: `loop: ${JSON.stringify(loop)} names ${hits.length} loops (${hits.map((i) => `${i} in ${loops[i].function ?? 'no function'}`).join(', ')}): -func NAME or -loop N (0-based) picks one`, loops: [] };
+    if (hits.length > 1) return { error: `loop: ${JSON.stringify(loop)} names ${hits.length} loops (${hits.map((i) => `${i} in ${pasted(loops[i].function) ?? 'no function'}`).join(', ')}): -func NAME or -loop N (0-based) picks one`, loops: [] };
     if (k < 0) return { error: `loop: ${JSON.stringify(loop)} is not the label of a loop${func ? ` in ${func}` : ''} (${loops.length ? `the loops: ${loops.map(named).join(', ')}` : 'the text has none'})`, loops: [] };
     loop = k;
   }
@@ -989,8 +1001,8 @@ export function preparePaste(text, { loop = 'auto', func = null, range = null } 
     asm = lines.join('\n');
   }
   /** @type {any} */
-  const out = { text: asm, objdump: od.objdump, loops: loops.map((l) => ({ begin: l.begin, end: l.end, label: named(l), function: l.function, instructions: l.instructions, depth: l.depth, inner: l.inner })),
-    choice: null, auto: false, choosable: false, pick: null, body: null, alignment: null, address: null, stubs: [], notes: [], fallback: new Map() };
+  const out = { text: asm, objdump: od.objdump, loops: loops.map((l) => ({ begin: l.begin, end: l.end, label: named(l), function: pasted(l.function), instructions: l.instructions, depth: l.depth, inner: l.inner })),
+    choice: null, auto: false, choosable: false, pick: null, body: null, alignment: null, address: null, stubs: [], notes: [], fallback: new Map(), names };
   if (loop !== 'auto' && loop !== 'whole' && loop !== LEGACY_AUTO && !(Number.isInteger(loop) && loop >= 0)) {
     out.error = `loop: ${JSON.stringify(loop)} is not "auto", "whole", the index of a loop (0-based) or its label`;
     return out;
@@ -1041,7 +1053,7 @@ export function preparePaste(text, { loop = 'auto', func = null, range = null } 
       // a compiler's function (a function label, directives, objdump, or a prologue/epilogue): its body; a bare snippet
       // ("add rax, 1 / ret") is analyzed as typed
       const b = functionBody(s);
-      const compiled = od.objdump || s.directives > 0 || [...s.labels.keys()].some((n) => !n.startsWith('.L') && !/^\d+$/.test(n)) || (b?.trimmed ?? 0) > 0;
+      const compiled = od.objdump || s.directives > 0 || [...s.labels.keys()].some((n) => !isLocal(n)) || (b?.trimmed ?? 0) > 0;
       out.body = b && compiled ? { begin: b.begin, end: b.end } : null;
       out.choosable = !!out.body;
     }
@@ -1071,11 +1083,11 @@ export function preparePaste(text, { loop = 'auto', func = null, range = null } 
       if (seen.has(x.target)) continue;
       seen.add(x.target);
       out.stubs.push(x.target);
-      if (!x.target.startsWith(OUTSIDE_PREFIX)) out.notes.push({ line: x.line, column: x.col + 1, severity: 'note', message: `${x.target} is not in the code: taken as an exit, not taken` });
+      if (!x.target.startsWith(OUTSIDE_PREFIX)) out.notes.push({ line: x.line, column: x.col + 1, severity: 'note', message: `${pasted(x.target)} is not in the code: taken as an exit, not taken` });
     } else if (x.kind === 'jmp' && !x.target.startsWith('wuica_ext_')) {
       if (seen.has(x.target)) continue;
       seen.add(x.target);
-      out.notes.push({ line: x.line, column: x.col + 1, severity: 'warning', message: `${x.target} is not defined: encoded as a 32-bit jump to an external symbol` });
+      out.notes.push({ line: x.line, column: x.col + 1, severity: 'warning', message: `${pasted(x.target)} is not defined: encoded as a 32-bit jump to an external symbol` });
     }
   }
   if (od.objdump) {

@@ -346,6 +346,9 @@ line of each instruction. In `"auto"`:
   is analyzed without prologue, epilogue and `ret`; a bare snippet (`add rax, 1` / `ret`) is analyzed as typed.
 - **Exits**: a conditional branch to a symbol the text does not define becomes a short, not-taken jump to the end of the
   analyzed code (with a note); an undefined `jmp` target is a warning.
+- **Compiler Explorer's text** (`compiler-names.js`): C++ names, constants that were not pasted (`.LC0`), and GCC's and
+  MSVC's own spellings are replaced by plain ones of the same length before the text is assembled, so every line and
+  column stays; messages get the names back. A text with macros is left as it is.
 - **objdump**: recognized by a header, a byte column or `<sym+off>` targets, else only if every line is address-prefixed
   (three or more, with steps that fit the instructions). Targets are addresses (`jne 1b <f+0x1b>` is 0x1b). Lines with
   bytes are assembled as those bytes. A line the assembler rejects is left out if it is outside the analyzed loop

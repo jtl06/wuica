@@ -15,7 +15,8 @@
 // cannot be matched that way (data or alignment directives in the code, a macro), only offsets are shown.
 // No DOM (tests-js/web_branch_label.mjs).
 
-import { statements } from './loop-find.js';
+import { statements, normalizeText } from './loop-find.js';
+import { plainNames, originalNames } from './compiler-names.js';
 
 const BRANCH = /^((?:(?:bnd|notrack)\s+)?(?:j[a-z]{1,4}|loop[a-z]{0,2}|jrcxz|jecxz|xbegin|call))\s+(0x[0-9a-f]{1,16})$/i;
 const LABEL_ONE = /\s*([A-Za-z_.$@][\w.$@]*|\d+)\s*:(?!:)/y;
@@ -98,7 +99,9 @@ export function branchLabels(rows, src = null) {
   const placed = [];         // [{name, off}] in order
   const written = new Map(); // row index -> operand
   const inside = new Set();  // labels defined in the analyzed code
-  const code = src ? codeStatements(src.text, src.from ?? 1, src.to ?? Infinity) : null;
+  // (C++ names as plain symbols, as the assembler read them; shown as written)
+  const { text, names } = src ? plainNames(normalizeText(src.text)) : { text: '', names: null };
+  const code = src ? codeStatements(text, src.from ?? 1, src.to ?? Infinity) : null;
   if (code && code.filter((x) => x.kind === 'instr').length === instrRows.length) {
     let k = 0, pending = [];
     for (const x of code) {
@@ -120,7 +123,7 @@ export function branchLabels(rows, src = null) {
   targets.forEach((b, i) => {
     if (!b) return;
     const { target } = b;
-    const show = (s) => { out[i] = `${b.mnemonic} ${s}`; };
+    const show = (s) => { out[i] = `${b.mnemonic} ${originalNames(s, names)}`; };
     const w = written.get(i);
     if (w && NUMERIC_REF.test(w)) return show(w);
     // a symbol the analyzed code does not define: as written (its displacement may be a placeholder)

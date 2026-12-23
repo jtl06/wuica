@@ -170,7 +170,7 @@ Diagnostics go to stderr.
   edges, as clang's remainder loops often have), it simulates both sides of the branch, one after the other, while a
   real iteration takes one. A `Not modelled: both paths: both sides of the branch at line N …` line (table note
   `both paths`; JSON caveat `paths`) reports this. To analyze one side, put `# wuica-begin` and `# wuica-end` around it.
-- **Inputs**: a file (assembly, objdump output, or an object file), `-` or nothing for stdin, a hex argument, `-hex` or
+- **Inputs**: a file (assembly, also Compiler Explorer's with C++ names, objdump output, or an object file), `-` or nothing for stdin, a hex argument, `-hex` or
   `-raw FILE` (bare machine code).
 - **Object files.** wuica reads an ELF or Mach-O x86-64 object, executable or shared object directly. Give a large
   executable a `-func`: with it, a 2.6 MB static executable takes 0.2 s; without it, the whole file is read, which
