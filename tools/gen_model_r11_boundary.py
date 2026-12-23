@@ -25,11 +25,13 @@ def py(v):
 
 def alone(base, params):
    """The parameters of a case together with later ones of ZEN3 that cannot be combined with them: queueBinding numbers the queues of the
-   configuration, and with vecRegMap the 16 registers themselves occupy entries of the vector register file."""
+   configuration, and with vecRegMap the 24 names of registers and a group of 6 uops must fit in the vector register file. The rules for loads whose forwarding fails need the widths."""
    if base == 'ZEN3' and 'schedulerQueues' in params:
       params = {'queueBinding': [], **params}
-   if base == 'ZEN3' and (params.get('vecRegFileSize') or 16) < 16:
+   if base == 'ZEN3' and (params.get('vecRegFileSize') or 30) < 30:
       params = {'vecRegMap': False, **params}
+   if base in ('ZEN3', 'ADL-P') and 'memRenamingWidths' in params and not params['memRenamingWidths']:
+      params = {'storeForwardFailCommit': None, 'storeForwardPartialDelay': None, 'storeForwardHiddenStores': False, 'storeWriteBuffer': None, **params}
    return params
 
 

@@ -48,14 +48,14 @@ CASES = [
    ('dest', 'ADL-P', {'gmDestFalseDep': DEST}, 'x_r15_vec', [{}]),
    ('dest', 'ZEN3', {'gmDestFalseDep': DEST}, 'x_r15_vec', [{}]),
    ('adle-nodest', 'ADL-E', {'gmDestFalseDep': []}, 'x_r15_vec', [{}]),
-   ('movss', 'ADL-P', {'movssMergeLatency': 1}, 'asm:movss', [{}]),
+   ('adlp-nomovss', 'ADL-P', {'movssMergeLatency': 0}, 'asm:movss', [{}]),   # (1 is ADL-P's own since round 17)
    ('movss3', 'SKL', {'movssMergeLatency': 3}, 'x_r15_vec', [{}]),
    ('adle-nomovss', 'ADL-E', {'movssMergeLatency': 0}, 'asm:movss', [{}]),
    ('wb', 'SKL', {'wbConflictPorts': '01'}, 'x_r15_gpr', [{}]),
-   ('wb', 'ZEN3', {'wbConflictPorts': 'abcd'}, 'x_r15_gpr', [{}]),
+   # (not on ZEN3: with queueBinding the result cycles of a, c and d are never taken in this block)
    ('wbfma', 'SKL', {'wbConflictPorts': '01', 'wbFmaOnly': True}, 'x_r15_wb', [{}]),
-   ('adlp-nowb', 'ADL-P', {'wbConflictPorts': ''}, 'x_r15_gpr', [{}, {'simpleFrontEnd': True}, M3000]),
-   ('adlp-nogpronly', 'ADL-P', {'wbGprOnly': False}, 'asm:andxor', [{}]),
+   # (wbConflictPorts '' on ADL-P: 'wbg-off' of the boundary cases; with the first result, round 17, x_r15_gpr has no conflict)
+   # (wbGprOnly False on ADL-P: 'wbg-flags' of the boundary cases; with the first result, round 17, 'andxor' does not change)
    ('adle-nowb', 'ADL-E', {'wbConflictPorts': ''}, 'x_r15_wb', [{}]),
    ('adle-nowb', 'ADL-E', {'wbConflictPorts': ''}, 'asm:chainmul', [{}, M3000]),
    ('adle-nofma', 'ADL-E', {'wbFmaOnly': False}, 'asm:muladd', [{}]),

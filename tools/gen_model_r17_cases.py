@@ -205,7 +205,9 @@ BOUNDARY += [('commit-options', 'ZEN3', {}, b, o) for b in STORES for o in ({'in
 BOUNDARY += [('commit-offset', 'ZEN3', {}, b, {'alignmentOffset': o}) for b in ('s_rip', 's_rip_rdi', 's_rip_next') for o in range(0, 64, 3)]
 BOUNDARY += [('commit-other-cpu', c, RULE(), b, {}) for c in CPUS for b in STORES[R.randrange(3)::3]]
 BOUNDARY += [('commit-zmm', c, p, 's_zmm', {}) for c in ('SKX', 'ICX') for p in RULES[1:]]
-BOUNDARY += [('commit-old-addresses', c, dict(RULE(), canonicalAddresses=False, loadValueNumbering=False), b, {})
+# (the rules for loads whose forwarding fails need canonicalAddresses)
+BOUNDARY += [('commit-old-addresses', c, dict(RULE(), canonicalAddresses=False, loadValueNumbering=False, storeForwardFailCommit=None, storeForwardHiddenStores=False,
+                                             storeWriteBuffer=None), b, {})
              for c in ('ZEN3', 'ICX') for b in ('s_step2', 's_loaded_same', 's_in_memory', 's_stack', 's_lea')]
 BOUNDARY += [('commit-old-rules', 'ZEN3', dict(p, storeLineRestrictedPorts='t', narrowStorePenalty=3), b, {}) for b in STORES for p in (NO_COMMIT, RULE())]
 

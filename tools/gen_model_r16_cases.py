@@ -55,20 +55,21 @@ CASES = ([
    ('max', 'ZEN3', MAX(0), 'between_1', [{}]),
    ('max', 'ADL-P', MAX(0), 'between_lea_1', [{}]),
    ('max', 'ADL-E', MAX(13), 'between_lea_14', [{}]),
-   ('for-all', 'ZEN3', NOT_FOR_ALL, 'between_16', [{}]),
-   ('for-all', 'ADL-P', FOR_ALL, 'absolute_index', [{}]),
+   # (on ADL-P: gen_model_r17_final_cases.py; on ZEN3 it changes none of these blocks since round 17)
    ('for-all', 'ADL-E', FOR_ALL, 'rmw_index_same', [{}]),
 ])
-# parameters without canonicalAddresses, or without storeForwardOverlap: the stores are counted all the same
+# parameters without canonicalAddresses, or without storeForwardOverlap: the stores are counted all the same. The rules of round 17 for loads
+# whose forwarding fails need all three (canonicalAddresses, storeForwardOverlap, memRenamingWidths), so they are off, too
+OLD_FAILS = {'storeForwardFailCommit': None, 'storeForwardPartialDelay': None, 'storeForwardHiddenStores': False, 'storeWriteBuffer': None}
 VARIANTS = [
-   ('all-old', 'ADL-P', dict(OFF, **FOR_ALL)),
-   ('all-old', 'ZEN3', OFF),
+   ('all-old', 'ADL-P', dict(OFF, **FOR_ALL, **OLD_FAILS)),
+   ('all-old', 'ZEN3', dict(OFF, **OLD_FAILS)),
    ('all-old-only', 'ADL-E', dict(OFF, storeForwardOverlap=False, memRenamingRulesForAll=True, memRenamingMaxStores=1)),
-   ('no-overlap', 'ADL-P', {'storeForwardOverlap': False}),
-   ('no-overlap', 'ZEN3', {'storeForwardOverlap': False}),
+   ('no-overlap', 'ADL-P', dict(OLD_FAILS, storeForwardOverlap=False)),
+   ('no-overlap', 'ZEN3', dict(OLD_FAILS, storeForwardOverlap=False)),
    ('no-lvn', 'ICX', {'loadValueNumbering': False}),
    ('lvn', 'ADL-E', {'loadValueNumbering': True}),
-   ('no-widths', 'ADL-P', {'memRenamingWidths': None}),
+   ('no-widths', 'ADL-P', dict(OLD_FAILS, memRenamingWidths=None)),
    ('widths', 'ADL-E', {'memRenamingWidths': [32, 64]}),
    ('not-renamed', 'ZEN3', NOT_RENAMED),
    ('not-renamed-all', 'ADL-P', dict(NOT_RENAMED, **FOR_ALL)),

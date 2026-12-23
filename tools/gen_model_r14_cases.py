@@ -31,11 +31,10 @@ CASES = [
    ('aes2', 'HSW', {'aesBypassDelay': 2}, 'x_r14_aes', [{}]),
    ('aes2', 'ADL-P', {'aesBypassDelay': 2}, 'x_r14_aes_vex', [{}, {'simpleFrontEnd': True}]),   # (1 is ADL-P's own since round 17)
    ('aes', 'ZEN3', {'aesBypassDelay': 1}, 'x_r14_aes_vex', [{}]),
-   ('icx-noaes', 'ICX', {'aesBypassDelay': 0}, 'x_r14_aes', [{}]),
-   ('icx-noaes', 'ICX', {'aesBypassDelay': 0}, 'x_r14_aes_vex', [{}, {'noMicroFusion': True}]),
+   # (0 is ICX's own value since vecBypassCosts, round 17)
    ('icx-aes3', 'ICX', {'aesBypassDelay': 3}, 'x_r14_aes', [{}]),
    ('sha', 'ICL', {'shaSrcBypassDelay': 2}, 'x_r14_sha', [{}]),
-   ('sha3', 'ADL-P', {'shaSrcBypassDelay': 3}, 'x_r14_sha', [{}, {'simpleFrontEnd': True}]),
+   # (not on ADL-P: the limit of sharedThroughputKeys, round 17, hides the delay)
    ('icx-nosha', 'ICX', {'shaSrcBypassDelay': 0}, 'x_r14_sha', [{}]),
    ('lat', 'ICL', {'regLatencyOverrides': SHA_LAT}, 'x_r14_sha', [{}]),
    ('lat', 'ZEN3', {'regLatencyOverrides': [['SHA1RNDS4 (XMM, XMM, I8)', 9]]}, 'x_r14_sha', [{}]),
