@@ -1214,7 +1214,7 @@ impl<'a> Sim<'a> {
                 if cfg.mem_renaming_folded_only_mov {
                     // (in_reg0: the register that a MOV or PUSH stores)
                     let info = &self.prep.info[ii];
-                    sbe.folded = info.is_plain_mov && info.in_reg0.is_some_and(|k| self.rn.folded_width[k as usize].is_some());
+                    sbe.folded = info.stores_plain && info.in_reg0.is_some_and(|k| self.rn.folded_width[k as usize].is_some());
                 }
                 if cfg.mem_renaming_folded_check {
                     if let Some(width) = sbe.width.filter(|&w| w != 0) {

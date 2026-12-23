@@ -733,6 +733,8 @@ pub(crate) struct InstrInfo {
     pub folded_input_reg: Option<Key>,
     /// MOV, MOVBE, PUSH or POP (`memRenamingFoldedOnlyMov`)
     pub is_plain_mov: bool,
+    /// MOV or PUSH: a value of the renamer that it stores is still one (a MOVBE stores another value)
+    pub stores_plain: bool,
     /// `Instr::access_width`, `Instr::renamable_store_width`
     pub mem_width: Option<i64>,
     pub renamable_store_width: Option<i64>,
@@ -1794,6 +1796,7 @@ impl Prep {
                 out_regs: (out_regs_start, idx(out_regs.len())),
                 in_regs: (in_regs_start, idx(in_regs.len())),
                 folded_input_reg: instr.folded_input_reg.as_deref().map(|r| keys.intern(r)),
+                stores_plain: mnemonic_is(s, "MOV") || mnemonic_is(s, "PUSH"),
                 is_plain_mov: mnemonic_is(s, "MOV") || mnemonic_is(s, "MOVBE") || mnemonic_is(s, "POP") || mnemonic_is(s, "PUSH"),
                 mem_width: instr.access_width(),
                 renamable_store_width: instr.renamable_store_width(),
