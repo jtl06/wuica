@@ -335,7 +335,7 @@ Counts from the last local `scripts/check.sh full` run (development machine, 202
 | Decoder vs Python `xed` records | `wuica-xed:fixtures` (native), `tests-js/decode_fixtures.mjs` (wasm) | 3,948 file × chip cases (51,312 instructions), both |
 | Instruction objects vs `getInstructions` + adjustments, every field | `wuica-core:instr_builder_fixtures`, `model_fixtures` | 8,480 + 7,700 cases (85,920 + 133,750 instructions) |
 | Simulation: throughput, uop table, `-json` trace | `wuica-core:sim_fixtures` | 24,260 cases (20 without an instruction fixture skipped here, covered end to end); 2,640 traces; optional set `more`: 3,419 cases with traces |
-| Bottleneck analysis | `wuica-core:facile_fixtures` | 10,420 + 13,860 compared |
+| Bottleneck analysis | `wuica-core:facile_fixtures` | 10,400 + 13,860 compared |
 | End to end, bytes → complete report text | `wuica:end_to_end` (native), `tests-js/analyze_fixtures.mjs 1` in 4 shards (wasm: `tp` and `text`) | 24,280 cases each |
 | `details` changes no other field; critical path; dependency cycle | `wuica:details`, `critical_path`, `wuica-core:dependency_cycle` | 10,420; 10,420 (8,995 with a path); 48,540 (44,961 with a cycle) |
 | No panics | `wuica:fuzz_short`, `details_fuzz` (`crates/wuica/tests/fuzz/mod.rs`) | random real encodings, random options, all 16 CPUs |
