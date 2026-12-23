@@ -116,7 +116,7 @@ BREAKS = {
  'R7-unlaminated': (REN, 'n_unlaminated >= cfg.unlaminated_per_cycle', 'n_unlaminated > cfg.unlaminated_per_cycle', 'unlaminatedPerCycle: one more per cycle'),
  'R8-banks-off': (BUILD, 'let limited = if config.load_banks != 0 {', 'let limited = if false && config.load_banks != 0 {', 'loadBanks does nothing'),
  'R9-banks-alignment': (BUILD, 'config.load_banks == 1, alignment_offset', 'false, alignment_offset', 'loads with different registers never share a bank'),
- 'R10-banks-stack': (BUILD, 'offset += instr.implicit_rsp_change;\n                }\n                stores', 'offset += 0;\n                }\n                stores', 'the store of a PUSH is where RSP was'),
+ 'R10-banks-stack': (BUILD, 'offset += instr.implicit_rsp_change;\n                }\n                // (a store without', 'offset += 0;\n                }\n                // (a store without', 'the store of a PUSH is where RSP was'),
  'R11-banks-prefetch': (BUILD, "if renamed || instr.instr_str.starts_with(\"PREFETCH\") {", 'if renamed {', 'a prefetch takes a bank'),
  'R12-banks-stride': (BUILD, '.filter(|a| a.2 % 64 == 0) else { continue };', ' else { continue };', 'loads that move over the banks have a fixed one'),
  # splitLoadAllocatesReg, internalUopAllocatesReg, loadBufferSize, storeBufferSize, retireDelay
