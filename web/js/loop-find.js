@@ -1077,15 +1077,18 @@ export function preparePaste(text, { loop = 'auto', func = null, range = null } 
   // the exits: conditional branches (and jumps to .L labels) whose target the text does not define
   const defined = (name) => s.labels.has(name) || s.symbols.has(name);
   const seen = new Set();
+  // the last branch of the analyzed code is the loop's own (a pasted body without its label): not an exit, no note
+  const lastOf = code.filter((x) => !out.pick || x.line <= out.pick.end).pop();
   for (const x of code) {
     if (!x.target || /^\d+[bf]$/.test(x.target) || defined(x.target)) continue;
     if (x.kind === 'jcc' || (x.kind === 'jmp' && (x.target.startsWith('.L') || x.target.startsWith(OUTSIDE_PREFIX)))) {
       if (seen.has(x.target)) continue;
       seen.add(x.target);
       out.stubs.push(x.target);
-      if (!x.target.startsWith(OUTSIDE_PREFIX)) out.notes.push({ line: x.line, column: x.col + 1, severity: 'note', message: `${pasted(x.target)} is not in the code: taken as an exit, not taken` });
+      if (!x.target.startsWith(OUTSIDE_PREFIX) && x !== lastOf) out.notes.push({ line: x.line, column: x.col + 1, severity: 'note', message: `${pasted(x.target)} is not in the code: taken as an exit, not taken` });
     } else if (x.kind === 'jmp' && !x.target.startsWith('wuica_ext_')) {
-      if (seen.has(x.target)) continue;
+      // (a tail call outside the analyzed loop changes nothing)
+      if (seen.has(x.target) || (out.pick && (x.line < out.pick.begin || x.line > out.pick.end))) continue;
       seen.add(x.target);
       out.notes.push({ line: x.line, column: x.col + 1, severity: 'warning', message: `${pasted(x.target)} is not defined: encoded as a 32-bit jump to an external symbol` });
     }

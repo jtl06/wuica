@@ -94,6 +94,12 @@ for (const [t, syntax = 'intel'] of mistyped) { const r = await paste(`  nop\n${
   const rows = [['call 0x5', 'E800000000'], ['jz 0x2', '7400'], ['ret', 'C3']].map(([label, opcode]) => ({ kind: 'instr', label, opcode }));
   check(j(branchLabels(rows, analyzedLines(t, null))) === j(['call foo(int)', 'jz .L9', null]), 'the table shows the call as written', j(branchLabels(rows, analyzedLines(t, null))));
   check(preparePaste('  jmp operator delete(void*, unsigned long)@PLT\n  nop\n').notes[0].message.startsWith('operator delete(void*, unsigned long)@PLT is not defined'), 'a note has the name as written');
+  check(preparePaste('  jmp g\n.L3:\n  add rdi, 4\n  jmp g\n  dec rcx\n  jne .L3\n').notes.map((n) => n.line).join() === '4', 'the warning for a jump in the loop, not for the one before it');
+  check(!preparePaste('.L3:\n  add rdi, 4\n  dec rcx\n  jne .L3\n  jmp g(int)\n').notes.length, 'no warning for a tail call after the analyzed loop');
+  const notes = async (x) => (await paste(x)).diagnostics.map((d) => `${d.line} ${d.message}`).join(' | ');
+  check(await notes('  addss xmm0, [rdi]\n  add rdi, 4\n  cmp rdi, rsi\n  jne .L3\n') === '', "a loop's body without its label: no note for its own branch", await notes('  addss xmm0, [rdi]\n  add rdi, 4\n  cmp rdi, rsi\n  jne .L3\n'));
+  check(/^2 \.L5 is not in the code: taken as an exit, not taken$/.test(await notes('  addss xmm0, [rdi]\n  je .L5\n  cmp rdi, rsi\n  jne .L3\n')), 'an exit in the middle keeps its note');
+  check(/^2 \.L3 is not/.test(await notes('  addss xmm0, [rdi]\n  je .L3\n  cmp rdi, rsi\n  jne .L3\n')), 'an earlier branch to the same label too');
 }
 
 // ---- long inputs: the time grows with the length, not faster ------------------------------------------------------------------

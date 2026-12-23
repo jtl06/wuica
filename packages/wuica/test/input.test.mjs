@@ -209,3 +209,9 @@ test("Compiler Explorer's text: C++ names and constants that are not in it; mess
   assert.equal(bad.code, 2);
   assert.match(bad.stderr[0].text, /:6:9: error: invalid instruction mnemonic 'addd'/);
 });
+
+test("the loop's own branch, its label not in the text: no note", async () => {
+  const r = await w.analyze('SKL', { source: '  addss xmm0, [rdi]\n  add rdi, 4\n  cmp rdi, rsi\n  jne .L3\n' });
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.stderr, []);
+});
