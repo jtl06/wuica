@@ -838,6 +838,7 @@ function showTrace(panel) {
 
 function draw() {
   paintSideEmpty(false);
+  ab?.offer(lastView?.ab ? null : lastView?.response, lastView?.snap?.state?.text);
   if (!lastView) { showTrace(null); setCopy('all', null); setCopy('diff', null); return; }
   if (lastView.ab) {
     ab.draw(lastView.ab);
@@ -1204,7 +1205,7 @@ function updateABCpus(view, { auto = false } = {}) {
   const seed = new Map();
   for (const s of [view.a, view.b]) if (okSide(s)) seed.set(`${s.side}:${s.archKey}`, summaryOf(s.response));
   abCpus.update({ a: view.a?.hex ?? null, b: view.b?.hex ?? null, options: options(), workA: view.workA, workB: view.workB, focus: bOwnCpu() ? null : state.arch, seed,
-    codeA: view.a?.code ?? null, codeB: view.b?.code ?? null }, { auto });
+    codeA: view.a?.code ?? null, codeB: view.b?.code ?? null, other: !!view.work }, { auto });
 }
 // the sweep (compare-view.js) of the side the views show
 function sweepSide({ auto = true } = {}) {

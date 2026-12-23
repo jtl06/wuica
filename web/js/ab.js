@@ -24,6 +24,7 @@ import { MAX_CODE_BYTES, tooMuchCode } from './assembler.js';
 import { LIMITS } from './url-state.js';
 import { branchLabels, analyzedLines, analyzedText } from './branch-label.js';
 import { VRows, ALL_UP_TO } from './vrows.js';
+import { compareSteps, indexElements, ratioText, stepText } from './steps.js';
 
 // what can be pasted, one line per mode (a Compiler Explorer link in either: godbolt-ui.js)
 const PLACEHOLDERS = {
@@ -90,6 +91,23 @@ export function createAB(api) {
   const aWork = workField('a');
   // (single mode too: A's count is the page's)
   const toolbar = api.el.toolbar ?? field.previousElementSibling;
+  // single mode: "4?" in the box's free half, when the loop's scaled index advances by 4 (steps.js; a click fills the box).
+  // In the box, as the row has no room for it at 1440 px and must not wrap; not to click while the code is not the one it
+  // is from
+  const offer = h('button', { type: 'button', class: 'plain ab-offer', hidden: true });
+  aWork.input.after(offer);
+  let offered = { n: /** @type {number | null} */ (null), code: '' };
+  function paintOffer() {
+    const on = offered.n !== null && !state.ab && state.aWork === 1;
+    offer.hidden = !on;
+    aWork.label.classList.toggle('offered', on);
+    if (!on) return;
+    offer.textContent = `${offered.n}?`;
+    offer.setAttribute('aria-label', `elems ${offered.n}?`);
+    offer.title = `the loop's index advances by ${offered.n} per iteration: count cycles per element`;
+    offer.disabled = api.el.code.value !== offered.code;
+  }
+  offer.addEventListener('click', (e) => { setCounts({ aWork: offered.n }); if (e.detail === 0) aWork.input.focus(); });
   if (toolbar) { toolbar.prepend(aHead); toolbar.append(aWork.label); } else aCol.prepend(aHead, aWork.label);
 
   // ---- side B ----------------------------------------------------------------------------------------------------
@@ -163,6 +181,7 @@ export function createAB(api) {
       x.work.input.setAttribute('aria-invalid', flag ? 'true' : 'false');
       x.work.label.title = flag ? `${workTitle(state.ab)}. ${state.ab ? `${s.toUpperCase()}'s code` : 'The code'} changed since it was set: check it (or confirm it: type it again)` : workTitle(state.ab);
     }
+    paintOffer();
     // a count changed by any route (typed, swap, A → B, a link, an example): the shown comparison is weighed again;
     // in single mode the result (A's count, or its mark)
     if (state.ab && shown && (shown.workA !== state.aWork || shown.workB !== state.bWork)) reweigh();
@@ -238,6 +257,13 @@ export function createAB(api) {
       paintWork();
       api.changed();
     } else { settle(s); paintWork(); }
+  }
+  // counts offered by the page, both at once
+  function setCounts(counts) {
+    Object.assign(state, counts);
+    for (const s of ['a', 'b']) if (sides[s].key in counts) settle(s);
+    paintWork();
+    api.changed();
   }
   for (const s of ['a', 'b']) {
     const input = sides[s].work.input;
@@ -357,6 +383,9 @@ export function createAB(api) {
     view.workB = state.bWork;
     view.scale = state.bWork / state.aWork; // iterations of A per iteration of B (the traces' windows)
     view.cmp = compareResponses(view.a?.response, view.b?.response, { workA: state.aWork, workB: state.bWork });
+    // B does another amount of work per iteration (steps.js), and no counts were given: said, never applied by itself
+    const work = view.cmp.tp && !view.cmp.perElement && !view.a.invalid && !view.b.invalid ? compareSteps(view.a.response, view.b.response) : null;
+    view.work = work?.known === 'differ' ? work : null;
     return view;
   };
   // the counts changed: the shown comparison is weighed again and drawn
@@ -547,9 +576,12 @@ export function createAB(api) {
       line.append(h('span', { class: 'ab-delta ab-invalid caveat', 'data-verdict': 'invalid', title: bad.map(([k, s]) => `${k}: ${s.invalid.title}`).join('\n') },
         `not comparable: ${bad.map(([k, s]) => `${k} ${s.invalid.reason} on ${s.archKey}`).join(', ')}`));
     } else if (t) {
+      const word = t.verdict === 'better' ? 'B better' : t.verdict === 'worse' ? 'B worse' : 'no change';
       const speed = t.speedup >= 1 ? `${t.speedup.toFixed(2)}× faster` : `${(1 / t.speedup).toFixed(2)}× slower`;
-      line.append(h('span', { class: `ab-delta ab-${t.verdict}`, 'data-verdict': t.verdict },
-        h('span', { class: 'ab-verdict', text: t.verdict === 'better' ? 'B better' : t.verdict === 'worse' ? 'B worse' : 'no change' }),
+      if (view.work) line.append(h('span', { class: 'ab-delta ab-steps', 'data-verdict': t.verdict, title: `one iteration of B does ${ratioText(view.work.ratio)} the work of A's; per iteration: ${word}${t.verdict === 'same' ? '' : `, ${speed}`}` },
+        h('span', { class: 'ab-verdict', text: `steps differ ${ratioText(view.work.ratio)}` }), ` Δ ${sign2(t.delta)}${t.verdict === 'same' ? '' : ` (${percent(t.pct)})`}`));
+      else line.append(h('span', { class: `ab-delta ab-${t.verdict}`, 'data-verdict': t.verdict },
+        h('span', { class: 'ab-verdict', text: word }),
         t.verdict === 'same' ? null : ` Δ ${sign2(t.delta)} (${percent(t.pct)}) · ${speed}`));
     }
     // A and B analyze other loops of the same text, or blocks of other sizes counted with the same elements per iteration:
@@ -562,8 +594,17 @@ export function createAB(api) {
     const meta = h('div', { class: `meta ab-meta${set.length > 1 ? ' ab-tags' : ''}` }, ...tags, sideMeta('A', a), sep(), sideMeta('B', b), cmp.okA && cmp.okB && !bad.length ? [sep(), bottlenecks(view), notModelled(view)] : null);
     meta.title = meta.textContent; // (one line on wider screens, cut with …: the whole of it here)
     // the same in one line, for screen readers and for copying
-    const sr = t ? h('p', { class: 'ab-sr', text: `A: ${two(t.a)} cycles, B: ${two(t.b)} cycles${per ? ' per element' : ''}, ${bad.length ? 'not comparable' : `Δ = ${t.verdict === 'same' ? '0' : `${sign2(t.delta)} (${percent(t.pct)})`}`}` }) : null;
-    return lead('throughput', line, meta, sr);
+    const sr = t ? h('p', { class: 'ab-sr', text: `A: ${two(t.a)} cycles, B: ${two(t.b)} cycles${per ? ' per element' : ''}, ${bad.length ? 'not comparable' : `Δ = ${t.verdict === 'same' ? '0' : `${sign2(t.delta)} (${percent(t.pct)})`}`}${view.work ? `, steps differ ${ratioText(view.work.ratio)}` : ''}` }) : null;
+    return lead('throughput', line, meta, sr, stepsLine(view.work));
+  }
+
+  // "A rax += 4 B rax += 64 · compare per element: elems 1 and 16" (a click fills the two boxes)
+  function stepsLine(work) {
+    if (!work) return null;
+    const { per } = work;
+    const use = per ? h('button', { type: 'button', class: 'plain ab-use', title: `count ${per[0]} elements per iteration of A and ${per[1]} of B`, text: `elems ${per[0]} and ${per[1]}` }) : null;
+    use?.addEventListener('click', (e) => { setCounts({ aWork: per[0], bWork: per[1] }); if (e.detail === 0) aWork.input.focus(); });
+    return h('div', { class: 'meta ab-hint' }, tag('A'), ` ${stepText(work.a)} `, tag('B'), ` ${stepText(work.b)}`, use ? [sep(), 'compare per element: ', use] : null);
   }
 
   function deltaCell(d, { lowerIsBetter = true, cycles = false } = {}) {
@@ -807,6 +848,8 @@ export function createAB(api) {
     // stays right
     settleCode(s) { settle(s); paintWork(); },
     flagged: (s) => flagged(s),
+    // single mode: the result shown (null: none) and the code it is of: offers the elements its index says
+    offer(response, code = '') { offered = { n: ok(response) ? indexElements(response) : null, code }; paintOffer(); },
     // the root of a side's table (the page's views of that side shade and point at its rows)
     sideRoot: (s) => api.el.body.querySelector(`#ab-main .ab-col[data-side="${s}"]`),
     getB: () => ({ mode: state.bMode, syntax: state.bSyntax, text: bCode.value }),

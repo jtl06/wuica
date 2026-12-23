@@ -22,7 +22,6 @@ const side = (r, per) => ({
   ...(r.stderr?.length ? { stderr: r.stderr } : {}),
 });
 
-// A's and B's modes differ (a loop against a block run unrolled): not comparable, as what-if says of such a variant.
 // What the numbers of the two blocks do not say ([] if nothing), as insights.caveats:
 //   steps      B does another amount of work per iteration (an unrolled or vectorized loop: steps.js), and no elements per
 //              iteration were given: `per`, what to give (or null)
@@ -55,6 +54,7 @@ function diffCaveats(ra, rb, work) {
   return out;
 }
 
+// A's and B's modes differ (a loop against a block run unrolled): not comparable, as what-if says of such a variant.
 const modeName = (m) => (m === 'loop' ? 'as a loop' : 'unrolled (it does not end with a branch)');
 function notComparable(ra, rb) {
   const error = `not comparable: A is analyzed ${modeName(ra.mode)}, B ${modeName(rb.mode)}`;

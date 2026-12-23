@@ -63,7 +63,7 @@ export function createABCpus(env) {
       h('th', { scope: 'col', title: 'B against A, in percent', text: 'Δ%' }), h('th', { scope: 'col', class: 'ab-cx', title: 'B against A', text: '' }));
     const body = h('tbody');
     for (const r of rows) {
-      const cls = r.verdict === 'better' ? 'ab-better' : r.verdict === 'worse' ? 'ab-worse' : '';
+      const cls = input.other ? '' : r.verdict === 'better' ? 'ab-better' : r.verdict === 'worse' ? 'ab-worse' : '';
       const bad = [['A', r.invalidA], ['B', r.invalidB]].filter(([, x]) => x);
       const tr = h('tr', { class: [r.current ? 'current' : '', r.state !== 'ok' ? r.state : ''].filter(Boolean).join(' ') || null,
         'aria-current': r.current ? 'true' : null, 'data-arch': r.key, title: r.error ?? (bad.length ? bad.map(([t, x]) => `${t}: ${x.title}`).join('\n') : null) },
@@ -74,7 +74,7 @@ export function createABCpus(env) {
       h('td', { class: `ab-cv${r.invalidB ? ' invalid' : ''}`, text: r.state === 'error' && r.b === null ? '!' : two(r.b) }),
       h('td', { class: `ab-d ${cls}`, text: r.delta === null ? '' : r.delta === 0 ? '0' : `${pct(r.pct)}` }),
       // a side that cannot run on this CPU: why, instead of the speed-up
-      h('td', { class: `ab-cx ${cls}${bad.length ? ' caveat' : ''}`, text: bad.length ? bad.map(([t, x]) => `${t} ${x.reason}`).join(' · ') : times(r) }));
+      h('td', { class: `ab-cx ${cls}${bad.length ? ' caveat' : ''}`, text: bad.length ? bad.map(([t, x]) => `${t} ${x.reason}`).join(' · ') : input.other ? '' : times(r) }));
       tr.addEventListener('click', (e) => { if (!e.target.closest('button')) env.onArch(r.key); });
       tr.querySelector('button.pick').addEventListener('click', () => env.onArch(r.key));
       body.append(tr);
@@ -142,7 +142,8 @@ export function createABCpus(env) {
 
   return {
     box,
-    // after each A–B result. x: {a, b (hex or null), options, workA, workB, focus, seed: Map "a:KEY" -> summary}
+    // after each A–B result. x: {a, b (hex or null), options, workA, workB, focus, seed: Map "a:KEY" -> summary,
+    // other: B does another amount of work per iteration (ab.js): the numbers without a verdict}
     update(x, { auto = false } = {}) {
       input = x;
       const many = env.checked().length > 1;

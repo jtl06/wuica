@@ -17,6 +17,11 @@ body.ab-on #cmp-cpus { display: none !important; }
 .ab-b-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; margin: 0.45rem 0 0.35rem; }
 body.ab-on .toolbar .code-hint { display: none; } /* A's row has the elements per iteration at its end instead */
 .ab-work { margin-left: auto; gap: 0.4rem; }
+.ab-work { position: relative; }
+.ab-offer { position: absolute; right: 0.35rem; top: 50%; transform: translateY(-50%); font-size: 0.9em; }
+.ab-offer:disabled { color: var(--subtle); text-decoration: none; cursor: default; }
+.ab-work.offered .ab-work-in { appearance: textfield; }
+.ab-work.offered .ab-work-in:focus + .ab-offer { visibility: hidden; } /* (typing: the whole box) */
 input.ab-work-in { width: 5.5ch; } /* (input: over the number fields' width) */
 .ab-work.flag .ab-work-k { color: var(--caveat); }
 .ab-work.flag .ab-work-in { border-color: var(--caveat); }
@@ -59,6 +64,8 @@ body.ab-on .toolbar .choice, .ab-head .choice { gap: 0.25rem 0.8rem; }
 .ab-delta.ab-better { color: var(--accent); }
 .ab-delta.ab-worse { color: var(--caveat); }
 .ab-delta.ab-same { color: var(--description); }
+.ab-delta.ab-steps { color: var(--text); }
+.ab-steps .ab-verdict { color: var(--heading); cursor: help; }
 .ab-side-error { margin-top: 0.3rem; }
 .ab-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ab-tp + .meta { margin-top: 0.1rem; }
