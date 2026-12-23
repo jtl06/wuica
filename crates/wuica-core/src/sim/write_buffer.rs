@@ -124,11 +124,10 @@ impl WriteBuffer {
         let run = self.runs.last_mut().unwrap();
         run.low = run.low.min(position);
         run.high = run.high.max(end);
-        for p in position..end.min(position + 64) {
-            let bit = p - run.origin + 64;
-            if (0..128).contains(&bit) {
-                run.bytes |= 1 << bit;
-            }
+        // (at most 64 bytes, and those in the range of `bytes`)
+        let (first, after) = ((position - run.origin + 64).max(0), (end.min(position + 64) - run.origin + 64).min(128));
+        if first < after {
+            run.bytes |= u128::MAX >> (128 - (after - first)) << first;
         }
         if self.leaves.len() as i64 >= entries {
             self.leaves.pop_front();
@@ -146,10 +145,15 @@ impl WriteBuffer {
     /// whether the run writes only a part of an aligned unit
     fn partial(&self, run: usize, unit: i64) -> bool {
         let all = (1u128 << unit) - 1;
-        (0..128 / unit).any(|i| {
-            let b = self.runs[run].bytes >> (i * unit) & all;
-            b != 0 && b != all
-        })
+        let mut bytes = self.runs[run].bytes;
+        while bytes != 0 {
+            let shift = bytes.trailing_zeros() as i64 / unit * unit;
+            if bytes >> shift & all != all {
+                return true;
+            }
+            bytes &= !(all << shift);
+        }
+        false
     }
 
     /// the cycle in which the bytes of a store (`e.leaves`: when the last store of its run that the load needs leaves) are in the cache

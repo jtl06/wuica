@@ -1018,7 +1018,8 @@ impl<'a> Sim<'a> {
         let pipeline_length = cfg.move_elimination_pipeline_length;
 
         let blocked_slots = &cfg.move_elim_blocked_slots;
-        for (slot, &fused) in renamer_uops.iter().enumerate() {
+        let candidates = if self.prep.any_elim_candidate { &renamer_uops[..] } else { &[] };
+        for (slot, &fused) in candidates.iter().enumerate() {
             if !blocked_slots.is_empty() && blocked_slots.contains(&(slot as i64)) {
                 continue; // moveElimBlockedSlots
             }

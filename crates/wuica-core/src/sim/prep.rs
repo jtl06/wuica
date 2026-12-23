@@ -794,6 +794,8 @@ pub(crate) struct Prep {
     pub max_gpr_in: i64,
     /// whether an instruction has `microcodeDispatch`
     pub any_microcode_dispatch: bool,
+    /// whether a uop may be eliminated
+    pub any_elim_candidate: bool,
     /// the masks of port 0 and of ports 0 and 1
     pub p0_mask: u32,
     pub p01_mask: u32,
@@ -1793,6 +1795,7 @@ impl Prep {
             max_lam_stores: 0,
             max_gpr_in,
             any_microcode_dispatch: info.iter().any(|i| i.microcode_dispatch.0 > 0),
+            any_elim_candidate: props.iter().any(|p| p.has(pf::ELIM_CANDIDATE)),
             p0_mask: mask_of(b"0"),
             p01_mask: mask_of(b"01"),
             fp_scheduler_mask: if config.fp_scheduler_size != 0 { mask_of(config.fp_scheduler_ports.as_bytes()) } else { 0 },

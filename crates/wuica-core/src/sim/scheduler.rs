@@ -128,6 +128,8 @@ pub(crate) struct Scheduler {
     /// `fpSchedulers`: port index -> the scheduler that has the port (NONE: none), the uops that wait in each scheduler and for each port,
     /// and the port that the next uop with two free ports in a scheduler takes
     fp_sched_of_port: Vec<u32>,
+    /// the ports of each FP scheduler (masks)
+    fp_sched_ports: [u32; 2],
     fp_sched_count: [i64; 2],
     fp_port_count: Vec<i64>,
     fp_toggle: [bool; 2],
@@ -163,6 +165,17 @@ struct CycleBuckets {
     nodes: Vec<(u32, u32)>,
     /// list of free nodes
     free: u32,
+}
+
+/// the set bits of a mask in increasing order
+fn set_bits(mut mask: u32) -> impl Iterator<Item = usize> {
+    std::iter::from_fn(move || {
+        let bit = mask.trailing_zeros();
+        (mask != 0).then(|| {
+            mask &= mask - 1;
+            bit as usize
+        })
+    })
 }
 
 impl CycleBuckets {
@@ -290,6 +303,12 @@ impl Scheduler {
             })
             .collect();
         let agu_mask: u32 = (0..n_ports).filter(|&p| cfg.load_ports.as_bytes().contains(&prep.ports[p])).map(|p| 1u32 << p).sum();
+        let fp_sched_of_port: Vec<u32> = (0..n_ports)
+            .map(|p| {
+                let c = prep.ports[p] as char;
+                cfg.fp_schedulers.iter().position(|(ports, _)| ports.contains(c)).map_or(NONE, |q| q as u32)
+            })
+            .collect();
         let binding = QueueBinding::new(prep, cfg, &queue_of_port, agu_mask);
         Scheduler {
             n_uops: 0,
@@ -343,12 +362,8 @@ impl Scheduler {
             dep_nodes: Vec::new(),
             n_fp_uops_in_scheduler: 0,
             fp_non_scheduling_queue: VecDeque::new(),
-            fp_sched_of_port: (0..n_ports)
-                .map(|p| {
-                    let c = prep.ports[p] as char;
-                    cfg.fp_schedulers.iter().position(|(ports, _)| ports.contains(c)).map_or(NONE, |q| q as u32)
-                })
-                .collect(),
+            fp_sched_ports: [0, 1].map(|q| (0..n_ports).filter(|&p| fp_sched_of_port[p] == q).fold(0, |m, p| m | 1 << p)),
+            fp_sched_of_port,
             fp_sched_count: [0; 2],
             fp_port_count: vec![0; n_ports],
             fp_toggle: [false; 2],
@@ -589,10 +604,7 @@ impl<'a> Sim<'a> {
                 *b = (*b + cfg.vec_mem_budget).min(cfg.vec_mem_budget_cap);
             }
             let key = |p: u8| (self.prep.p015 >> p & 1, self.sched.ready_queue[p as usize].peek().map_or(0, |&Reverse(u)| u));
-            for p in 0..self.n_ports as u8 {
-                if applicable & 1 << p == 0 {
-                    continue;
-                }
+            for p in set_bits(applicable).map(|p| p as u8) {
                 // (insertion sort of the few ports; stable)
                 let mut j = n_visited;
                 let k = key(p);
@@ -604,14 +616,16 @@ impl<'a> Sim<'a> {
                 n_visited += 1;
             }
         }
-        if applicable == 0 {
-            n_visited = 0;
-        }
+        let mut not_visited = u32::MAX;
         for i in 0..n_visited {
             let port = if use_budget { port_order[i] as usize } else { self.sched.dispatch_order[i] as usize };
+            if applicable & not_visited == 0 {
+                break; // (no uop for the other ports)
+            }
             if applicable & (1 << port) == 0 {
                 continue;
             }
+            not_visited &= !(1 << port);
             let s = &mut self.sched;
             let mut use_div_queue = false;
             if port == divider_port && s.blocked_resources[RES_DIV] == 0.0 {
@@ -844,7 +858,9 @@ impl<'a> Sim<'a> {
         // program order: the pending uops and the uops dispatched in this cycle, sorted
         let mut pending = std::mem::take(&mut self.sched.pending_uops_spare);
         let mut still_pending = std::mem::take(&mut self.sched.pending_uops);
-        {
+        if self.sched.uops_dispatched_in_prev_cycle.is_empty() {
+            std::mem::swap(&mut pending, &mut still_pending);
+        } else {
             let mut new = std::mem::take(&mut self.sched.dispatched_sorted_buf);
             new.clear();
             new.extend_from_slice(&self.sched.uops_dispatched_in_prev_cycle);
@@ -1056,13 +1072,15 @@ impl<'a> Sim<'a> {
 
     /// `Scheduler.addNewUops`
     fn add_new_uops(&mut self, clock: i64, new_uops: &[u32]) -> Result<(), SimError> {
-        // portUsageAtStartOfCycle[clock] = dict(self.portUsage)
-        if clock > 0 {
-            std::mem::swap(&mut self.sched.port_usage_prev_cycle, &mut self.sched.port_usage_cur_cycle);
-        }
-        self.sched.port_usage_cur_cycle.copy_from_slice(&self.sched.port_usage);
-        if clock == 0 {
-            self.sched.port_usage_prev_cycle.copy_from_slice(&self.sched.port_usage);
+        // portUsageAtStartOfCycle[clock] = dict(self.portUsage) (not used by the rule for AMD CPUs)
+        if self.sched.assignment != PortAssignment::Amd {
+            if clock > 0 {
+                std::mem::swap(&mut self.sched.port_usage_prev_cycle, &mut self.sched.port_usage_cur_cycle);
+            }
+            self.sched.port_usage_cur_cycle.copy_from_slice(&self.sched.port_usage);
+            if clock == 0 {
+                self.sched.port_usage_prev_cycle.copy_from_slice(&self.sched.port_usage);
+            }
         }
         // frozenset(possiblePorts) -> count
         let mut port_combinations_in_cur_cycle = std::mem::take(&mut self.sched.port_combinations_buf);
@@ -1191,7 +1209,8 @@ impl<'a> Sim<'a> {
 
     /// `q`, or the other scheduler if the uop has no port in `q`
     fn fp_eligible(&self, u: u32, q: usize) -> usize {
-        if self.fp_ports_in(u, q).is_some() { q } else { q ^ 1 }
+        let mask = self.prep.props[self.uops[u as usize].prop as usize].port_mask;
+        if mask & self.sched.fp_sched_ports[q] != 0 { q } else { q ^ 1 }
     }
 
     /// binds an FP uop to scheduler `q` and to one of its ports there: the one with fewer waiting uops, in turn if they are equal
@@ -1253,17 +1272,6 @@ impl<'a> Sim<'a> {
             *next = if p == a { b } else { a };
             p as usize
         };
-        // the set bits of `mask` in increasing order (the order of `portUsageAtStartOfCycle`)
-        let bits = |mut m: u32| {
-            std::iter::from_fn(move || {
-                if m == 0 {
-                    return None;
-                }
-                let p = m.trailing_zeros() as usize;
-                m &= m - 1;
-                Some(p)
-            })
-        };
         match s.assignment {
             PortAssignment::Amd => {
                 // least-loaded applicable port; ties are broken in favor of the port that was not used for the longest time
@@ -1320,7 +1328,7 @@ impl<'a> Sim<'a> {
                 // sorted((usage, -int(port, 16))): (usage, rank) are unique keys; insertion sort of the (few) ports
                 let mut sorted = [(0i64, 0u8, 0u8); 32];
                 let mut len = 0;
-                for p in bits(mask) {
+                for p in set_bits(mask) {
                     let k = (s.port_usage_prev_cycle[p], names.rank_neg_hex[p], p as u8);
                     let mut i = len;
                     while i > 0 && (sorted[i - 1].0, sorted[i - 1].1) > (k.0, k.1) {
@@ -1350,7 +1358,7 @@ impl<'a> Sim<'a> {
                 let key = |p: usize| (s.port_usage_cur_cycle[p], names.rank_neg_hex[p]);
                 let min_excluding = |excluded: usize| -> Option<usize> {
                     let mut m: Option<usize> = None;
-                    for p in bits(mask) {
+                    for p in set_bits(mask) {
                         if p != excluded && m.map_or(true, |m| key(p) < key(m)) {
                             m = Some(p);
                         }
@@ -1380,7 +1388,7 @@ impl<'a> Sim<'a> {
                 let key = |p: usize| (s.port_usage_cur_cycle[p], names.rank_hex[p]);
                 let mut min_port = usize::MAX;
                 let mut max_port = usize::MAX;
-                for p in bits(mask) {
+                for p in set_bits(mask) {
                     if min_port == usize::MAX || key(p) < key(min_port) {
                         min_port = p;
                     }
