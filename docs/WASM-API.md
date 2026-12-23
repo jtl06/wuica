@@ -202,11 +202,11 @@ nothing is computed or recorded.
     "slots": {"issued": 2.0, "frontEnd": 2.0, "rob": 0, "rs": 0, "other": 0},
     "issued": [2, 2, 2], "cause": "FFF"
   },
-  "holds": {"6": "....W..W"}
+  "holds": {"1": "......I.................I"}
 }
 ```
 
-(for `add rax, [rsi]; dec r15; jnz` on SKL; shortened; `holds`, from another block, only shows the form).
+(for `add rax, [rsi]; dec r15; jnz` on SKL; shortened; `holds` is that of `div rbx; div rbx; dec r15; jnz` on ICX with a trace).
 
 - `rows`: one entry per row of the uop table, `null` for the register merge and stack sync rows. Each entry holds the
   instruction's data as the model uses it (uops.info's tables, after uiCA's adjustments). `portData`: the sets of allowed ports
