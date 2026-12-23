@@ -389,7 +389,7 @@ const stepLine = (steps) => `step: ${steps.join(', ')}; -per N (N elements per i
 function diagnosis(ins, r) {
   const lines = [];
   if (!ins) return lines;
-  if (ins.largest) lines.push(`Bottleneck: unknown (nearest ${ins.largest.join(', ')} ${fmt(largestLimit(r).tp)}${ins.unexplained ? `; ${fmt(ins.unexplained)} cycles/iteration no single limit explains` : ''})`);
+  if (ins.largest) lines.push(`Bottleneck: unknown (nearest ${ins.largest.join(', ')} ${fmt(largestLimit(r)?.tp ?? 0)}${ins.unexplained ? `; ${fmt(ins.unexplained)} cycles/iteration no single limit explains` : ''})`);
   else if (ins.next && ins.binding.length) lines.push(`Next limit: ${ins.next.limit} ${fmt(ins.next.tp)} (at most ${fmt(ins.next.maxSpeedup)}x faster without ${ins.binding.join(', ')})`);
   for (const c of ins.caveats ?? []) lines.push(`Not modelled: ${c.text}: ${c.title}`);
   return lines;
