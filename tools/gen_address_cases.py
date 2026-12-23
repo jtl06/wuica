@@ -35,8 +35,8 @@ def run(task):
    log, instructions = {}, []
 
    class LoggingRenamer(uiCA.Renamer):
-      def cycle(self):
-         uops = super().cycle()
+      def cycle(self, *args):
+         uops = super().cycle(*args)
          for u in (u for f in uops for u in f.getUnfusedUops()):
             if u.prop.isLoadUop and (u.prop.memAddr is not None) and (u.prop.instr.uops or isinstance(u, uiCA.StackSyncUop)):
                log.setdefault(u.instrI.rnd, []).append(u)
