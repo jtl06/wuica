@@ -465,7 +465,7 @@ rule('joined', 'ZEN3 ADL-P ICX', {}, {
    'xchg_address': 'mov [rsi], cl; xchg rsi, rsi; mov eax, [rsi]; mov [rsi-8], rdx; mov ecx, [rsi-2]', 'xchg_two': 'mov [rsi], cl; xchg rsi, rdi; mov [rdi+4], eax; mov rdx, [rdi]; add rdi, 1',
    'mmx_moves': 'movq mm1, rax; movq mm2, rbx; movd mm3, ecx; pinsrw mm4, edx, 1; movq xmm1, r8', 'mmx_regs': 'sqrtpd xmm0, xmm0; ' + seq(24, lambda i: 'paddd mm%d, mm%d' % (i % 8, (i + 1) % 8)),
 }, near={'ZEN3': [{'vecRegFileSize': 40}]})
-# (both comparisons of addresses find the same store, with other distances; F33-same-store of tools/r16_breaks changes none of these)
+# (both comparisons of addresses find the same store, with other distances)
 rule('same_store', 'ADL-E', {}, {
    'push_between': 'mov [rsp+r8*8+64], rax; push dx; add [rsp+r8*8+66], ecx; mov eax, [rsp+r8*8+66]; add rsp, 2', 'push_rmw': 'mov [rsp+r8*8+64], rax; push dx; add [rsp+r8*8+66], ecx; add rsp, 2; add rax, rcx',
 })
