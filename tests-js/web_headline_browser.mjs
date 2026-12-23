@@ -60,6 +60,8 @@ try {
 
   const divCell = await run(`await until(() => document.querySelector('tr[data-arch="SKL"] td.cmp-bn')?.textContent, 20000); await wait(300); return document.querySelector('tr[data-arch="SKL"] td.cmp-bn').textContent;`);
   check(divCell === '≈ Divider 24.00', 'the CPU table: the divider is the nearest limit', divCell);
+  const md = await run(`let out = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { out = t; } } }); document.querySelector('#cmp-cpus .cmp-copy').click(); await until(() => out, 5000); return out;`);
+  check(/^\| SKL .*\(nearest Divider\)/m.test(md), 'the copied table names it too', md);
 
   // instructions without data: a lower bound; the number itself as it was
   const gap = await load({ text: GAP, cpus: ['SKL', 'ZEN3'].join() });

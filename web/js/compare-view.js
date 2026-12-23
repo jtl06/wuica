@@ -238,7 +238,7 @@ export function createComparePanels(env) {
       const row = { arch: it.key, name: info?.name ?? '', year: info?.year ?? '' };
       if (!r || r.error) return { ...row, code: 1, error: r?.error ?? 'not analyzed yet' };
       const bad = cannotRun(r, { arch: it.key, code: input.code ?? null }), gaps = noData(r, { arch: it.key });
-      return { ...row, tp: r.tp, bottlenecks: r.bottlenecks, decodeErrors: r.decodeErrors, ...(bad ? { unsupported: bad.reason } : {}), ...(gaps ? { noData: gaps } : {}), ...(it.experimental ? { prototype: true } : {}) };
+      return { ...row, tp: r.tp, bottlenecks: r.bottlenecks, ...(r.memoryChain ? {} : { limits: r.limits, divider: r.divider }), decodeErrors: r.decodeErrors, ...(bad ? { unsupported: bad.reason } : {}), ...(gaps ? { noData: gaps } : {}), ...(it.experimental ? { prototype: true } : {}) };
     });
   }
 
