@@ -7,6 +7,7 @@
 //   latestWins     debounced, single-flight scheduling: never queues work, runs only the latest request
 
 import { cannotRun, noData } from './caveats.js';
+import { dividerCycles, memoryChains, memoryChainName } from './bound-core.js';
 
 export const SWEEP_OFFSETS = 64;
 
@@ -22,6 +23,9 @@ export function summarize(response) {
     mode: response.mode,
     // (the limits, for what-if: a variant is not shown under its Ports or Issue limit, whatif-core.js hardLimit)
     limits: Array.isArray(response.limits) ? response.limits.map((l) => ({ name: String(l.name), tp: Number(l.tp) })) : [],
+    // (what the CPU table names where uiCA names no bottleneck: the chain through memory, else the nearest limit, the divider among them)
+    divider: dividerCycles(response),
+    memoryChain: Array.isArray(response.rows) && memoryChains(response).length ? memoryChainName(memoryChains(response)[0]) : null,
     decodeErrors: Number(response.decodeErrors) || 0, // positions this CPU's decoder skipped (e.g. AVX2 on SNB)
     // the encodings of the instructions without data (note X: AVX-512 on ZEN3, syscall on SKL): caveats.js cannotRun, noData
     xOps: Array.isArray(response.rows) ? response.rows.filter((x) => x?.kind === 'instr' && x.notes === 'X').map((x) => String(x.opcode ?? '')) : [],
@@ -51,6 +55,7 @@ export function compareRows(items, results, { sort = 'menu', current = null, cod
       key: it.key, title: it.title, experimental: !!it.experimental, index, state,
       tp: state === 'ok' ? r.tp : null,
       bottlenecks: state === 'ok' ? r.bottlenecks : [],
+      limits: state === 'ok' ? r.limits ?? [] : [], divider: state === 'ok' ? r.divider ?? 0 : 0, memoryChain: r?.memoryChain ?? null,
       error: state === 'error' ? r.error : null,
       decodeErrors: state === 'ok' ? r.decodeErrors ?? 0 : 0,
       invalid: bad,

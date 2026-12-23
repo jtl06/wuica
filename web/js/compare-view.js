@@ -5,7 +5,7 @@
 // soon as their input is out of date, and reuse results (compare.js). The page (app.js) passes in what
 // they need: no other module state is touched from here.
 
-import { h, cyc } from './render.js';
+import { h, cyc, nearestLimit } from './render.js';
 import { makeRequest } from './engine.js';
 import { setCopy } from './copy-view.js';
 import { sweep as sweepText, cpuTable, offsetRanges } from './markdown.js';
@@ -269,7 +269,7 @@ export function createComparePanels(env) {
         h('td', { class: 'cmp-bar', 'aria-hidden': 'true' }, gauge),
         // a CPU that cannot run the code (caveats.js cannotRun): why, instead of a bottleneck
         h('td', { class: 'cmp-bn' }, r.state !== 'ok' ? '' : r.invalid ? invalidNote(r) : r.bottlenecks.length ? r.bottlenecks.join(', ')
-          : h('span', { class: 'hint', title: 'no single limit explains the throughput', text: 'unknown' }),
+          : unnamed(r, work),
         // instructions without data (gaps in the tables): a note; the row keeps its bar and rank
         r.noData ? h('span', { class: 'hint', title: NO_DATA_TITLE, text: ` · ${noDataText(r.noData)}` }) : null));
       tr.addEventListener('click', () => env.onArch(r.key));
@@ -280,6 +280,13 @@ export function createComparePanels(env) {
     if (p.waitingForClick) parts.unshift(runButton(p));
     p.body.replaceChildren(...parts);
     if (input) env.decorateCpus?.(p.body.querySelector('table'), { hex: input.hex, options: input.options }); // cmp-slots.js
+  }
+
+  // no bottleneck named: the chain through memory, else "≈" the nearest limit, as A–B's headline (ab.js)
+  function unnamed(r, work) {
+    const near = nearestLimit(r, work);
+    return h('span', { class: 'hint', title: `no single limit explains the throughput${r.memoryChain ? '; a chain through memory does (store forwarding)' : near ? `; ≈ the nearest limit: ${near}` : ''}`,
+      text: r.memoryChain ?? (near ? `≈ ${near}` : 'unknown') });
   }
 
   // "needs AVX-512 · 12 undecodable skipped", "3 instructions not supported"
