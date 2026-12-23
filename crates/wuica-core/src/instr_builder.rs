@@ -1965,7 +1965,7 @@ fn compute_uop_properties(instructions: &mut [Instr], operands: &mut Vec<Operand
             && matches!(instr.instr_str.split(' ').next(), Some("DIV" | "IDIV"))
         {
             if let Some(i) = non_mem_pcs.iter().position(|&pc| pc == config.int_divider_port) {
-                non_mem_pcs.swap(0, i);
+                non_mem_pcs[..=i].rotate_right(1); // (the others stay in their order)
             }
         }
 
