@@ -98,6 +98,11 @@ const CHAIN = {
   check(nearestLimit(divs) === 'Divider 24.00' && dm.binding.join() === 'col:Div' && dm.gap === 1, 'the divider is the nearest limit', JSON.stringify([nearestLimit(divs), dm.binding, dm.gap]));
   check(di.largest.join() === 'Divider' && di.hot.resource === 'Divider' && di.next.limit === 'Ports' && divs.limits.length === 2, 'insights: largest names it; the response\'s limits stay', JSON.stringify(di));
   check(insights({ ...divs, bottlenecks: ['Ports'], limits: [{ name: 'Ports', tp: 25 }] }).next.limit === 'Divider', 'the divider can be the next limit');
+  // two dividers at once (ICX, ADL-P: integer and floating point): the column's sum is above the throughput, so no limit
+  const both = { tp: 18, bottlenecks: ['Divider'], limits: [{ name: 'Ports', tp: 6 }], columns: ['Port 0', 'Div'], rows: [{ kind: 'instr', label: 'div esi', values: [4, 18] }, { kind: 'instr', label: 'vdivpd ymm0, ymm1, ymm2', values: [2, 16] }] };
+  const bm = boundModel(both);
+  check(limitsOf(both).map((l) => l.name).join() === 'Ports' && nearestLimit({ ...both, bottlenecks: [] }) === 'Ports 6.00' && bm.binding.join() === 'col:Div' && bm.next.name === 'Ports' && bm.gap === 0,
+    'two dividers: their sum is no limit, the bottleneck stays', JSON.stringify([limitsOf(both), bm.binding, bm.next, bm.gap]));
   check(limitsOf(divs).map((l) => l.name).join() === 'Ports,Divider,Dependencies' && nearestLimit({ ...divs, divider: 0 }) === 'Ports 16.00' && nearestLimit({ limits: divs.limits, divider: 24 }) === 'Divider 24.00', 'limitsOf: after Ports; a row without its table says it in `divider`');
   check(boundModel({ error: 'x' }) === null && boundModel({ ...CHAIN, tp: 0 }) === null, 'no model for errors');
   // a divider column

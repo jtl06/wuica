@@ -12,7 +12,7 @@
 //
 // No DOM (tests-js/web_reason.mjs runs it under Node).
 
-import { blame, dividerCycles, largestLimit, limitsOf, memoryChains, memoryChainText, failedForwards } from './bound-core.js';
+import { blame, dividerCycles, dividerLimit, largestLimit, limitsOf, memoryChains, memoryChainText, failedForwards } from './bound-core.js';
 import { chainInfo } from './insight.js';
 import { portSetBlame } from './portset.js';
 import { slotParts } from './slots.js';
@@ -94,8 +94,8 @@ export function reasonParts(r, { details = null, pending = false, config = null,
       const n = new Map();
       hotRows(b).forEach((x) => n.set(label(x.row), (n.get(label(x.row)) ?? 0) + 1));
       const names = [...n].map(([t, k]) => (k > 1 ? `${t} ×${k}` : t));
-      return { kind: 'Divider', label: 'div', code: names.slice(0, 3).join(' · ') + (names.length > 3 ? ` +${names.length - 3}` : ''), text: value(dividerCycles(r), work), rows: hotRows(b),
-        title: `the divider is busy ${f2(dividerCycles(r))} cycles/iteration` };
+      return { kind: 'Divider', label: 'div', code: names.slice(0, 3).join(' · ') + (names.length > 3 ? ` +${names.length - 3}` : ''), text: dividerLimit(r) ? value(dividerLimit(r), work) : '', rows: hotRows(b),
+        title: dividerLimit(r) ? `the divider is busy ${f2(dividerLimit(r))} cycles/iteration` : `the integer and the floating-point divider are busy ${f2(dividerCycles(r))} cycles/iteration together` };
     },
     stalls: () => {
       if (pending) return { kind: 'stalls', label: 'stalls', text: '…', title: null, rows: [], pending: true };

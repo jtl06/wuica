@@ -55,8 +55,11 @@ try {
   check(hot >= 0 && hot < 9, 'n: a row behind the line', J(hot));
 
   // the divider: a limit (uiCA lists none), on one line with the six others; the tab strip as high as with fewer
-  const divs = await load({ text: DIVS });
+  const divs = await load({ text: DIVS, cpus: ['SKL', 'ZEN3'].join() });
   check(/nearest Divider 24\.00$/.test(divs.bn) && /Ports 16\.00 Divider 24\.00/.test(divs.limits) && divs.why === 'div div esi ×4 24.00' && divs.limitLines === 1, 'four div: the divider', J(divs));
+
+  const divCell = await run(`await until(() => document.querySelector('tr[data-arch="SKL"] td.cmp-bn')?.textContent, 20000); await wait(300); return document.querySelector('tr[data-arch="SKL"] td.cmp-bn').textContent;`);
+  check(divCell === '≈ Divider 24.00', 'the CPU table: the divider is the nearest limit', divCell);
 
   // instructions without data: a lower bound; the number itself as it was
   const gap = await load({ text: GAP, cpus: ['SKL', 'ZEN3'].join() });

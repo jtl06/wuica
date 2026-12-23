@@ -31,6 +31,8 @@ check(line({ ...S, rows: [row('add rax, 1', [4, 2, 2])] }) === 'ports| ALU0 ALU1
 const D = { tp: 25, bottlenecks: [], limits: limits({ Ports: 16, Dependencies: 1 }), columns: ['Port 0', 'Div'], rows: [row('div esi', [4, 6]), row('xor edx, edx', [0, 0]), row('div esi', [4, 6]), row('div ecx', [4, 12])] };
 check(j(reasonKinds(D)) === '["Divider"]' && line(D) === 'div| div esi ×2 · div ecx 24.00' && reasonParts(D)[0].rows.length === 3, 'the divider', line(D));
 
+check(line({ ...D, tp: 18, bottlenecks: ['Divider'] }) === 'div| div esi ×2 · div ecx', 'two dividers at once: no number (the sum is above the throughput)', line({ ...D, tp: 18, bottlenecks: ['Divider'] }));
+
 // issue and the front end: uops / width where that is the limit
 const I = { tp: 3, bottlenecks: ['Issue'], limits: limits({ DSB: 2, Issue: 3 }), columns: ['MITE', 'DSB', 'Issued', 'Port 0'], rows: [row('nop', [0, 12, 12, 0])] };
 check(line(I, { config: { issueWidth: 4 } }) === 'issue| 12 uops / 4 = 3.00' && line(I) === 'issue| 12 uops, 3.00', 'issue', line(I, { config: { issueWidth: 4 } }));

@@ -45,11 +45,18 @@ export function dividerCycles(r) {
   return i >= 0 && Array.isArray(r.rows) ? columnTotal(r, i) : 0;
 }
 
+// The same as a lower bound of the throughput, or 0 if it is none: ICX and ADL-P have a divider for integers and one for
+// floating point that work at the same time, and the Div column has the sum of both, which can be above the throughput.
+export function dividerLimit(r) {
+  const c = dividerCycles(r), tp = Number(r?.tp);
+  return tp > 0 && c > tp * 1.02 ? 0 : c;
+}
+
 // The limits the page and the insights compare: uiCA's (the response's `limits`, its report's list), and the divider, which
 // uiCA can name as the bottleneck but does not list, after Ports: [{name, tp}].
 export function limitsOf(r) {
   const out = (r?.limits ?? []).map((l) => ({ name: l.name, tp: Number(l.tp) })).filter((l) => Number.isFinite(l.tp));
-  const div = round(dividerCycles(r));
+  const div = round(dividerLimit(r));
   if (div > 0) out.splice(out.findIndex((l) => l.name === 'Ports') + 1 || out.length, 0, { name: 'Divider', tp: div });
   return out;
 }
@@ -91,13 +98,14 @@ export function boundModel(r) {
     const c = div ? dividerCycles(r) : columnTotal(r, i);
     if (c <= 0) return;
     items.push({
-      id: `col:${name}`, name: shortPort(name), group: 'ports', cycles: c, util: c / tp, limit: div, bottleneck: div && bottlenecks.includes('Divider'),
+      id: `col:${name}`, name: shortPort(name), group: 'ports', cycles: c, util: c / tp, limit: div && dividerLimit(r) > 0, bottleneck: div && bottlenecks.includes('Divider'),
       title: div ? `divider: busy ${f2(c)} cycles/iteration (${pct(c / tp)})` : `${name}: ${f2(c)} uops/iteration, busy ${pct(c / tp)} of the cycles`,
     });
   });
   const limits = items.filter((x) => x.limit);
   const max = limits.length ? Math.max(...limits.map((x) => x.cycles)) : 0;
-  const gap = limits.length && tp - max > EPS ? tp - max : 0;
+  const busy = bottlenecks.includes('Divider') && dividerCycles(r) > 0 && !dividerLimit(r); // (two dividers: they explain it, without a number)
+  const gap = limits.length && !busy && tp - max > EPS ? tp - max : 0;
   if (gap) {
     items.push({ id: 'other', name: 'unexplained', group: 'other', cycles: gap, util: gap / tp, limit: false, bottleneck: false,
       title: `${f2(gap)} cycles/iteration that no single limit explains (interactions between front end, ports and dependencies)` });
