@@ -894,9 +894,9 @@ the string lists of `vector_domain.txt.gz` and `instr_classes.txt.gz` are those 
 
 **Model round 17** (`crates/wuica/tests/model_r17.rs`; `model_r17.jsonl.gz` and `model_r17_boundary.jsonl.gz`, both made by
 `tools/gen_model_r17_cases.py UICA_DIR EXTRA_OBJ_DIR OUT_DIR`, each case in a new process). The generator has one section per
-mechanism, each with its blocks, its CASES and its BOUNDARY; a later commit of the reference adds a section. The first file has 47
+mechanism, each with its blocks, its CASES and its BOUNDARY; a later commit of the reference adds a section. The first file has 46
 cases, each with the parameters `set` and other parameters `against` that must give another result; among them are three loops of
-5 to 31 KB that do not fit in ZEN3's op cache as it is. The boundary file has 2,378: 23 loops with 14 small op caches and decoders of
+5 to 31 KB that do not fit in ZEN3's op cache as it is. The boundary file has 2,382: 23 loops with 14 small op caches and decoders of
 other widths, at two offsets, and 400 random settings; 63 blocks of stores with 11 rules, options and other CPUs; the older rules
 `storeLineRestrictedPorts` and `narrowStorePenalty`; and the new latencies of ZEN3's table. With each of the 50 deliberate changes of the port in
 `tools/r17_breaks/` the tests fail.
@@ -924,7 +924,7 @@ pointers spilled to the stack in one or more slots, widths and base registers; d
 reference finds for each load of these blocks and of the extra blocks, its distance and whether the load is renamed (19,878 loads;
 10,202 read a store, 4,668 of them renamed, 285 from two or more iterations before) and the dependency graph.
 
-With each of 44 deliberate changes of the port the tests fail (`tools/r16_breaks/`; failing cases of the first, second and third
+With each of 43 deliberate changes of the port the tests fail (`tools/r16_breaks/`; failing cases of the first, second and third
 file): RIP-relative addresses do not count the position of the instruction: 1, 80, 50; displacement 0 is an address in the code,
 not a relocation: 0, 7, 13; each LEA of a relocation gives the same address: 0, 20, 20; PUSH and CALL write at the old RSP: 1,
 187, 222; the implicit change of RSP is not followed: 1, 247, 230; ENTER changes RSP by a constant: 0, 13, 14; the scale of the
@@ -939,7 +939,7 @@ upper half: 0, 10, 6; a load whose value does not matter leaves a value of anoth
 registers always differ: 0, 6, 3; stack slots count as fixed although PUSH and POP move RSP: 0, 16, 4; a load through another
 register does not read a stack slot: 0, 11, 4; only a store to the same address counts: 0, 252, 115; the oldest overlapping store
 counts: 0, 162, 62; a store reaches one byte too far: 0, 40, 23; a range of addresses is only looked up in its first line: 9,
-1780, 601; the distance of the canonical address counts for a store that both comparisons find: 0, 44, 12; memRenamingLatestStore
+1780, 601; memRenamingLatestStore
 is ignored: 4, 77, 47; one store less may be in between: 2, 32, 3; 'baseDisp' only asks about the store: 3, 59, 22; 'baseDisp'
 only asks about the load: 1, 90, 38; RIP is a base register for 'baseDisp': 1, 29, 8; 'noIndexedRMW' is ignored: 2, 13, 12;
 memRenamingRulesForAll is ignored: 4, 133, 2; canonicalMatchRenamed is ignored: 3, 103, 0; the graph looks back 6 iterations, not

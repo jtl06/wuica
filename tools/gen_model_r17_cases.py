@@ -225,6 +225,10 @@ blocks({
 })
 BOUNDARY += [('tables', 'ZEN3', {}, b, o) for b in CODE if b.startswith('t_') for o in ({}, {'simpleFrontEnd': True})]
 
+# microcoded instructions hold up the decoders (`microcodeOps`), which shows only without `microcodeDispatch` and `microcodeAlone`
+BOUNDARY += [('cache-microcode', 'ZEN3', dict(CACHE(1, 2, 127), microcodeDispatch=[], microcodeAlone=False), b, o) for b in ('microcode', 'microcode2')
+             for o in ({}, {'alignmentOffset': 5})]
+
 JSON_EVERY = 41      # the -json output for every 41st boundary case whose block is at most 80 bytes
 JSON_BYTES = 80
 
