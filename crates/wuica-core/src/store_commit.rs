@@ -18,7 +18,7 @@
 use crate::canonical::{CanonicalAddresses, MemOperand, Terms};
 use crate::fasthash::LookupMap;
 use crate::model::{InstrList, Operand};
-use crate::reg_use::RegisterUses;
+use crate::reg_use::{union, RegisterSet, RegisterUses};
 use crate::sim::InitPolicy;
 use std::collections::VecDeque;
 
@@ -60,33 +60,33 @@ fn streams(list: &InstrList) -> Vec<u32> {
     let uses = RegisterUses::new(list);
     // register -> the registers at the start of an earlier iteration that it depends on
     let mut state = uses.singletons();
-    let mut addresses = vec![Vec::new(); uses.instrs.len()];
+    let mut addresses: Vec<RegisterSet> = vec![0; uses.instrs.len()];
     loop {
         let start = state.clone();
         for (i, instr) in uses.instrs.iter().enumerate() {
-            addresses[i] = uses.union(&state, &instr.address);
-            let new = uses.union(&state, &instr.value);
+            addresses[i] = union(&state, &instr.address);
+            let new = union(&state, &instr.value);
             for &r in &instr.outputs {
-                state[r].clone_from(&new);
+                state[r] = new;
             }
         }
         // (what a register depended on in the iterations before, too)
         for (new, old) in state.iter_mut().zip(&start) {
-            new.iter_mut().zip(old).for_each(|(a, &b)| *a |= b);
+            *new |= old;
         }
         if state == start {
             break;
         }
     }
-    let mut sets: Vec<&Vec<bool>> = Vec::new();
-    let mut number = |a| {
+    let mut sets = Vec::new();
+    let number = |a: RegisterSet| {
         let known = sets.iter().position(|&s| s == a);
         known.unwrap_or_else(|| {
             sets.push(a);
             sets.len() - 1
         }) as u32
     };
-    addresses.iter().map(|a| number(a)).collect()
+    addresses.into_iter().map(number).collect()
 }
 
 impl<'a> Follower<'a> {

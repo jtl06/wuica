@@ -3,7 +3,19 @@
 
 use crate::fasthash::LookupMap;
 use crate::model::{InstrList, OpId, Operand};
-use crate::x64::canonical_reg;
+use crate::x64::canonical_reg_cow;
+
+/// a set of registers: bit r is the register with the number r
+pub(crate) type RegisterSet = u128;
+
+pub(crate) fn contains(set: RegisterSet, r: usize) -> bool {
+    set >> r & 1 != 0
+}
+
+/// puts the register `r` into the set or takes it out
+pub(crate) fn assign(set: &mut RegisterSet, r: usize, is_in: bool) {
+    *set = *set & !(1 << r) | (is_in as RegisterSet) << r;
+}
 
 pub(crate) struct RegisterUse {
     /// the registers of the value that the instruction computes or stores (of LEA: those of its memory operand)
@@ -25,14 +37,19 @@ impl RegisterUses {
         let mut numbers: LookupMap<String, usize> = LookupMap::default();
         let mut registers = |ops: &[OpId]| -> Vec<usize> {
             let names = ops.iter().flat_map(|&op| match &list.operands[op as usize] {
-                Operand::Reg { reg, .. } => vec![reg],
-                Operand::Mem { mem_addr } => mem_addr.base.iter().chain(&mem_addr.index).collect(),
-                _ => vec![],
+                Operand::Reg { reg, .. } => [Some(reg), None],
+                Operand::Mem { mem_addr } => [mem_addr.base.as_ref(), mem_addr.index.as_ref()],
+                _ => [None, None],
             });
             names
+                .flatten()
                 .map(|name| {
-                    let n = numbers.len();
-                    *numbers.entry(canonical_reg(name)).or_insert(n)
+                    let name = canonical_reg_cow(name);
+                    numbers.get(&*name).copied().unwrap_or_else(|| {
+                        let n = numbers.len();
+                        numbers.insert(name.into_owned(), n);
+                        n
+                    })
                 })
                 .collect()
         };
@@ -43,17 +60,18 @@ impl RegisterUses {
                 outputs: registers(&i.output_reg_operands),
             })
             .collect();
+        // (x86-64 has about 115, with the control and debug registers)
+        assert!(numbers.len() <= RegisterSet::BITS as usize, "too many registers");
         RegisterUses { instrs, numbers }
     }
 
-    /// for each register the set that holds only itself (register -> whether it is in the set)
-    pub fn singletons(&self) -> Vec<Vec<bool>> {
-        let n = self.numbers.len();
-        (0..n).map(|r| (0..n).map(|q| q == r).collect()).collect()
+    /// for each register the set that holds only itself
+    pub fn singletons(&self) -> Vec<RegisterSet> {
+        (0..self.numbers.len()).map(|r| 1 << r).collect()
     }
+}
 
-    /// the union of the sets of `registers`
-    pub fn union(&self, sets: &[Vec<bool>], registers: &[usize]) -> Vec<bool> {
-        (0..self.numbers.len()).map(|q| registers.iter().any(|&r| sets[r][q])).collect()
-    }
+/// the union of the sets of `registers`
+pub(crate) fn union(sets: &[RegisterSet], registers: &[usize]) -> RegisterSet {
+    registers.iter().fold(0, |a, &r| a | sets[r])
 }
