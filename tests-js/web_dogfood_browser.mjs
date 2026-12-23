@@ -266,6 +266,13 @@ try {
     await p2.waitFor(`document.getElementById('results').dataset.run && document.querySelector('#result-body .tp .value')`, 'the variant', 60000);
     const v = await p2.eval(`${W} return { tp: tp(), unit: document.querySelector('#result-body .tp .unit').textContent, elems: $('a-work').value, mode: $('mode-hex').checked };`);
     check(v.mode && v.elems === '4' && v.unit === 'cycles/element' && Math.abs(Number(v.tp) - Number(r.shown.replace(/[≈~]/, ''))) < 0.06, 'B8: the variant\'s tab: elems 4, its cycles per element as try showed (not 32.00 per iteration)', js([v, r.shown]));
+    // as assembly it is the whole loop: the label at the top, the branch to it; an edit that changes nothing (an empty
+    // line) analyzes the same loop, not its last copy
+    const a = await p2.eval(`${W} $('mode-asm').click(); await until(() => /vaddss/.test($('code').value), 20000); await settle();
+      const text = $('code').value; const unedited = tp();
+      $('code').value = text + '\\n'; $('code').dispatchEvent(new Event('input', { bubbles: true })); await settle(); await new Promise((r) => setTimeout(r, 800)); await settle();
+      return { first: text.split('\\n')[0], last: text.trim().split('\\n').at(-1).trim(), labels: (text.match(/^\\w+:/gm) ?? []).length, unedited, edited: tp(), n: document.querySelectorAll('#result-body table.uops tbody tr').length };`, { timeout: 60000 });
+    check(a.first === 'loop:' && / loop$/.test(a.last) && a.labels === 1 && a.unedited === v.tp && a.edited === v.tp, 'B8: the variant as assembly: the label at the top, the same number before and after an edit', js([a, v]));
     check(page.take().length === 0 && p2.take().length === 0, 'B8: no errors', '');
     await p2.close();
     await page.close();

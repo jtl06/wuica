@@ -178,7 +178,9 @@ The reference commit whose model and data are shipped is recorded once, in `ci/d
 - The try tab (`web/js/whatif.js`): the original, then two row groups, `code` (`unroll*`, `acc*`) and `model` (the
   rest). A note on rounding shows when an accumulator variant exists and the critical chain has a floating-point add,
   multiply, divide or fused operation (`accumulatorsRound`). A chain that cannot be split without changing the result
-  (`whyNotSplit`, `web/js/accum.js`) has one row that says so. The
+  (`whyNotSplit`, `web/js/accum.js`) has one row that says so. ↗ opens a variant with its branches going to the top and
+  past the end of all copies (`variantCode`, `web/js/whatif-core.js`), so its assembly is the whole loop; where a short
+  branch does not reach, the opened code is a few bytes longer than the one counted and the link's tooltip says so. The
   order and the ids of the library's variants are the same as before (`tests-js/web_try_groups_browser.mjs`).
 - The settings that change a result and are not at their default (alignment offset, simple front end, no micro-fusion, no
   macro-fusion) each have a tag next to the headline, in A–B at the start of its second line; a click sets it back

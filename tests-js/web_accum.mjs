@@ -167,6 +167,12 @@ if (!fs.existsSync(wasm) || !fs.existsSync(asmPath) || !fs.existsSync(new URL('d
     const f = await assembleHex(loop('xor rax, rdx', 'imul rax, rcx'));
     const w2 = await whatIf(analyze, 'SKL', { hex: f }, ['acc2', 'acc4', 'nochain'], { assemble: async (t) => ({ code: 0, hex: await assembleHex(t) }) });
     check(w2.variants.filter((x) => /^acc/.test(x.id)).every((x) => x.error === 'the chain cannot be split: it mixes xor and imul' && x.tp === undefined) && w2.accumulators === undefined, 'what_if of FNV-1a: no accumulators, the reason', j(w2.variants));
+    // a branch in the body: the copies' instructions have other lengths (r8 for eax), their branches still reach
+    const s = await assembleHex('.L:\n  test edx, edx\n  je 1f\n  imul eax, edx\n1:\n  dec rcx\n  jnz .L\n');
+    const sb = await e.analyze(makeRequest(s, 'SKL')), x2 = experiments(sb, s, {}).find((x) => x.id === 'acc2');
+    const got = x2?.text ? x2.code(await assembleHex(x2.text)).hex : '';
+    const want = await assembleHex('.L:\n  test edx, edx\n  je 1f\n  imul eax, edx\n1:\n  test edx, edx\n  je 1f\n  imul r8d, edx\n1:\n  dec rcx\n  jnz .L\n');
+    check(got === want, 'a branch inside the loop: right in every copy', `${got} ${want}`);
   }
   const noAsm = await whatIf(analyze, 'ZEN3', { hex: MUL_HEX }, ['acc2']);
   check(/no assembler/.test(noAsm.variants[0].error), 'what_if without an assembler: the accumulator variants say so');

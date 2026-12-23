@@ -376,4 +376,4 @@ chain's register in each unrolled copy; it is refused, with a reason, for a chai
 operand, the induction variable, or a register also used off the chain, and where the parts would not combine to the same
 result ("the chain cannot be split: ..."): every step of the chain has to be the same associative and commutative operation (add and
 subtract, multiply, and/or/xor, minimum or maximum, a fused multiply-add through its addend) with a value that does not
-depend on the chain.
+depend on the chain. The number of an unrolled or accumulator variant is that of the block's own branch length.

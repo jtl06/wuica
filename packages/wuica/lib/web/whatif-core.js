@@ -6,6 +6,7 @@
 // what_if; its copy in packages/wuica/lib/web, web-modules.json).
 
 import { ACCUMULATORS, accumulatorText, bestAccumulators } from './accum.js';
+import { branchTargets } from './branch-label.js';
 
 export const VARIANTS = Object.freeze(['unroll2', 'unroll4', 'unroll8', 'acc2', 'acc3', 'acc4', 'acc8', 'simpleFrontEnd', 'noMacroFusion', 'noMicroFusion', 'nochain']);
 // Variants that run only when asked for (not in the default set): align, the block at each of the 64 alignment offsets
@@ -46,6 +47,72 @@ export function unrollHex(response, hex, n) {
   return { ok: true, hex: code.slice(0, 2 * tailFrom).repeat(n) + code.slice(2 * tailFrom), tail: tailFrom === ins[last].start ? 1 : 2 };
 }
 
+// The machine code of a variant with its branches at the right place: the loop's branch goes to the top of the copies (the
+// block's own bytes would go to the last copy: as assembly, a loop of that copy alone), an exit past the end of all copies.
+// code: the variant as made (unrollHex; an accumulator variant assembled, with `measured` lengths after it: accum.js).
+// Returns {hex, open?}: hex is as long as `code`, so its cycles are the ones of `code` (they do not depend on where a branch
+// goes); if a short branch does not reach that far, open is the code with the long form of it, the one to show and to run.
+/** @param {any} response @param {string} code @param {number} n @param {number} [measured] @returns {{hex: string, open?: string}} */
+export function variantCode(response, code, n, measured = 0) {
+  const { targets, instrRows, starts, size } = branchTargets(response.rows);
+  const bytes = code.toLowerCase().match(/../g) ?? [];
+  const lengths = measured ? bytes.splice(-measured).map((b) => parseInt(b, 16)) : [];
+  const rows = instrRows.map((r) => ({ branch: targets[r], start: starts[r], length: response.rows[r].opcode.length / 2 }));
+  const last = rows.length - 1;
+  const tailFrom = response.rows[instrRows[last]].notes === 'M' && last > 0 ? last - 1 : last;
+  const body = rows.slice(0, tailFrom), end = rows[last];
+  if (!end.branch) return { hex: bytes.join('') };
+  const index = new Map(rows.map((r, i) => [r.start, i]));
+  const t0 = end.branch.external ? 0 : end.branch.target; // (a rotated loop: an instruction of the first copy; else the top)
+  const back = (index.get(t0) ?? last) < tailFrom ? t0 : 0;
+  // the code in pieces: {op: bytes, to: null or (starts of the pieces) => the offset it goes to}
+  if (!body.some((r) => r.branch)) return point([{ op: bytes.slice(0, -end.length), to: null }, { op: bytes.slice(-end.length), to: () => back }]);
+  const copies = Array.from({ length: n }, (_, k) => body.map((r) => ({ r, k }))).flat().concat(rows.slice(tailFrom).map((r) => ({ r, k: n - 1 })));
+  const to = (b, k) => {
+    if (!b || b.external) return null;
+    if (b.target < 0) return () => b.target;
+    if (b.target >= size) return (s) => s.at(-1) + b.target - size;
+    const i = index.get(b.target); // (the loop's compare: the next copy)
+    return i === undefined ? null : (s) => s[k * tailFrom + (k < n - 1 ? Math.min(i, tailFrom) : i)];
+  };
+  let at = 0;
+  return point(copies.map(({ r, k }, j) => {
+    const from = at;
+    at += lengths[j] ?? r.length;
+    return { op: bytes.slice(from, at), to: r === end ? (s) => s[index.get(back) ?? 0] : to(r.branch, k) };
+  }));
+}
+// The pieces with their branches encoded: {hex, open?} (variantCode). A branch that has no long form (jrcxz, loop) stays.
+function point(list) {
+  const layout = (ops) => { const s = [0]; let at = 0; for (const o of ops) s.push(at += o.length); return s; };
+  const isLong = (op) => /(?:e[89]|0f8.)$/.test(op.slice(0, -4).join(''));
+  const fits = (op, d) => isLong(op) || (d >= -128 && d <= 127);
+  const le = (d, n) => Array.from({ length: n }, (_, k) => ((d >> (8 * k)) & 255).toString(16).padStart(2, '0'));
+  const put = (op, d) => (isLong(op) ? [...op.slice(0, -4), ...le(d, 4)] : [...op.slice(0, -1), ...le(d, 1)]);
+  const longOf = (op) => { const c = op[op.length - 2] ?? ''; const o = c === 'eb' ? ['e9'] : c[0] === '7' ? ['0f', `8${c[1]}`] : null; return o && [...op.slice(0, -2), ...o, ...le(0, 4)]; };
+  // each branch that reaches gets its displacement: {hex, far: the ones that do not}
+  const encode = (ops) => {
+    const s = layout(ops), far = [];
+    const out = ops.map((op, j) => {
+      if (!list[j].to) return op;
+      const d = list[j].to(s) - s[j + 1];
+      if (fits(op, d)) return put(op, d);
+      far.push(j);
+      return op;
+    });
+    return { hex: out.map((o) => o.join('')).join(''), far };
+  };
+  let ops = list.map((x) => x.op);
+  const first = encode(ops);
+  let r = first;
+  while (r.far.length) {
+    if (r.far.some((j) => !longOf(ops[j]))) return { hex: first.hex };
+    ops = ops.map((op, j) => (r.far.includes(j) ? /** @type {string[]} */ (longOf(op)) : op));
+    r = encode(ops);
+  }
+  return ops.length && r !== first ? { hex: first.hex, open: r.hex } : { hex: first.hex };
+}
+
 const FLAGS = [
   ['simpleFrontEnd', 'simple front end', 'detailed front end', 'a front end limited only by the issue width (uiCA -simpleFrontEnd); not always faster'],
   ['noMacroFusion', 'no macro-fusion', 'macro-fusion', 'compare and branch not fused (uiCA -noMacroFusion)'],
@@ -54,14 +121,14 @@ const FLAGS = [
 
 // The experiments for a response: [{id, label, title, hex, options, per}] (analyses) and, if the chain is a limit,
 // {id: 'nochain', label, estimate, title} (no analysis: the largest other limit, as uiCA computes them).
-// The accumulator variants have `text` (assembly, accum.js) instead of hex until it is assembled, and `renamed` (the
-// chain's registers and those of the copies); one that cannot be made has `error` (one row, 'acc').
+// The accumulator variants have `text` (assembly, accum.js) instead of hex until it is assembled: code(assembled hex) gives
+// {hex, open?} (variantCode, as the unrolled ones have); and `renamed` (the chain's registers and those of the copies); one that cannot be made has `error` (one row, 'acc').
 //   options: the request's options (alignmentOffset, ..., without hex, arch, includeTrace)
 export function experiments(response, hex, options) {
   const out = [];
   for (const n of UNROLL) {
     const u = unrollHex(response, hex, n);
-    if (u.ok) out.push({ id: `unroll${n}`, label: `unroll ×${n}`, per: n, hex: u.hex, options,
+    if (u.ok) out.push({ id: `unroll${n}`, label: `unroll ×${n}`, per: n, ...variantCode(response, /** @type {string} */ (u.hex), n), options,
       title: `${n} copies of the loop body and one branch${u.tail === 2 ? ' (with its macro-fused compare)' : ''}; registers not renamed, so the dependencies stay; per original iteration` });
   }
   if (response?.mode === 'loop' && response.criticalPath?.edges?.length) {
@@ -71,7 +138,7 @@ export function experiments(response, hex, options) {
       if (!a.ok && n === ACCUMULATORS[0]) { out.push({ id: 'acc', label: 'accumulators', per: 1, error: a.reason, options, title: `N accumulators: ${a.reason}` }); break; }
       if (!a.ok) { out.push({ id: `acc${n}`, label: `${n} accumulators`, per: n, error: a.reason, options, title: `${n} accumulators: ${a.reason}` }); continue; }
       const names = a.renamed.map((x) => `${x.from} → ${x.to.join(', ')}`).join('; ');
-      out.push({ id: `acc${n}`, label: `${n} accumulators`, per: n, text: a.text, options, renamed: a.renamed,
+      out.push({ id: `acc${n}`, label: `${n} accumulators`, per: n, text: a.text, code: (assembled) => variantCode(response, assembled, n, a.lengths), options, renamed: a.renamed,
         title: `unrolled ×${n} with the chain's register renamed in each copy (${names}): ${n} independent chains; per original iteration` });
     }
   }
@@ -237,7 +304,7 @@ export async function whatIf(analyze, arch, request, variants = VARIANTS, { asse
     if (exp.text && !exp.hex) {
       const a = assemble ? await assemble(exp.text) : null;
       if (a?.notRun) { halt = a.notRun; out.push(notRun(exp)); continue; }
-      if (a?.code === 0 && a.hex) exp.hex = a.hex;
+      if (a?.code === 0 && a.hex) Object.assign(exp, exp.code(a.hex));
       else { out.push(toolOutcome(base, { ...exp, error: a ? `the variant does not assemble: ${a.error}` : 'no assembler' }, null)); continue; }
     }
     const r = await analyze(base.arch, exp.per > 1 ? { hex: exp.hex, options: exp.options } : { ...code, options: exp.options });

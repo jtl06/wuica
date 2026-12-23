@@ -352,7 +352,7 @@ try {
     check(r.label === 'try' && /[#&]whatif=1(&|$)/.test(r.hash) && r.order.join() === 'bound-row,whatif-row,codemap-row,deps-row,mca-row,sweep-row,trace-slot', 'what if: a row "try" after "bound", open from the link', JSON.stringify(r));
     const { decodeState } = await import('../web/js/url-state.js');
     const s = decodeState(r.href.split('#')[1]);
-    check(r.target === '_blank' && s.mode === 'hex' && s.text.replace(/ /g, '') === body.repeat(2) + tail && s.arch === 'SKL', 'what if: a variant opens in a new tab as machine code', r.href);
+    check(r.target === '_blank' && s.mode === 'hex' && s.text.replace(/ /g, '') === `${body.repeat(2)}${tail.slice(0, -2)}eb` && s.arch === 'SKL', 'what if: a variant opens in a new tab as machine code, its branch going to the top (-21 bytes)', r.href);
     // closed: nothing runs; the A–B mode hides it
     await page.goto(`${origin}/?nosw=1#v=1&c=${b64(chain.text.hex)}`);
     await page.result();

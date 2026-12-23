@@ -200,7 +200,7 @@ function whyNotSplit(response, ins, body, chain, usesOf) {
   let now = new Set([start]);  // the registers that hold the running value
   const old = new Set();       // those that hold an earlier one
   const steps = new Set();     // the rows seen as a step or a copy
-  let moves = false, cls = null, first = '', width = null;
+  let moves = false, first = '', cls = '', width = '';
   for (let pass = 0; pass < 2; pass++) {
     const set = new Set(); // the chain's registers with a value of this iteration that is not the running value
     for (const i of body) {
@@ -219,7 +219,7 @@ function whyNotSplit(response, ins, body, chain, usesOf) {
       }
       if (reads.some((b) => old.has(b))) return `${NO}: ${i.label} reads its value from before a step`;
       if (src || r) {
-        if (width !== null && width !== widthOf(ops[0])) return `${NO}: it mixes operand sizes (${i.label})`;
+        if (width !== '' && width !== widthOf(ops[0])) return `${NO}: it mixes operand sizes (${i.label})`;
         width = widthOf(ops[0]);
       }
       if (src) { if (dest) { now.add(dest); old.delete(dest); set.delete(dest); } steps.add(i.row); moves = true; continue; }
@@ -230,14 +230,14 @@ function whyNotSplit(response, ins, body, chain, usesOf) {
       const from = baseOf(r.sources[at[0]]);
       // a merging mask keeps the old lanes: fine in place; a zeroing one drops them
       if (/\{z\}/.test(raw[0]) || (/\{k\d\}/.test(raw[0]) && from !== dest)) return `${NO}: ${i.label} drops a part of it`;
-      if (cls !== null && cls !== r.cls) return `${NO}: it mixes ${first} and ${m}`;
-      if (cls === null) { cls = r.cls; first = m; }
+      if (cls !== '' && cls !== r.cls) return `${NO}: it mixes ${first} and ${m}`;
+      if (cls === '') { cls = r.cls; first = m; }
       if (dest !== from) moves = true;
       for (const b of now) if (b !== dest) old.add(b);
       if (dest) { now = new Set([dest]); old.delete(dest); set.delete(dest); }
       steps.add(i.row);
       // its flags, until they are overwritten
-      if (width.length === 1 && /\d/.test(width)) {
+      if (/\d/.test(width)) {
         let carry = true, rest = true;
         for (let k = ins.indexOf(i) + 1, left = ins.length; left > 0 && (carry || rest); k++, left--) {
           const next = ins[k % ins.length], f = parse(next).m, u = readsFlags(f);
@@ -249,16 +249,17 @@ function whyNotSplit(response, ins, body, chain, usesOf) {
     }
     if (!now.has(start)) return `${NO}: it ends in another register`;
   }
-  if (cls === null || [...onChain].some((k) => !steps.has(k))) return `${NO}: it is not a sum, a product or another reduction`;
+  if (cls === '' || [...onChain].some((k) => !steps.has(k))) return `${NO}: it is not a sum, a product or another reduction`;
   // with a branch in the body the path is not known: the running value has to stay in its register
   const inner = body.find((i) => BRANCH.test(parse(i).m));
   if (inner && (moves || /^(?:call|ret\w*)$/.test(parse(inner).m) || /^jmp (?!0x)/i.test(inner.label))) return `${NO}: there is a branch inside the loop (${inner.label.split(' ')[0]})`;
   return null;
 }
 
-// The variant with n accumulators: {ok: true, text, per: n, renamed: [{from, to: [names]}]} or {ok: false, reason}.
+// The variant with n accumulators: {ok: true, text, per: n, renamed: [{from, to: [names]}],
+// lengths?: the instructions whose lengths follow the code} or {ok: false, reason}.
 // response: the analysis of hex (a loop); the rows must make up the code (as for the unrolled variants).
-/** @returns {{ok: true, text: string, per: number, renamed: {from: string, to: string[]}[]} | {ok: false, reason: string}} */
+/** @returns {{ok: true, text: string, per: number, renamed: {from: string, to: string[]}[], lengths?: number} | {ok: false, reason: string}} */
 export function accumulatorText(response, hex, n) {
   if (response?.mode !== 'loop') return { ok: false, reason: 'not a loop' };
   const rows = Array.isArray(response.rows) ? response.rows : [];
@@ -315,8 +316,13 @@ export function accumulatorText(response, hex, n) {
     renamed.push({ from: chain.names[chain.bases.indexOf(b)], to: to.map((r) => renameText(chain.names[chain.bases.indexOf(b)], new Map([[b, r]]))) });
   }
   const lines = [];
+  // with a branch in the body, the lengths of the instructions follow the code, one byte each: whatif-core.js variantCode
+  // takes them off and points the branches of the copies at the right place
+  const measured = body.some((i) => BRANCH.test(splitInstr(i.label).mnemonic));
+  const mark = () => { if (measured) lines.push(`.Lacc${lines.length}:`); };
   for (let k = 0; k < n; k++) {
     for (const i of body) {
+      mark();
       const touches = k > 0 && regsIn(i.label).some((r) => maps[k].has(family(r)?.base));
       if (!touches) { lines.push(byteLine(i.op)); continue; }
       const t = renameText(llvmSyntax(i.label), maps[k]);
@@ -324,8 +330,13 @@ export function accumulatorText(response, hex, n) {
       lines.push(`  ${t}`);
     }
   }
-  for (const i of tail) lines.push(byteLine(i.op));
-  return { ok: true, text: lines.join('\n') + '\n', per: n, renamed };
+  for (const i of tail) { mark(); lines.push(byteLine(i.op)); }
+  if (measured) {
+    mark();
+    const at = lines.filter((l) => l.startsWith('.Lacc')).map((l) => l.slice(0, -1));
+    for (let k = 1; k < at.length; k++) lines.push(`  .byte ${at[k]}-${at[k - 1]}`);
+  }
+  return { ok: true, text: lines.join('\n') + '\n', per: n, renamed, ...(measured ? { lengths: n * body.length + tail.length } : {}) };
 }
 
 // The best number of accumulators from the throughput per original iteration of each (n -> tp; 1: the loop as it is):

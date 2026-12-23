@@ -40,8 +40,10 @@ export const formatSpeedup = (s) => (Number.isFinite(s) ? `×${s.toFixed(2)}` : 
 // The fragment of the page with a variant (machine code without spaces: the fragment takes up to 200,000 characters,
 // enough for 100 kB of code, e.g. SHA-256 unrolled ×8). work: the elements per iteration of the original; the variant's
 // iteration does exp.per of the original's (unrolled ×4: 4), so its tab counts work × per, and its headline (cycles per
-// element) is the original's unit (an A–B link with the original would not fit SHA-256 ×8).
-export const variantFragment = (exp, arch, work = 1) => encodeState({ mode: 'hex', text: exp.hex, arch, cpus: '', ...exp.options,
+// element) is the original's unit (an A–B link with the original would not fit SHA-256 ×8). The code has its branches at the
+// right place (whatif-core.js variantCode), so as assembly it is the whole loop; where that takes long branches (exp.open),
+// its number can differ from the table's, which counts the original's: the link's tooltip says so.
+export const variantFragment = (exp, arch, work = 1) => encodeState({ mode: 'hex', text: exp.open ?? exp.hex, arch, cpus: '', ...exp.options,
   aWork: Math.min(LIMITS.aWork[1], Math.max(1, Math.round(work)) * (exp.per ?? 1)) });
 
 // ---- the view ----------------------------------------------------------------------------------------------------
@@ -70,7 +72,7 @@ export function createWhatIf(env) {
         a = r?.ok && r.bytes?.length ? { hex: toHex(r.bytes) } : { error: r ? `does not assemble: ${r.diagnostics?.find((d) => d.severity !== 'warning')?.message ?? 'error'}` : 'no assembler' };
         asmCache.set(x.text, a);
       }
-      if (a.hex) x.hex = a.hex; else j.results.set(x.id, { error: a.error });
+      if (a.hex) Object.assign(x, x.code(a.hex)); else j.results.set(x.id, { error: a.error });
     }
     return true;
   }
@@ -163,7 +165,7 @@ export function createWhatIf(env) {
     const work = () => Math.max(1, env.work?.(view) ?? 1);
     const per = () => work() * (x.per ?? 1);
     const a = h('a', { class: 'wi-open', href: '#', target: '_blank', rel: 'noopener', 'aria-label': `open "${x.label}" in a new tab`,
-      title: `open this variant in a new tab (as machine code${per() > 1 ? `; elems ${per()}${x.per > 1 ? `: unrolled ×${x.per}` : ''}, so its cycles per element compare` : ''})`, text: '↗' });
+      title: `open this variant in a new tab (as machine code${per() > 1 ? `; elems ${per()}${x.per > 1 ? `: unrolled ×${x.per}` : ''}, so its cycles per element compare` : ''})${x.open ? `\nits branches are ${(x.open.length - x.hex.length) / 2} bytes longer than in this table, to reach over the copies: its number can differ` : ''}`, text: '↗' });
     const fill = () => {
       a.href = `${location.pathname}#${variantFragment(x, job.arch, work())}`;
     };
@@ -269,7 +271,7 @@ export function createWhatIf(env) {
       const results = new Map();
       const cpuResults = new Map();
       for (const x of exps) {
-        if (x.text) { const a = asmCache.get(x.text); if (a?.hex) x.hex = a.hex; else if (a?.error) results.set(x.id, { error: a.error }); }
+        if (x.text) { const a = asmCache.get(x.text); if (a?.hex) Object.assign(x, x.code(a.hex)); else if (a?.error) results.set(x.id, { error: a.error }); }
         if (x.estimate !== undefined || !x.hex) continue;
         const c = cache.get(resultKey(x.hex, view.archKey, x.options));
         if (c) results.set(x.id, c);

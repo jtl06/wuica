@@ -7,7 +7,7 @@ import { instrRanges, unrollHex, experiments, outcome, formatDelta, formatSpeedu
 import { WasmEngine, makeRequest } from '../web/js/engine.js';
 import { EXAMPLES, CLASSIC_EXAMPLES, SHOWCASE_EXAMPLES } from '../web/js/examples.js';
 import { encodeState, decodeState } from '../web/js/url-state.js';
-import { toolOutcome, bestOf, whatIfText, shownOutcome } from '../web/js/whatif-core.js';
+import { toolOutcome, bestOf, whatIfText, shownOutcome, variantCode } from '../web/js/whatif-core.js';
 import { whatIf as whatIfMarkdown } from '../web/js/markdown.js';
 import { tableBytes } from './tables.mjs'; // the binary tables (the module reads no JSON tables)
 
@@ -37,6 +37,24 @@ const OPTS = { alignmentOffset: 0, initPolicy: 'diff', simpleFrontEnd: false, no
   check(p2.ok && p2.hex === '4883c0014883c00149ffcf'.repeat(2) + '75f3' && p2.tail === 1, 'unroll: an unfused branch alone at the end', JSON.stringify(p2));
   check(!unrollHex({ ...CHAIN, mode: 'unroll' }, CHAIN_HEX, 2).ok, 'unroll: only loops');
   check(!unrollHex({ ...CHAIN, rows: [instr('dec r15', '49FFCF'), instr('jnz 0x0', '75F3', 'M')] }, '49ffcf75f3', 2).ok, 'unroll: nothing but the branch');
+
+  // the branch goes to the top of the copies, not to the last one; the length stays, so the cycles do. One that does not
+  // reach that far (more than 128 bytes) keeps its bytes in hex, and `open` has its long form
+  check(JSON.stringify(variantCode(CHAIN, u2.hex, 2)) === JSON.stringify({ hex: '4883c001'.repeat(4) + '49ffcf75eb' }), 'the branch: to the top of the copies', JSON.stringify(variantCode(CHAIN, u2.hex, 2)));
+  const long = { ...CHAIN, rows: [...Array(5).fill(CHAIN.rows[0]), CHAIN.rows[2], instr('jnz 0xffffffffffffffe9', '75E7', 'M')] };
+  const lhex = '4883c001'.repeat(5) + '49ffcf75e7', l8 = unrollHex(long, lhex, 8).hex;
+  check(JSON.stringify(variantCode(long, l8, 8)) === JSON.stringify({ hex: l8, open: '4883c001'.repeat(40) + '49ffcf0f85' + '57ffffff' }), 'the branch: its long form where a short one does not reach', JSON.stringify(variantCode(long, l8, 8)));
+  // branches in the body: an exit past the end goes past the end of all copies (long where needed), one to the loop's
+  // compare to the next copy, one inside a copy stays; a call of another function (a relocation) stays
+  // je +2 (to the inc); je end; inc rax; dec rcx; jnz top
+  const br = { mode: 'loop', rows: [instr('jz 0x4', '7402'), instr('jz 0xa', '7408'), instr('inc rax', '48FFC0'), instr('dec rcx', '48FFC9'), instr('jnz 0xfffffffffffffff6', '75F4', 'M')] };
+  const bhex = '7402' + '7408' + '48ffc0' + '48ffc9' + '75f4';
+  check(variantCode(br, unrollHex(br, bhex, 2).hex, 2).hex === '7402' + '740f' + '48ffc0' + '7402' + '7408' + '48ffc0' + '48ffc9' + '75ed', 'branches in the body: the exits to the end of all copies', JSON.stringify(variantCode(br, unrollHex(br, bhex, 2).hex, 2)));
+  const cont = { mode: 'loop', rows: [instr('jz 0x5', '7403'), instr('inc rax', '48FFC0'), instr('dec rcx', '48FFC9'), instr('jnz 0xfffffffffffffff8', '75F6', 'M')] };
+  const chex = '740348ffc048ffc975f6';
+  check(variantCode(cont, unrollHex(cont, chex, 2).hex, 2).hex === '740348ffc0'.repeat(2) + '48ffc975f1', 'a branch to the loop\'s compare: to the next copy');
+  const call = { mode: 'loop', rows: [instr('call 0x5', 'E800000000'), instr('dec rcx', '48FFC9'), instr('jnz 0xfffffffffffffffa', '75F6', 'M')] };
+  check(variantCode(call, unrollHex(call, 'e80000000048ffc975f6', 2).hex, 2).hex === 'e800000000'.repeat(2) + '48ffc975f1', 'a call of another function: as it is');
 
   const exps = experiments(CHAIN, CHAIN_HEX, OPTS);
   check(exps.map((x) => x.id).join() === 'unroll2,unroll4,unroll8,simpleFrontEnd,noMacroFusion,noMicroFusion,nochain', 'experiments: unroll, the model switches, no chain', exps.map((x) => x.id).join());
@@ -119,10 +137,16 @@ if (!fs.existsSync(wasm) || !fs.existsSync(new URL('data/uarch.json', root))) {
           check(Math.round(p.tp * 100) / 100 === q.tp && q.estimate, `${ex.id} on ${arch}: no chain: the package's row rounds the page's estimate`);
         }
         if (!x.id.startsWith('unroll')) continue;
-        check(x.hex === body.repeat(x.per) + tail, `${ex.id} on ${arch}: ${x.label} is the body ${x.per} times and the branch`, x.hex);
+        // (the branch to the top of the copies: short if it reaches, else long in x.open)
+        const len = (body.length * x.per + tail.length) / 2, short = len <= 128, plain = body.repeat(x.per) + tail;
+        check(x.hex === (short ? plain.slice(0, -2) + (256 - len).toString(16).padStart(2, '0') : plain) && !!x.open === !short, `${ex.id} on ${arch}: ${x.label} is the body ${x.per} times and the branch`, x.hex);
         const u = await e.analyze(makeRequest(x.hex, arch));
         const n = u.rows.filter((y) => y.kind === 'instr').length;
         check(u.mode === 'loop' && n === k * x.per + (lines.length - k) && Number.isFinite(u.tp), `${ex.id} on ${arch}: ${x.label} is analyzed as a loop of ${k * x.per + lines.length - k} instructions`, `${u.mode} ${n} ${u.tp}`);
+        const was = await e.analyze(makeRequest(plain, arch));
+        check(was.tp === u.tp, `${ex.id} on ${arch}: ${x.label}: where the branch goes does not change the number`, `${was.tp} ${u.tp}`);
+        const rel = (r2) => { const b = r2.rows.at(-1); return Number(BigInt.asIntN(64, BigInt(/0x[0-9a-f]+$/.exec(b.label)[0]))) + r2.rows.reduce((t, y) => t + (y.opcode?.length ?? 0) / 2, 0) - b.opcode.length / 2; };
+        check(rel(x.open ? await e.analyze(makeRequest(x.open, arch)) : u) === 0, `${ex.id} on ${arch}: ${x.label}: as opened, the branch goes to the top`);
       }
     }
   }
