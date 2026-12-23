@@ -10,7 +10,8 @@ What changed for a user of the page, the npm package and the API. The model's hi
   integer queues, the number of registers and of loads and stores in flight, loads that cannot be forwarded from a store, delays
   between vector units. A prefix sum on `ZEN3` goes from 1.27 to 1.00 cycles (measured 1.00). Of real loops that the models were
   developed with, 87 % (`ZEN3`), 96 % (`ADL-P`) and 94 % (`ICX`) are now within 10 % of the measurement, from 77, 89 and 84 %;
-  TODO-R17: the same for loops that they have not seen. `ADL-E` changes in a few loops only.
+  TODO-R17-HELDOUT: the same for loops that they have not seen. `ADL-E` changes only where POPCNT, LZCNT or TZCNT used to
+  wait for its destination.
 - **Memory operands relative to RIP are compared by their real address on every CPU.** A store and a later load of one global variable
   now form a chain through memory although their displacements differ, and two variables whose displacements happen to be equal
   no longer do. None of the 7,925 loops of the accuracy test changes on the 12 models from uiCA.
@@ -46,6 +47,8 @@ What changed for a user of the page, the npm package and the API. The model's hi
   to the next (a store that a later load reads), the report has a `Memory chain:` line with its cycles per iteration, the
   address and the instructions on it. uiCA's own lines are unchanged. It is also in `insights.memoryChains` (`-json`, the
   library, the API and MCP), in Markdown, in the tables and in `wuica diff`.
+- **Loads that cannot be forwarded from a store are named** when nothing else explains a loop's throughput: the report has a
+  `Failed store forwarding:` line, the response has `failedForwards`. With `details`, `details.holds` says what kept uops waiting.
 - **`wuica FILE -range START:END`** analyzes the instructions at an address range of an object file or executable (stripped
   ones too), or of `objdump -d` or `perf annotate --stdio` text, as one block; `START+LENGTH` works too. The library, the API
   and MCP take `range` in a request.

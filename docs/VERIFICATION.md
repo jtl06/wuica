@@ -1,11 +1,11 @@
 # How the port is verified
 
 wuica is a port: it must compute exactly what the Python uiCA computes. This page describes how that is checked and the state of
-each part. TODO-R17: the counts are of the fixtures before round 17. How close the models are to real CPUs is a separate
+each part. How close the models are to real CPUs is a separate
 question, answered in [ACCURACY.md](ACCURACY.md).
 
 wuica turns machine code (or assembly) into uiCA's complete report in about 1 ms per analysis; the Python reference needs
-40–55 ms plus startup. Natively and as WebAssembly, the report is identical to the Python reference on all 23,560 simulation
+40–55 ms plus startup. Natively and as WebAssembly, the report is identical to the Python reference on all 24,280 simulation
 cases of both fixture sets (all options) and on 3,419 more in the optional set `more`. The comparison is at equal options: a
 case without a window runs at the reference's default of 500 cycles, not at wuica's default of 1,000 (`REFERENCE_MIN_CYCLES`
 of `crates/wuica-core/src/sim/mod.rs`; `docs/ACCURACY.md`, "The simulation window"). The counts are from the logs of
@@ -22,9 +22,9 @@ exactly. The reference commit is recorded in `docs/DESIGN.md`.
 
 | Part | Where | State |
 |---|---|---|
-| Decoding (Intel XED, the version uiCA pins) | `crates/wuica-xed` | identical to Python on 3948 file × chip cases |
+| Decoding (Intel XED, the version uiCA pins) | `crates/wuica-xed` | identical to Python on 3,948 file × chip cases |
 | Instruction tables, configurations | `crates/wuica-core` (`data`, `config`) | loaded from `data/` (generated, see below) |
-| Instruction builder (`instructions.py`) | `crates/wuica-core` (`instr_builder`) | identical on 8,056 + 3,990 cases (`target/check/wuica-core_instr_builder_fixtures.log`) |
+| Instruction builder (`instructions.py`) | `crates/wuica-core` (`instr_builder`) | identical on 8,480 + 7,700 cases (`target/check/wuica-core_instr_builder_fixtures.log`) |
 | Pipeline simulator (`uiCA.py`) | `crates/wuica-core` (`sim`) | identical throughput, uop table and `-json` output |
 | Bottleneck analysis (`facile.py`, `printBottlenecks`) | `crates/wuica-core` (`facile`) | identical report text |
 | Analysis API | `crates/wuica` | the request/response of [WASM-API.md](WASM-API.md) |

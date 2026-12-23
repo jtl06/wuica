@@ -44,19 +44,18 @@ development rows of wuica at wuica's default of 1,000 cycles.
 | development | ZEN3 | wuica | 961 | 87.1% |
 | | | llvm-mca 22, `znver3` | 961 | 44.8% |
 
-(TODO-R17: the four development rows of wuica from the final model; ADL-E's is round 16's.)
+The development rows of wuica are of round 17; ADL-E's is of round 16, which round 17 changes in a few instructions only.
 
 **The third set** has 1,895 loops of 149 other libraries, measured on the same machines in December 2026 and split in the same way
 ([PORTING.md](PORTING.md#the-third-set-of-real-loops)). No model has been run on its held-out half.
 
 | Model | Development loops | Within 10 % | Held-out loops | Within 10 % |
 |---|---:|---:|---:|---:|
-| ADL-P | 719 | 97.5% | 768 | TODO-R17 |
-| ICX | 825 | 94.9% | 912 | TODO-R17 |
-| ZEN3 | 791 | 86.8% | 816 | TODO-R17 |
+| ADL-P | 719 | 97.5% | 768 | TODO-R17-HELDOUT |
+| ICX | 825 | 95.6% | 912 | TODO-R17-HELDOUT |
+| ZEN3 | 791 | 86.8% | 816 | TODO-R17-HELDOUT |
 
-(TODO-R17: the development column again from the final model. These numbers are from before its reference cycles were measured
-again, on 725, 831 and 793 loops.)
+The accuracy gate checks the development column (`real_loops_expected.json`).
 
 How to read them:
 
@@ -94,15 +93,15 @@ uiCA's default window and its result. Every comparison with the reference (the f
 the reference's window, 500 cycles unless the case names another. The simulation runs about twice as many cycles: predicting
 the 1,180 loops on SKL with `batch_tp` took 2.9 s of CPU time instead of 2.5 s (on the development Mac, a `check-fast` build, the loading of the tables included).
 
-The development loops at three windows (TODO-R17: again with the final model; these are of the model of round 16; within 10 %,
-averaged per library, and in loops):
+The development loops of the first table at three windows (within 10 %, averaged per library, and in loops; round 17, ADL-E
+round 16):
 
 | Model | Loops | 500 cycles | 1,000 cycles (default) | 3,000 cycles |
 |---|---:|---:|---:|---:|
 | ADL-E | 829 | 74.2% (610) | 75.7% (620) | 76.1% (622) |
-| ADL-P | 874 | 88.3% (777) | 89.0% (781) | 88.4% (777) |
-| ICX | 1029 | 84.4% (860) | 84.5% (862) | 85.2% (870) |
-| ZEN3 | 961 | 76.1% (719) | 77.4% (732) | 76.7% (729) |
+| ADL-P | 874 | 96.0% (836) | 96.4% (840) | 96.3% (838) |
+| ICX | 1029 | 93.2% (953) | 93.6% (959) | 94.1% (965) |
+| ZEN3 | 961 | 86.7% (820) | 87.1% (826) | 86.0% (818) |
 
 The predictions come from `crates/wuica/examples/batch_tp.rs` (`DATA_DIR ARCH [MIN_CYCLES]`; without `MIN_CYCLES`, the default
 window) at each loop's own alignment. The accuracy gate and the tables of the older test sets below stay at 500 cycles: they
@@ -168,8 +167,9 @@ freed registers and its rule for the loop branch. One rule of ICX is a guess abo
 of PUNPCK* or PSADBW which the loop never writes was zeroed there.
 
 **Fresh random loops.** Made after the rules, from pieces of real loops, from loops as a compiler made them and from single
-instructions; the model of the time predicted them before they were measured. The table has the finished model, at 1,000 cycles.
-The round-16 column was computed afterwards for this table. (TODO-R17: once more with the final model.)
+instructions; the model of the time predicted them before they were measured. The table is at 1,000 cycles, with the
+model shortly before its last corrections, which move no share of the development loops. The round-16 column was computed
+afterwards for this table.
 
 | Loops | Count | Round 16: within 10 % | MAPE | Round 17: within 5 % | within 10 % | within 20 % | MAPE |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -188,10 +188,24 @@ left out because their inner branches tested RSP, which real loops do not do and
 spread by more than 5 % are not counted (436).
 
 **Real loops.** The development halves of both sets, at 1,000 cycles, are in "Real hot loops" above. The rules were chosen with
-these loops in view, so the gain there is not a test. The held-out half of the third set is the test of this round (TODO-R17).
+these loops in view, so the gain there is not a test. The held-out half of the third set is the test of this round (TODO-R17-HELDOUT).
 
-**The random sets of the accuracy gate** (TODO-R17: table of the four sets for ZEN3, ICX and ADL-P from the final model, and the
-dogfood loops). Round 16's table is in [ACCURACY-HISTORY.md](ACCURACY-HISTORY.md#round-16).
+**The random sets of the accuracy gate**, at 500 cycles. Of the 21 dogfood loops on ZEN3, 19 are within 10 % (MAPE 3.8 %).
+
+| Model | Loops | Count | Round 16: within 10 % | MAPE | Round 17: within 5 % | within 10 % | within 20 % | MAPE |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| ZEN3 | random, `holdout7` | 1,960 | 85.6% | 3.9% | 79.3% | 88.6% | 95.8% | 3.4% |
+| ZEN3 | random, `holdout8` | 1,956 | 86.4% | 3.7% | 80.5% | 89.4% | 96.5% | 3.0% |
+| ZEN3 | BHive, `bhive5` | 1,941 | 88.7% | 3.6% | 88.9% | 91.8% | 95.9% | 2.8% |
+| ZEN3 | BHive, `bhive6` | 1,895 | 89.7% | 3.7% | 89.2% | 92.6% | 95.6% | 2.6% |
+| ADL-P | random, `holdout7` | 1,933 | 91.1% | 2.8% | 89.6% | 95.3% | 98.0% | 1.8% |
+| ADL-P | random, `holdout8` | 1,923 | 90.9% | 2.6% | 90.3% | 95.2% | 97.9% | 1.7% |
+| ADL-P | BHive, `bhive5` | 1,896 | 93.5% | 3.9% | 91.1% | 94.8% | 97.1% | 2.5% |
+| ADL-P | BHive, `bhive6` | 1,837 | 92.1% | 3.5% | 92.0% | 94.6% | 96.3% | 2.6% |
+| ICX | random, `holdout7` | 1,879 | 85.8% | 3.9% | 81.3% | 90.5% | 97.9% | 3.0% |
+| ICX | random, `holdout8` | 1,867 | 86.0% | 3.6% | 81.7% | 90.7% | 98.2% | 2.8% |
+| ICX | BHive, `bhive5` | 1,928 | 89.6% | 3.0% | 89.4% | 93.8% | 97.0% | 2.3% |
+| ICX | BHive, `bhive6` | 1,869 | 88.3% | 3.3% | 89.2% | 93.3% | 96.6% | 2.5% |
 
 ## Known errors and what was ruled out
 
@@ -212,6 +226,8 @@ scalar chains (the prefix sum: measured 1.00, predicted 1.27 before and 1.00 now
 - **Appending to a stream** by a step as wide as the store, or wider, is predicted too slow (4 to 5 cycles, predicted 9). ADL-P
   uses the same rule.
 - Long chains that fill the vector register file are 3 to 5 % too slow.
+- **A load behind three overlapping stores** (`mov [rsi+4],eax; mov [rsi],rbx; mov byte [rsi],cl; mov eax,[rsi+4]`, then an add)
+  takes 2.9 to 3.0 cycles, predicted 1.5.
 
 **ADL-P**
 
@@ -221,6 +237,7 @@ scalar chains (the prefix sum: measured 1.00, predicted 1.27 before and 1.00 now
 - Read-modify-write and load-op chains through a forwarded value are up to one cycle per step off for some instructions (ADDPS,
   CMOVcc, SBB).
 - Close to the limit of the load banks the model is 3 to 13 % too fast.
+- A value that MOVBE stored reaches its load 1 cycle too early.
 
 **ICX**
 
@@ -232,6 +249,8 @@ scalar chains (the prefix sum: measured 1.00, predicted 1.27 before and 1.00 now
 - `pop word ptr [m]` before a load of the same bytes: 10.0 cycles, predicted 2.0.
 - 512-bit code *before* the loop slows vector memory accesses in it; the model sees only the loop.
 - A short chain through memory takes about 1.5 cycles more than forwarding explains (one add: measured 7.5, predicted 6.0).
+- Loops with one or two microcoded instructions often run 1 to 2 cycles faster than predicted, loops with MASKMOVDQU slower
+  (mostly 0.4 to 5 cycles). `vpscatterdq` with ZMM takes 12.0 cycles, predicted 9.0.
 
 **ADL-E** was not worked on in round 17: its open errors are those of rounds 15 and 16.
 

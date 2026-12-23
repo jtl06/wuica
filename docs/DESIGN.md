@@ -9,8 +9,8 @@ detailed results (port usage per instruction, bottlenecks, cycle-by-cycle events
 ## Reference
 
 The reference ("oracle") is the Python uiCA of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA). The commit whose model and
-data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (TODO-R17: name the commit here; the
-file still says `cc1d425`, round 16). `wuica --version -json` and `GET /api/version` report this commit, and `docs/PORTING.md`
+data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (round 17: `934dd19`, branch
+`r17-final`; the file says `cc1d425`, round 16, until the data asset of round 17 is made). `wuica --version -json` and `GET /api/version` report this commit, and `docs/PORTING.md`
 ("The reference") lists the branches it builds on.
 
 History: the first reference was the branch `perf`, commit `8f24bd3`, with the fixes for the inputs on which it raised an
@@ -20,8 +20,8 @@ differ between runs. The current fixtures are exported from the shipped referenc
 
 ### Model round 17
 
-ZEN3, ADL-P and ICX change in most parts of the pipeline, ADL-E in one parameter. The reference is the fork's round-17 branch
-(TODO-R17: commit of the final Python version). The Rust and the Python were written separately from the same rules
+ZEN3, ADL-P and ICX change in most parts of the pipeline, ADL-E in one parameter. The reference is the fork's branch
+`r17-final`, commit `934dd19`. The Rust and the Python were written separately from the same rules
 (`docs/PORTING.md`, "Round 17: two programs from one set of rules"); what the round is worth is in `docs/ACCURACY.md`, "Round 17".
 
 Every new parameter is off by default, and `config.rs` has the exact rule of each one. "Fit" marks numbers or rules that reproduce
@@ -157,8 +157,7 @@ twelve. `docs/DEVIATIONS.md` lists both.
   `sim/renamer.rs`). Moves from general-purpose to vector registers have a uop on FP2.
 - ICX: gathers are not microcoded, indexed read-modify-writes, GPR-vector moves, KMOV and the integer DIV follow measurements,
   ADC and SBB to memory wait 6 cycles for the carry.
-- Compared with round 16, 157 instruction forms of ZEN3 differ, 184 of ADL-P and 234 of ICX (TODO-R17: count again with the
-  final tables), and the two of RET in ICL, TGL and RKL.
+- Compared with round 16, 157 instruction forms of ZEN3 differ, 184 of ADL-P and 234 of ICX, and the two of RET in ICL, TGL and RKL.
 
 **The op cache** (`sim/op_cache.rs`). An iteration of a loop that does not fit runs from the op cache up to the first entry that
 misses, and from the decoders behind it. The point of the first miss follows a pattern over the iterations, which is worked out

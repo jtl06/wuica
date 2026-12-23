@@ -99,9 +99,9 @@ within 10 % of the measurement, averaged per library (scored at uiCA's default s
 | `ZEN3` | Ryzen 7 7735U, a Zen 3+ laptop chip | 558 | 72 % | 45 % (`znver3`) |
 
 The held-out loops are scored rarely, so that the models are not fitted to them: `ADL-P` and `ICX` after model round 11, `ZEN3`
-after round 12. The current models are those of round 17, which has its own held-out loops, from 77 other libraries: TODO-R17
+after round 12. The current models are those of round 17, which has its own held-out loops, from 77 other libraries: TODO-R17-HELDOUT
 (one row per model: loops, wuica). On the development loops, which the models were made with, they predict this share within
-10 % at wuica's default window of 1,000 cycles (TODO-R17: from the final model):
+10 % at wuica's default window of 1,000 cycles:
 
 | `ADL-P` | `ICX` | `ZEN3` | `ADL-E` |
 |---:|---:|---:|---:|
@@ -133,7 +133,7 @@ Runs on Zen 4, Zen 5, desktop Zen 3 and recent Intel cores would help most.
 Microarchitectures*, ICS 2022. Its official web version is [uiCA.uops.info](https://uiCA.uops.info). wuica is a separate project
 and not affiliated with it.
 
-- **The port is exact.** wuica reproduces the complete report of the Python uiCA, in the fork's version, on all 23,560 cases
+- **The port is exact.** wuica reproduces the complete report of the Python uiCA, in the fork's version, on all 24,280 cases
   of the port's test corpus, natively and as WebAssembly. It is about 40 times faster (1 ms per analysis against 40–55 ms, at
   the same options). How that is checked: [docs/VERIFICATION.md](docs/VERIFICATION.md).
 - **One default differs: the simulation window.** wuica simulates at least 1,000 cycles by default, uiCA 500, because the

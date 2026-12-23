@@ -15,7 +15,7 @@ the three machines that the prototype models were built on. Everything here can 
   `icelake-server`, `-iterations=1000`. The reported value is total cycles / 1000.
 - `loops/`: the loops as cut out, to paste into the web page or pass to `wuica`.
 
-wuica's predictions are those of model round 17 (TODO-R17: check with the final model) at wuica's default simulation window of
+wuica's predictions are those of model round 17 at wuica's default simulation window of
 1,000 cycles, on the loops in `loops/` (e.g. `wuica loops/gcc-15-fill_before.s -arch ICX,ADL-P,ZEN3`; clang's after loop with
 `-per 2`). The disassembly of the measured binary (`objdump -d bench | wuica -arch ICX,ADL-P,ZEN3`), which analyzes each loop at
 the alignment it has in that binary (gcc's before loop at offset 16 of its 64-byte line, clang's at 48, clang's after loop at

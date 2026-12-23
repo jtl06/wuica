@@ -23,11 +23,11 @@ and less validated.
 
 | | Value | Source |
 |---|---|---|
-| Fixture cases identical to the reference | 23,560 simulation cases (+3,419 in an optional set), 15,780 instruction-builder cases, 3,948 decoder cases | Last local `scripts/check.sh full` logs (section 7.6) |
+| Fixture cases identical to the reference | 24,280 simulation cases (+3,419 in an optional set), 16,180 instruction-builder cases, 3,948 decoder cases | Last local `scripts/check.sh full` logs (section 7.6) |
 | Time per analysis (WebAssembly, warm) | 0.52 ms (BHive block), 0.63 ms (random loop), 36 ms (2,949-instruction SHA-256 block) | Commit `623a117` message, measurement machine (Ryzen 7 7735U), Node 22; before model rounds 6–9 |
 | Analyzer module | 4.31 MB raw, 630 kB brotli q11 (package), 867 kB as the live site serves it | Section 7.1 |
 | First visit in assembly mode (analyzer, assembler, SKL table, page shell) | 2.19 MB as the live site serves it; the same files weigh 1.64 MB at brotli q11 (+34 % served). After 0.1.9 the default first visit does not wait for the assembler: 1.14 MB before the first result (local host, brotli q2) | Section 7.1; `docs/PORTING.md`, "Size of the modules" |
-| Accuracy of the prototypes, held out, within 10 % | Round 16 (TODO-R17): ZEN3 86.4 % / 89.7 %, ADL-P 90.9 % / 92.1 %, ICX 86.0 % / 88.3 % (random loops / BHive blocks; ADL-E has no such set) | `docs/ACCURACY-HISTORY.md`, "Round 16"; guarded by `wuica:accuracy_gate` |
+| Accuracy of the prototypes, held out, within 10 % | Round 17: ZEN3 89.4 % / 92.6 %, ADL-P 95.2 % / 94.6 %, ICX 90.7 % / 93.3 % (random loops / BHive blocks; ADL-E has no such set) | `docs/ACCURACY.md`, "Round 17"; guarded by `wuica:accuracy_gate` |
 | Python reference, same work | 40–55 ms per analysis plus interpreter start | `README.md`, "Status" |
 
 ## 3. Hard rules
@@ -217,19 +217,18 @@ The port reproduces the reference exactly, so these numbers hold for both (`docs
 four models. uiCA's Intel models are not measured in this repository; the fork's rounds change them only where uiCA or its
 instruction data has a mistake (`docs/DEVIATIONS.md`).
 
-TODO-R17: the numbers below are of round 16; round 17 changes ZEN3, ADL-P and ICX (`docs/ACCURACY.md`, "Round 17"). Round 16 on
+Round 17 on
 the held-out sets of round 10, which were generated and measured at the start of round 10: the share of loops within 10 % of the
-measured cycles per iteration, and the MAPE. Rounds 12 and 13 changed only ZEN3 (round 11: 86.3 % and 89.1 %; round 12: 86.4 %
-and 89.4 %), round 14 only ICX (rounds 11 to 13: 86.0 % and 88.6 %), round 15 only ADL-P (rounds 11 to 14: 90.8 % and 92.1 %)
-and added ADL-E, which was not measured on these sets (its development numbers are in `docs/ACCURACY.md`). Round 16 changed the
-prediction of one of these loops, a BHive block on ZEN3 (89.6 % before). The llvm-mca and original uiCA columns are from round
+measured cycles per iteration, and the MAPE. The rounds before are in
+`docs/ACCURACY-HISTORY.md` (round 16: ZEN3 86.4 % and 89.7 %, ADL-P 90.9 % and 92.1 %, ICX 86.0 % and 88.3 %). ADL-E was not
+measured on these sets. The llvm-mca and original uiCA columns are from round
 10, since those tools did not change.
 
 | Model (measured on) | Random loops `holdout8` | BHive blocks `bhive6` | llvm-mca, same sets | Nearest original uiCA model |
 |---|---|---|---|---|
-| ZEN3 (Ryzen 7 7735U, Zen 3+) | 1956 loops: 86.4 %, 3.7 % | 1895: 89.7 %, 3.7 % | `znver3`: 56.0 % / 71.3 % | — |
-| ADL-P (Core i7-12650H, P-core) | 1923: 90.9 %, 2.6 % | 1837: 92.1 %, 3.5 % | `alderlake`: 33.8 % / 66.2 % | RKL: 48.0 % / 70.4 % |
-| ICX (Xeon Gold 6314U) | 1867: 86.0 %, 3.6 % | 1869: 88.3 %, 3.3 % | `icelake-server`: 54.7 % / 70.1 % | ICL: 78.7 % / 84.8 % |
+| ZEN3 (Ryzen 7 7735U, Zen 3+) | 1956 loops: 89.4 %, 3.0 % | 1895: 92.6 %, 2.6 % | `znver3`: 56.0 % / 71.3 % | — |
+| ADL-P (Core i7-12650H, P-core) | 1923: 95.2 %, 1.7 % | 1837: 94.6 %, 2.6 % | `alderlake`: 33.8 % / 66.2 % | RKL: 48.0 % / 70.4 % |
+| ICX (Xeon Gold 6314U) | 1867: 90.7 %, 2.8 % | 1869: 93.3 %, 2.5 % | `icelake-server`: 54.7 % / 70.1 % | ICL: 78.7 % / 84.8 % |
 
 The random held-out sets no longer discriminate between model variants (rounds 7-10 moved them by tenths of a point), so further
 model work starts from measured real loops and an identified mechanism; the measured sets now guard the existing models.
@@ -329,37 +328,38 @@ finished 03:16 UTC, conclusion success; `gh run list`).
 
 ### 7.6 Tests and CI
 
-Counts from the last local `scripts/check.sh full` run (development machine, 2026-12-21; `target/check/*.log`):
+Counts from the last local `scripts/check.sh full` run (development machine, 2026-12-23; `target/check/*.log`):
 
 | Boundary or area | Suite(s) | Count |
 |---|---|---|
 | Decoder vs Python `xed` records | `wuica-xed:fixtures` (native), `tests-js/decode_fixtures.mjs` (wasm) | 3,948 file × chip cases (51,312 instructions), both |
-| Instruction objects vs `getInstructions` + adjustments, every field | `wuica-core:instr_builder_fixtures`, `model_fixtures` | 8,480 + 7,300 cases (85,920 + 129,650 instructions) |
-| Simulation: throughput, uop table, `-json` trace | `wuica-core:sim_fixtures` | 23,540 cases (20 without an instruction fixture skipped here, covered end to end); 2,640 traces; optional set `more`: 3,419 cases with traces |
-| Bottleneck analysis | `wuica-core:facile_fixtures` | 10,400 + 13,140 compared |
-| End to end, bytes → complete report text | `wuica:end_to_end` (native), `tests-js/analyze_fixtures.mjs 1` in 4 shards (wasm: `tp` and `text`) | 23,560 cases each |
-| `details` changes no other field; critical path; dependency cycle | `wuica:details`, `critical_path`, `wuica-core:dependency_cycle` | 10,420; 10,420 (8,995 with a path); 47,340 (43,821 with a cycle) |
+| Instruction objects vs `getInstructions` + adjustments, every field | `wuica-core:instr_builder_fixtures`, `model_fixtures` | 8,480 + 7,700 cases (85,920 + 133,750 instructions) |
+| Simulation: throughput, uop table, `-json` trace | `wuica-core:sim_fixtures` | 24,260 cases (20 without an instruction fixture skipped here, covered end to end); 2,640 traces; optional set `more`: 3,419 cases with traces |
+| Bottleneck analysis | `wuica-core:facile_fixtures` | 10,420 + 13,860 compared |
+| End to end, bytes → complete report text | `wuica:end_to_end` (native), `tests-js/analyze_fixtures.mjs 1` in 4 shards (wasm: `tp` and `text`) | 24,280 cases each |
+| `details` changes no other field; critical path; dependency cycle | `wuica:details`, `critical_path`, `wuica-core:dependency_cycle` | 10,420; 10,420 (8,995 with a path); 48,540 (44,961 with a cycle) |
 | No panics | `wuica:fuzz_short`, `details_fuzz` (`crates/wuica/tests/fuzz/mod.rs`) | random real encodings, random options, all 16 CPUs |
 | Same result through every interface but the page | `tests-js/interfaces.mjs` (library, wasm via `engine.js`, the reference binary, npm CLI, REST, both MCP servers; random requests) | 2,648 checks |
-| Accuracy of the prototype models against measured loops | `wuica:accuracy_gate` | 7,925 loops, 22,905 predictions, per set and CPU |
+| Accuracy of the prototype models against measured loops | `wuica:accuracy_gate` | 7,925 loops, 22,905 predictions, per set and CPU; the development half of the third set of real loops |
 | The parameters of model round 11, one at a time, against the reference | `wuica:model_r11` | 23 cases, and 258 at the boundaries of each mechanism |
 | The parameters of model round 12, one at a time, against the reference | `wuica:model_r12` | 22 cases, and 333 at the boundaries of each mechanism |
 | The vector domain of an instruction (model round 13), against the reference | `rust:unit` (`vector_domain` in `wuica-core`) | all 15,990 instruction strings of the tables |
-| The parameters of model round 14, one at a time, against the reference | `wuica:model_r14` | 33 cases, and 710 at the boundaries of each mechanism |
+| The parameters of model round 14, one at a time, against the reference | `wuica:model_r14` | 28 cases, and 710 at the boundaries of each mechanism |
 | AES rounds and vector operations among the instructions (model round 14), against the reference | `rust:unit` (`is_aes`, `is_vec_op` in `wuica-core`) | all 15,990 instruction strings of the tables |
-| The parameters of model round 15, one at a time, against the reference | `wuica:model_r15` | 43 cases, and 1,132 at the boundaries of each mechanism |
+| The parameters of model round 15, one at a time, against the reference | `wuica:model_r15` | 38 cases, and 1,132 at the boundaries of each mechanism |
 | Scalar moves and FMAs among the instructions (model round 15), against the reference | `rust:unit` (`is_scalar_vec_move`, `is_fma` in `wuica-core`) | all 15,990 instruction strings of the tables |
-| The parameters of model round 16, one at a time, against the reference | `wuica:model_r16` | 49 cases, and 6,177 at the boundaries of each mechanism |
-| The parameters of model round 17 of ZEN3, one at a time, against the reference | `wuica:model_r17` | 47 cases, and 2,378 at the boundaries of each mechanism |
+| The parameters of model round 16, one at a time, against the reference | `wuica:model_r16` | 47 cases, and 6,177 at the boundaries of each mechanism |
+| The parameters of model round 17 of ZEN3, one at a time, against the reference | `wuica:model_r17` | 46 cases, and 2,382 at the boundaries of each mechanism |
 | The parameters of model round 17 of ADL-P and ADL-E, one at a time, against the reference | `wuica:model_r17` | 82 cases, and 5,051 at the boundaries of each mechanism |
-| The later changes of model round 17 (ZEN3, ICX) and the parameters off everywhere, against the reference | `wuica:model_r17_rest` | 76 cases, and 3,680 at the boundaries of each mechanism |
-| The store that each load reads (model round 16), against the reference | `rust:unit` (`canonical` in `wuica-core`) | 1,891 blocks, 19,878 loads |
+| The later changes of model round 17 (ZEN3, ICX) and the parameters off everywhere, against the reference | `wuica:model_r17_rest` | 68 cases, and 3,680 at the boundaries of each mechanism |
+| The rules of the finished model of round 17, against the reference | `wuica:model_r17` | 305 cases, and 8,467 at the boundaries of each mechanism |
+| The store that each load reads (model round 16), against the reference | `rust:unit` (`canonical` in `wuica-core`) | 1,891 blocks, 19,950 loads |
 | npm package; server | `node --test` | 151; 81 tests |
 | Page logic in Node (38 suites) | `tests-js/web_*.mjs` without a browser | 22,115 checks |
 | Page in headless Chrome (29 suites) | `tests-js/web_*_browser.mjs`, `web_browser*.mjs` via `tests-js/cdp.mjs` | 1,870 checks |
 
 The corpus has 329 files of random loops, BHive blocks, uiCA's microbenchmarks and blocks of 10/100/1000 instructions (the
-main set, 10,420 simulation cases). Another 73 hand-written blocks (`fixtures/extra-src/x_*.s`, 13,140 cases) cover paths the
+main set, 10,420 simulation cases). Another 77 hand-written blocks (`fixtures/extra-src/x_*.s`, 13,860 cases) cover paths the
 main set misses: ZMM, stack, high-8 registers, LCP, lock, rep, fences, microcode, x87 and crash fixes. Each file is run over
 all configurations and option variants (`docs/DESIGN.md`, `docs/PORTING.md`, "Fixtures"). The fixtures come from the
 reference with its crash fixes; the inputs on which upstream uiCA raises an exception and what the fork does instead are
