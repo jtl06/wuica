@@ -922,7 +922,7 @@ impl<'a> Sim<'a> {
                 }
             }
 
-            let mut not_finished = false;
+            let mut not_finished = self.uops[u as usize].forward_fails && self.cfg.store_write_buffer.is_some() && !self.finish_blocked_load(u);
             for j in self.uops[u as usize].ren_out() {
                 let r = self.ren_lists[j as usize];
                 match self.get_ready_cycle(r) {

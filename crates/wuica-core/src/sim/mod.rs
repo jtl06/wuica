@@ -703,9 +703,7 @@ impl<'a> Sim<'a> {
                 return Some(ready);
             }
             if self.uops[u].forward_fails && self.cfg.store_write_buffer.is_some() {
-                let ready = self.load_after_write_buffer(u, dispatched, lat)?;
-                self.ren_ops[ren_op as usize].ready = ready;
-                return Some(ready);
+                return None; // (until `finish_blocked_load`)
             }
             let (Some(a), Some(d)) = (sb.address_ready_cycle, sb.data_ready_cycle) else { return None };
             let mut mem_ready = a.max(d) + forward_delay;
@@ -736,9 +734,28 @@ impl<'a> Sim<'a> {
         Some(ready)
     }
 
-    /// The same for a load whose forwarding fails, with `storeWriteBuffer`
+    /// `storeWriteBuffer`: sets the ready cycles of a dispatched load whose forwarding fails; returns false if the store that it waits for
+    /// has not entered the buffer yet. The loads that wait for one store count in the order of the calls: that of the program for those
+    /// whose store enters in the same cycle.
     #[inline(never)]
-    fn load_after_write_buffer(&mut self, u: usize, dispatched: i64, lat: i64) -> Option<i64> {
+    pub(crate) fn finish_blocked_load(&mut self, u: u32) -> bool {
+        let u = u as usize;
+        let (dispatched, sbe) = (self.uops[u].dispatched, self.uops[u].store_buffer_entry as usize);
+        let mut waited = false;
+        for j in self.uops[u].ren_out() {
+            let ren_op = self.ren_lists[j as usize] as usize;
+            if self.ren_ops[ren_op].ready == READY_UNSET {
+                let Some(ready) = self.load_after_write_buffer(u, dispatched, self.ren_ops[ren_op].lat) else { return false };
+                self.ren_ops[ren_op].ready = ready.0;
+                waited |= ready.1;
+            }
+        }
+        self.rn.sbes[sbe].waiting_loads += waited as u32;
+        true
+    }
+
+    /// the ready cycle of one operand of [`Sim::finish_blocked_load`], and whether the load waited
+    fn load_after_write_buffer(&mut self, u: usize, dispatched: i64, lat: i64) -> Option<(i64, bool)> {
         let rule = self.cfg.store_write_buffer.unwrap();
         let (_, _, _, latency, repeat, _, visible, _) = rule;
         let (sbe, load) = (self.uops[u].store_buffer_entry, self.uops[u].older_store as usize);
@@ -751,7 +768,7 @@ impl<'a> Sim<'a> {
             return None;
         }
         if dispatched >= enters + visible {
-            return Some(dispatched + lat);
+            return Some((dispatched + lat, false));
         }
         let mut ready = (enters + latency).max(dispatched + lat + repeat);
         let mut read = enters + 1;
@@ -776,14 +793,13 @@ impl<'a> Sim<'a> {
         // (`latency` counts to the retirement of the load; other instructions can use the value one cycle before)
         ready += sb.waiting_loads as i64 / 2 - 1;
         self.rn.failed_loads[load].retires_early = -1;
-        self.rn.sbes[sbe as usize].waiting_loads += 1;
         let prop = &self.prep.props[self.uops[u].prop as usize];
         if prop.forward_delay > self.cfg.store_forward_delay {
             let extra = self.cfg.vector_store_forward_delay.as_ref().map_or(0, |d| d[0]);
             self.rn.failed_loads[load].retires_early = extra - 1;
             ready += extra;
         }
-        Some(ready)
+        Some((ready, true))
     }
 
     /// The same for a load that gets its value by memory renaming: directly from the register that was stored.
