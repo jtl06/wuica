@@ -27,7 +27,8 @@
 //!
 //! The cost: nothing beyond a look at the loads that read a store unless one of them waited for the store and was read on
 //! time; then a graph of one round's uops (about 0.15 ms for the 2,949 instructions of the SHA-256 showcase, whose
-//! simulation takes about 10 ms).
+//! simulation takes about 10 ms). A long block can have a chain per load, each through most of the block: the search ends
+//! once the chains have `MAX_STEPS` steps together or the searches have looked at `MAX_EDGES` edges.
 
 use crate::model::{InstrList, Operand};
 use crate::sim::{SimResult, READY_UNSET};
@@ -96,6 +97,11 @@ struct Slot {
 
 /// the edges are those into the uops of this many of the last relevant rounds (the steady state repeats them)
 const CONSUMER_ROUNDS: i64 = 1;
+/// no further chain is looked for once those found have this many steps together (the response would grow with the square of
+/// the block's length)
+const MAX_STEPS: usize = 10_000;
+/// nor once the searches have looked at this many edges (the time would)
+const MAX_EDGES: usize = 20_000_000;
 const MERGE: u32 = 1 << 20;
 const SYNC: u32 = 1 << 21;
 
@@ -317,7 +323,11 @@ impl Graph {
         let mut dist = vec![i64::MAX; n];
         let mut via: Vec<u32> = vec![u32::MAX; n]; // the edge (index into `edges`) by which a node was reached
         let mut heap = std::collections::BinaryHeap::new();
+        let (mut n_steps, mut n_edges) = (0, 0);
         for m in (0..n as u32).filter(|&m| self.slots[m as usize].mem) {
+            if n_steps >= MAX_STEPS || n_edges >= MAX_EDGES {
+                break;
+            }
             if on_chain[m as usize] {
                 continue; // (on a chain found from another memory node)
             }
@@ -342,6 +352,7 @@ impl Graph {
                     back = Some((d, via[m as usize]));
                     break;
                 }
+                n_edges += self.start[v as usize + 1] - self.start[v as usize];
                 for k in self.start[v as usize]..self.start[v as usize + 1] {
                     let e = &self.edges[k];
                     let d2 = d + e.slack;
@@ -373,6 +384,7 @@ impl Graph {
                 on_chain[e.source as usize] = true;
             }
             if let Some(steps) = self.steps(&cycle, instrs, row_of_instr) {
+                n_steps += steps.len();
                 out.push(MemoryChain { cycles, steps });
             }
         }

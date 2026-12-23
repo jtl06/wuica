@@ -262,6 +262,30 @@ fn chains_through_addresses_that_move() {
     }
 }
 
+/// A long block in which each load starts a chain of its own through much of the block: all chains of a block of 200
+/// instructions, and an end to the search in one of 9,900 (without it about 12 million steps, a response of 430 MB).
+#[test]
+fn the_steps_of_all_chains_have_a_limit() {
+    let engine = engine();
+    // mov [rax], eax; mov rax, [rax]; mov [rax+4], ebx; mov rbx, [rbx+3]; ...; jnz to the start
+    let units = ["8900", "488b00", "895804", "488b5803"];
+    let block = |n: usize| {
+        let mut hex: String = (0..n).map(|i| units[i % 4]).collect();
+        let len = hex.len() as i32 / 2 + 6;
+        hex.push_str("0f85");
+        (-len).to_le_bytes().iter().for_each(|b| hex.push_str(&format!("{b:02x}")));
+        hex
+    };
+    for arch in ["ZEN3", "ADL-P"] {
+        let n_steps = |r: &Response| r.memory_chains.iter().map(|c| c.steps.len()).sum::<usize>();
+        let short = analyze(&engine, arch, &block(200));
+        assert!(short.memory_chains.len() >= 50 && n_steps(&short) < 10_000, "{arch}: {}", short.memory_chains.len());
+        let long = analyze(&engine, arch, &block(9900));
+        check(&long).unwrap();
+        assert!((10_000..20_000).contains(&n_steps(&long)), "{arch}: {} steps", n_steps(&long));
+    }
+}
+
 #[test]
 fn memory_chains_account_for_the_throughput_on_fixtures() {
     let engine = engine();

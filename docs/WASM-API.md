@@ -148,7 +148,8 @@ On success:
   later load reads (store forwarding), that account for the simulated `tp`: at least 98 % of it and at most `tp / 0.98`.
   The simulation's, not the latency graph's: the `"Dependencies"` limit (and `criticalPath`) gives a store-to-load edge no
   forwarding delay and does not know memory renaming. A load whose value came by memory renaming (ZEN3, ADL-P) is not on a
-  chain through memory. The longest first:
+  chain through memory. The longest first; in a long block with many such chains not all of them (the search ends when
+  those found have 10,000 steps together):
 
   ```json
   "memoryChains": [
