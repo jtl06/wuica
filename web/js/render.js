@@ -303,10 +303,8 @@ export function renderResult(root, view) {
           r.bottlenecks.length ? h('span', { class: 'bn', text: r.bottlenecks.join(', ') })
             : memoryChains(r).length ? h('span', { class: 'hint', title: `no single limit explains the throughput; a chain through memory does (store forwarding): ${memoryChains(r).map((c) => memoryChainText(c)).join('; ')}`,
               text: `unknown · ${memoryChainName(memoryChains(r)[0])}` })
-            : failedForwards(r).length ? h('span', { class: 'hint', title: `no single limit explains the throughput; store forwarding fails for ${failedForwards(r).map((x) => x.instr).join('; ')}`,
-              text: `unknown · ${failedForwardName(failedForwards(r))}` })
-            : h('span', { class: 'hint', title: `no single limit explains the throughput${nearestLimit(r, w) ? `; the nearest is ${nearestLimit(r, w)} (the API's insights.largest)` : ''}`,
-              text: nearestLimit(r, w) ? `unknown · nearest ${nearestLimit(r, w)}` : 'unknown' }))),
+            : h('span', { class: 'hint', title: `no single limit explains the throughput${nearestLimit(r, w) ? `; the nearest is ${nearestLimit(r, w)} (the API's insights.largest)` : ''}${failedForwards(r).length ? `; store forwarding fails for ${failedForwards(r).map((x) => x.instr).join('; ')}` : ''}`,
+              text: ['unknown', nearestLimit(r, w) && `nearest ${nearestLimit(r, w)}`, failedForwards(r).length && failedForwardName(failedForwards(r))].filter(Boolean).join(' · ') }))),
       mock ? h('div', { class: 'mock-tag', text: mockLine(mock, view.archKey) }) : null,
       bad ? null : caveatLine(r, view.config),
       bad ? h('div', { class: 'caveat cannot-run', role: 'alert', title: bad.title, text: `not a result for ${view.archKey}: ${invalidText(bad)}` }) : null,

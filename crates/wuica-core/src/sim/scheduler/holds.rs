@@ -77,11 +77,12 @@ impl Sim<'_> {
         let div_busy = |u: u32| {
             if self.prep.props[self.uops[u as usize].prop as usize].int_div != 0 { clock < s.int_div_free } else { s.blocked_resources[RES_DIV] != 0.0 }
         };
-        if let Some(d) = divide.filter(|&d| first.map_or(true, |u| d < u)) {
-            return Some(if cfg.gpr_read_ports == 0 || div_busy(d) { DIVIDER } else { GPR_READS });
+        let older_divide = divide.filter(|&d| first.map_or(true, |u| d < u));
+        if older_divide.is_some_and(div_busy) {
+            return Some(DIVIDER);
         }
         let prop = |u: u32| &self.prep.props[self.uops[u as usize].prop as usize];
-        let u = first?;
+        let u = older_divide.or(first)?;
         if s.activity[1] <= 0 && prop(u).activity[1] != 0 {
             return Some(ACCESS);
         }
@@ -114,10 +115,21 @@ impl Sim<'_> {
             };
             (entry.0 == clock + lat && entry.1 & !own != 0).then_some(WRITE_BACK)
         };
-        // a uop that could go, on a port that did not get to it (without gprReadPorts: a divide with another port took its place)
-        if cfg.gpr_read_ports != 0 && s.ready_queue[port].iter().any(|&Reverse(u)| account(u).is_none() && write_back(u).is_none()) {
-            return Some(GPR_READS);
+        // a uop that could go: the registers of the oldest one and of the dispatched uops are too many (nearly: the ports are
+        // served one after the other), or a divide that has another port went through this one, the divider's
+        // (`wbMaxOvertakes`: none goes instead of one that has waited long enough)
+        let mut queue = older_divide.into_iter().chain(s.ready_queue[port].iter().map(|&Reverse(u)| u).filter(|_| older_divide.is_none()));
+        let waited = cfg.wb_max_overtakes.is_some_and(|max| queue.clone().any(|u| s.wb_waits.get(&u).is_some_and(|&n| n > max)));
+        if !waited && queue.any(|u| account(u).is_none() && write_back(u).is_none()) {
+            let reads = |u: u32| Self::n_gpr_reads(&self.prep, &self.uops[u as usize], &self.ren_lists, &self.ren_ops, clock);
+            let all: i64 = s.uops_dispatched_in_prev_cycle.iter().map(|&u| reads(u)).sum();
+            if cfg.gpr_read_ports != 0 && all + reads(u) > cfg.gpr_read_ports {
+                return Some(GPR_READS);
+            }
+            let divided = s.uops_dispatched_in_prev_cycle.iter().any(|&d| prop(d).div_cycles != 0);
+            let divider = [s.names.divider, s.names.int_divider].iter().any(|&p| p as usize == port);
+            return (divider && divided).then_some(DIVIDER);
         }
-        account(u).or(write_back(u)).or(Some(DIVIDER))
+        account(u).or(write_back(u))
     }
 }

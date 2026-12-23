@@ -182,7 +182,7 @@ export const memoryChainText = (c, label = (x) => x.instr, arrow = '->') =>
   `${f2(c.cycles)} cycles/iteration through ${c.address}: ${c.instructions.map((x) => `${label(x)} (${x.latency})`).join(` ${arrow} `)}`;
 
 // The loads for which store forwarding fails (the response's `failedForwards`), where neither a limit nor a chain through memory
-// explains the throughput: [{index, instr, line?, loc?, address}]
+// explains the throughput: [{index, instr, line?, loc?, address}]. They need not be what limits it: named beside the nearest limit
 /** @param {any} r @returns {any[]} */
 export function failedForwards(r) {
   if (r?.bottlenecks?.length || r?.memoryChains?.length) return [];

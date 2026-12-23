@@ -143,7 +143,7 @@ fn hand_checked_chains() {
     check(&r).unwrap();
     assert_eq!((r.tp, chains(&r)[0].1[0].1), (20.0, 18));
     // a load of what two stores wrote (add eax, 1; mov [rsp+8], eax; mov byte ptr [rsp+8], dl): the chain is that of the older one
-    // (measured: 19.0 on both)
+    // (measured: 19.0 on both; the model has a cycle more on ADL-P)
     for (arch, load) in [("ZEN3", 17), ("ADL-P", 18)] {
         let r = analyze(&engine, arch, "8b44240883c001894424088854240848ffc975ec");
         check(&r).unwrap();

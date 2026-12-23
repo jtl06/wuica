@@ -251,5 +251,5 @@ test('a load that waits for a store which cannot forward is named where nothing 
   const f = run(['89442408488b5c240848ffc975f2', '-arch', 'ICX']);
   assert.match(f.out, /^Bottleneck: unknown \(.*\)\nFailed store forwarding: mov rbx, qword ptr \[rsp\+0x8\]$/m);
   assert.doesNotMatch(run(['4889442408488b5c240848ffc975f1', '-arch', 'ICX']).out, /Failed store forwarding/);
-  assert.match(run(['89442408488b5c240848ffc975f2', '-arch', 'ICX', '-md']).out, /bottleneck: unknown · failed store forwarding `\[rsp\+0x8\]`[\s\S]*^failed store forwarding: `mov rbx, qword ptr \[rsp\+0x8\]`$/m);
+  assert.match(run(['89442408488b5c240848ffc975f2', '-arch', 'ICX', '-md']).out, /bottleneck: unknown · nearest [^·]+ · failed store forwarding `\[rsp\+0x8\]`[\s\S]*^failed store forwarding: `mov rbx, qword ptr \[rsp\+0x8\]`$/m);
 });

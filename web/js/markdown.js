@@ -113,7 +113,7 @@ export function headline(r, meta = {}) {
     + (bad ? ` (not a result: ${text(bad.reason)})` : '');
   const mc = memoryChains(r)[0];
   const ff = failedForwards(r);
-  const bn = r.bottlenecks?.length ? r.bottlenecks.join(', ') : `unknown${mc ? ` · ${mdChainName(mc)}` : ff.length ? ` · ${failedForwardName(ff.map((x) => ({ ...x, address: code(x.address) })))}` : nearest(r, per) ? ` · nearest ${nearest(r, per)}` : ''}`;
+  const bn = r.bottlenecks?.length ? r.bottlenecks.join(', ') : `unknown${mc ? ` · ${mdChainName(mc)}` : `${nearest(r, per) ? ` · nearest ${nearest(r, per)}` : ''}${ff.length ? ` · ${failedForwardName(ff.map((x) => ({ ...x, address: code(x.address) })))}` : ''}`}`;
   return `${head} · ${text(meta.archTitle ?? meta.arch ?? r.arch)} · ${r.mode === 'loop' ? 'loop' : 'unrolled'}${bad ? '' : ` · bottleneck: ${bn}`}`;
 }
 
