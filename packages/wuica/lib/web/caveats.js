@@ -62,7 +62,7 @@ const IMPLICIT_WRITES = [
 const IMM = /^-?(?:0x[0-9a-f]+|\d+)$/i;
 // {register family: [rows]} of the writes that do not advance a register by a constant. lea: lea r, [r+imm] advances it
 // too (for rmw-index; the split-load model, affine_delta, does not count it)
-function untrackedWrites(rows, { lea = false } = {}) {
+export function untrackedWrites(rows, { lea = false } = {}) {
   const out = new Map();
   const add = (reg, row) => { const f = family(reg); if (f?.kind === 'gpr') (out.get(f.base) ?? out.set(f.base, []).get(f.base)).push(row); };
   rows.forEach((x, row) => {

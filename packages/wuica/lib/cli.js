@@ -9,6 +9,7 @@ import { parseRange, rangeName } from './web/loop-find.js';
 import { whatIfPerElement, whatIfText } from './web/whatif-core.js';
 import { diffAnalyses, diffMarkdown, diffText } from './web/block-diff.js';
 import { largestLimit, memoryChainName, memoryChainText } from './web/bound-core.js';
+import { inductionSteps } from './web/steps.js';
 
 export const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -349,40 +350,7 @@ function rangeLine(p, o, syn) {
   return `analyzed: range ${rangeName(p.range)} (${where.join(', ')})${syn ? `, ${syn}` : ''}; ${what}`;
 }
 
-// The registers a loop advances by a constant and uses in an address or a compare, with what the step counts: "rcx +=
-// 8 per iteration (index; ×4 bytes in [rdi+rcx*4])" (an index register: elements of that size), "r13 += 64 per iteration
-// (bytes; the base of [r13+0x20])", or "(register step)" when no address says (a counter only compared).
-export function inductionSteps(r) {
-  if (r?.mode !== 'loop') return [];
-  const step = new Map(), other = new Set(), used = new Set(), unit = new Map();
-  for (const x of r.rows ?? []) {
-    if (x.kind !== 'instr') continue;
-    const t = String(x.label).trim().toLowerCase().replace(/\s+/g, ' ');
-    const [mn, rest = ''] = t.split(/ (.*)/);
-    const ops = rest.split(',').map((s) => s.trim());
-    for (const m of t.matchAll(/\[([^\]]*)\]/g)) {
-      const regs = m[1].split(/[+-]/).map((p) => p.trim()).filter((p) => /^[a-z]\w*(?:\*\d)?$/.test(p) && !/^0x/.test(p));
-      regs.forEach((p, k) => {
-        const [reg, scale] = p.split('*');
-        used.add(reg);
-        if (unit.has(reg)) return;
-        // the first register without a scale is the base (bytes); a scaled one is an index (elements of that size)
-        if (scale && scale !== '1') unit.set(reg, `index; ×${scale} bytes in [${m[1]}]`);
-        else unit.set(reg, k === 0 && !scale ? `bytes; the base of [${m[1]}]` : `bytes; the index of [${m[1]}]`);
-      });
-    }
-    if (mn === 'cmp' || mn === 'test') for (const op of ops) used.add(op);
-    const reg = /^(?:r(?:[abcd]x|[sd]i|bp|[89]|1[0-5]))$/.test(ops[0]) ? ops[0] : null;
-    if (!reg) continue;
-    const imm = /^-?(?:0x[0-9a-f]+|\d+)$/.test(ops[1] ?? '') ? Number(ops[1].startsWith('-') ? -Number(ops[1].slice(1)) : Number(ops[1])) : null;
-    if (mn === 'add' && imm !== null) step.set(reg, (step.get(reg) ?? 0) + imm);
-    else if (mn === 'sub' && imm !== null) step.set(reg, (step.get(reg) ?? 0) - imm);
-    else if (mn === 'inc' && ops.length === 1) step.set(reg, (step.get(reg) ?? 0) + 1);
-    else if (mn === 'dec' && ops.length === 1) step.set(reg, (step.get(reg) ?? 0) - 1);
-    else if (!['cmp', 'test', 'push', 'bt'].includes(mn)) other.add(reg); // written otherwise
-  }
-  return [...step].filter(([reg, s]) => s !== 0 && !other.has(reg) && used.has(reg)).map(([reg, s]) => `${reg} ${s < 0 ? '-=' : '+='} ${Math.abs(s)} per iteration (${unit.get(reg) ?? 'register step'})`);
-}
+export { inductionSteps }; // (web/js/steps.js)
 const stepLine = (steps) => `step: ${steps.join(', ')}; -per N (N elements per iteration): cycles per element\n`;
 
 // The diagnosis after the report: the nearest limit when uiCA names no bottleneck, the next limit, the caveats.
