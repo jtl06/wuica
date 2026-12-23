@@ -37,9 +37,34 @@ function columnTotal(r, i) {
   return t;
 }
 
+// The cycles/iteration the divider is busy: the response's Div column (a row without its uop table has them as `divider`:
+// compare(), compare.js summarize); 0 without one.
+export function dividerCycles(r) {
+  if (r?.divider !== undefined) return Number(r.divider) || 0;
+  const i = r?.columns?.indexOf('Div') ?? -1;
+  return i >= 0 && Array.isArray(r.rows) ? columnTotal(r, i) : 0;
+}
+
+// The limits the page and the insights compare: uiCA's (the response's `limits`, its report's list), and the divider, which
+// uiCA can name as the bottleneck but does not list, after Ports: [{name, tp}].
+export function limitsOf(r) {
+  const out = (r?.limits ?? []).map((l) => ({ name: l.name, tp: Number(l.tp) })).filter((l) => Number.isFinite(l.tp));
+  const div = round(dividerCycles(r));
+  if (div > 0) out.splice(out.findIndex((l) => l.name === 'Ports') + 1 || out.length, 0, { name: 'Divider', tp: div });
+  return out;
+}
+// The largest of them (all, on a tie), the nearest bound where uiCA names no bottleneck: {names, tp} or null.
+export function largestLimit(r) {
+  const lims = limitsOf(r);
+  if (!lims.length) return null;
+  const tp = Math.max(...lims.map((l) => l.tp));
+  return { names: lims.filter((l) => l.tp >= tp - EPS).map((l) => l.name), tp };
+}
+
 // The resources of a response:
 // {tp, items: [{id, name, title, group, cycles, util, limit, bottleneck}], binding: [ids], next: {name, tp, speedup} | null,
 //  gap}. util = cycles / tp (1: busy every cycle; above 1: uiCA's bound is above the simulated throughput).
+// limit: one of the limits (limitsOf): uiCA's, and the divider, which is its Div column here.
 // binding: the bottlenecks uiCA names that are resources here (the divider: its Div column); when it names none, the
 // largest limit(s), the nearest bound. A bottleneck without a limit of its own ("Scheduling") binds nothing here: no
 // resource is marked and there is no next limit (until 0.1.9 the page then took the largest limits as binding and showed
@@ -62,11 +87,11 @@ export function boundModel(r) {
   }
   r.columns.forEach((name, i) => {
     if (columnKind(name) !== 'port') return;
-    const c = columnTotal(r, i);
-    if (c <= 0) return;
     const div = name === 'Div';
+    const c = div ? dividerCycles(r) : columnTotal(r, i);
+    if (c <= 0) return;
     items.push({
-      id: `col:${name}`, name: shortPort(name), group: 'ports', cycles: c, util: c / tp, limit: false, bottleneck: false,
+      id: `col:${name}`, name: shortPort(name), group: 'ports', cycles: c, util: c / tp, limit: div, bottleneck: div && bottlenecks.includes('Divider'),
       title: div ? `divider: busy ${f2(c)} cycles/iteration (${pct(c / tp)})` : `${name}: ${f2(c)} uops/iteration, busy ${pct(c / tp)} of the cycles`,
     });
   });
@@ -82,13 +107,14 @@ export function boundModel(r) {
   const bindValue = Math.max(...binding.map((b) => items.find((x) => x.id === b).cycles), 0);
   /** @type {{name: string, tp: number, speedup?: number} | null} */
   let next = null;
-  for (const x of limits) if (!binding.includes(x.id) && x.cycles < bindValue - EPS && (!next || x.cycles > next.tp)) next = { name: x.name, tp: x.cycles };
+  for (const x of limits) if (!binding.includes(x.id) && x.cycles < bindValue - EPS && (!next || x.cycles > next.tp)) next = { name: limitName(x.id), tp: x.cycles };
   if (next) next.speedup = next.tp > 0 ? tp / next.tp : Infinity;
   return { tp, items, binding, next, gap };
 }
 
 // The resource of a bottleneck's name: the divider (no limit of its own) is its Div column
 const resourceId = (r, name) => (name === 'Divider' && r.columns.includes('Div') ? 'col:Div' : name);
+const limitName = (id) => (id === 'col:Div' ? 'Divider' : id);
 
 // The share of each row of the response in a resource: {weights, total, max, unit, ports, portColumns} or null (nothing
 // to attribute).
@@ -196,7 +222,8 @@ export const failedForwardName = (list) => `failed store forwarding ${list.map((
 //   utilization: {limit or port column: cycles / tp} (1 = busy every cycle; above 1: uiCA's bound is above the simulation)
 //   binding: the bottlenecks uiCA names (the response's `bottlenecks`; [] when it names none: no single limit explains
 //            tp, the page says "unknown")
-//   largest: when uiCA names none, the largest limit(s): the nearest bound, which alone does not reach tp
+//   largest: when uiCA names none, the largest limit(s), "Divider" among them (limitsOf): the nearest bound, which alone does
+//            not reach tp
 //   next: {limit, tp, maxSpeedup}: the largest limit below the binding one; tp / next.tp is an upper bound of the speedup
 //   unexplained: cycles per iteration that no single limit explains
 //   chain: the critical loop-carried chain: [{index, instr, operand, latency, carried, iterations?}] (index into `instructions`;
@@ -218,7 +245,7 @@ export function insights(r, config = null) {
   for (const l of r.limits) utilization[l.name] = round(l.tp / tp);
   for (const x of m.items) if (x.id.startsWith('col:')) utilization[x.id.slice(4)] = round(x.util);
   const binding = [...(r.bottlenecks ?? [])];
-  const largest = binding.length ? [] : m.binding;
+  const largest = binding.length ? [] : m.binding.map(limitName);
   /** @type {Record<string, any>} */
   const out = { utilization, binding };
   if (largest.length) out.largest = largest;

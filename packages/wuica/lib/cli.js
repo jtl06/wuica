@@ -8,7 +8,7 @@ import { analyzedLines } from './web/branch-label.js';
 import { parseRange, rangeName } from './web/loop-find.js';
 import { whatIfPerElement, whatIfText } from './web/whatif-core.js';
 import { diffAnalyses, diffMarkdown, diffText } from './web/block-diff.js';
-import { memoryChainName, memoryChainText } from './web/bound-core.js';
+import { largestLimit, memoryChainName, memoryChainText } from './web/bound-core.js';
 
 export const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -389,7 +389,7 @@ const stepLine = (steps) => `step: ${steps.join(', ')}; -per N (N elements per i
 function diagnosis(ins, r) {
   const lines = [];
   if (!ins) return lines;
-  if (ins.largest) lines.push(`Bottleneck: unknown (nearest ${ins.largest.join(', ')} ${fmt(Math.max(...r.limits.filter((l) => ins.largest.includes(l.name)).map((l) => l.tp)))}${ins.unexplained ? `; ${fmt(ins.unexplained)} cycles/iteration no single limit explains` : ''})`);
+  if (ins.largest) lines.push(`Bottleneck: unknown (nearest ${ins.largest.join(', ')} ${fmt(largestLimit(r).tp)}${ins.unexplained ? `; ${fmt(ins.unexplained)} cycles/iteration no single limit explains` : ''})`);
   else if (ins.next && ins.binding.length) lines.push(`Next limit: ${ins.next.limit} ${fmt(ins.next.tp)} (at most ${fmt(ins.next.maxSpeedup)}x faster without ${ins.binding.join(', ')})`);
   for (const c of ins.caveats ?? []) lines.push(`Not modelled: ${c.text}: ${c.title}`);
   return lines;
@@ -522,7 +522,7 @@ export async function main(argv, io = { stdin: process.stdin, stdout: process.st
       // the caveats per CPU: one analysis for the instructions, each CPU's configuration (the split-load cost)
       const first = c.results.find((r) => r.code === 0);
       const base = !o.tpOnly && first ? await w.analyze(first.arch, req) : null;
-      const insOf = (r) => (base?.code === 0 && r.code === 0 && !r.unsupported ? w.insights({ ...base, arch: r.arch, tp: r.tp, limits: r.limits, bottlenecks: r.bottlenecks, memoryChains: r.memoryChains ?? [] }) : null);
+      const insOf = (r) => (base?.code === 0 && r.code === 0 && !r.unsupported ? w.insights({ ...base, arch: r.arch, tp: r.tp, limits: r.limits, divider: r.divider ?? 0, bottlenecks: r.bottlenecks, memoryChains: r.memoryChains ?? [] }) : null);
       const extra = c.results.map((r) => ({ ins: insOf(r), per: r.code === 0 ? per(r.tp) : undefined }));
       const wi = o.whatif ? await whatIfs(c.results.filter((r) => r.code === 0).map((r) => r.arch)) : null;
       if (o.json) {
@@ -775,7 +775,7 @@ async function batch(w, o, io) {
       const status = STATUS(c);
       if (c.code) { docs.set(it, { doc: c, status, rows: [rowOf(c, null, per)] }); continue; }
       const base = bases[k];
-      const insOf = (r) => (base?.code === 0 && r.code === 0 ? w.insights({ ...base, arch: r.arch, tp: r.tp, limits: r.limits, bottlenecks: r.bottlenecks, memoryChains: r.memoryChains ?? [] }) : null);
+      const insOf = (r) => (base?.code === 0 && r.code === 0 ? w.insights({ ...base, arch: r.arch, tp: r.tp, limits: r.limits, divider: r.divider ?? 0, bottlenecks: r.bottlenecks, memoryChains: r.memoryChains ?? [] }) : null);
       const extra = c.results.map((r) => ({ ins: insOf(r), per: r.code === 0 ? per(r.tp) : undefined }));
       const wi = o.whatif ? await whatIfs(it.req, c.results.filter((r) => r.code === 0).map((r) => r.arch)) : null;
       const results = c.results.map((r, j) => ({ ...r, ...(extra[j].per !== undefined ? { perElement: extra[j].per } : {}), ...(extra[j].ins?.caveats ? { caveats: extra[j].ins.caveats } : {}) }));

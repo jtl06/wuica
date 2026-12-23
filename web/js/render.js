@@ -1,6 +1,6 @@
 // Builds the result view. All text goes in through textContent: responses, fragments and diagnostics are data.
 
-import { columnKind, memoryChains, memoryChainName, memoryChainText, failedForwards, failedForwardName } from './bound-core.js';
+import { columnKind, limitsOf, largestLimit, memoryChains, memoryChainName, memoryChainText, failedForwards, failedForwardName } from './bound-core.js';
 import { caveats, noDataText, NO_DATA_TITLE } from './caveats.js';
 import { formatListing } from './listing.js';
 import { accuracyNote } from './archs.js';
@@ -108,13 +108,14 @@ export const cyc = (v) => { const a = Math.abs(v); return a !== 0 && a < 0.1 ? v
 
 // one compact item per limit: name, value and a small bar (relative to the largest); w: elements per iteration
 function limitsView(r, w = 1) {
-  const max = Math.max(r.tp || 0, ...r.limits.map((l) => l.tp || 0), 1e-9);
+  const lims = limitsOf(r); // (uiCA's, and the divider)
+  const max = Math.max(r.tp || 0, ...lims.map((l) => l.tp || 0), 1e-9);
   const box = h('ul', { class: 'limits' });
-  for (const l of r.limits) {
+  for (const l of lims) {
     const hot = r.bottlenecks.includes(l.name) ? ' is-bottleneck' : '';
     const gauge = h('span', { class: 'gauge', 'aria-hidden': 'true' }, h('span'));
     gauge.firstChild.style.width = `${Math.min(100, (100 * l.tp) / max).toFixed(1)}%`;
-    box.append(h('li', { class: 'lim' + hot, title: `${Number(l.tp).toFixed(2)} cycles/iteration${w > 1 ? ` (${cyc(l.tp / w)} per element)` : ''} if ${l.name} were the only bottleneck` },
+    box.append(h('li', { class: 'lim' + hot, title: `${Number(l.tp).toFixed(2)} cycles/iteration${w > 1 ? ` (${cyc(l.tp / w)} per element)` : ''} ${l.name === 'Divider' ? 'the divider is busy (the Div column)' : `if ${l.name} were the only bottleneck`}` },
       h('span', { class: 'name', text: l.name }), ' ', h('span', { class: 'val', text: cyc(Number(l.tp) / w) }), gauge));
   }
   return box;
@@ -254,10 +255,8 @@ function caveatLine(r, config) {
 // When uiCA names no bottleneck: the largest limit(s) and their value ("Ports 4.00"), the nearest bound (the npm
 // package's insights.largest), or '' if there are no limits.
 export function nearestLimit(r, w = 1) {
-  const lims = (r?.limits ?? []).map((l) => ({ name: l.name, tp: Number(l.tp) })).filter((l) => Number.isFinite(l.tp));
-  if (!lims.length) return '';
-  const max = Math.max(...lims.map((l) => l.tp));
-  return `${lims.filter((l) => l.tp >= max - 0.005).map((l) => l.name).join(', ')} ${w > 1 ? cyc(max / w) : max.toFixed(2)}`;
+  const l = largestLimit(r);
+  return l ? `${l.names.join(', ')} ${w > 1 ? cyc(l.tp / w) : l.tp.toFixed(2)}` : '';
 }
 
 export function renderResult(root, view) {

@@ -13,7 +13,7 @@
 // generator here that takes its model and builds its text with the exported building blocks: table(head, rows, align),
 // code(text), text(s), fence(text, lang), cycles(v), signedCycles(v), uopValue(v).
 
-import { insights, boundModel, blame, topRows, memoryChains, memoryChainName, memoryChainText, failedForwards, failedForwardName } from './bound-core.js';
+import { insights, limitsOf, largestLimit, boundModel, blame, topRows, memoryChains, memoryChainName, memoryChainText, failedForwards, failedForwardName } from './bound-core.js';
 import { compareResponses, cycles, signed, signedCycles, MINOR } from './ab-diff.js';
 import { branchLabels, analyzedLines } from './branch-label.js';
 import { shownOutcome } from './whatif-core.js';
@@ -86,10 +86,8 @@ const mdChainName = (c) => `memory chain ${code(c.address)} ${f2(c.cycles)}`;
 
 // "Issue 3.50" (per element with `per`): the largest limit(s), the nearest bound when uiCA names no bottleneck
 function nearest(r, per = 1) {
-  const lims = (r?.limits ?? []).map((l) => ({ name: l.name, tp: Number(l.tp) })).filter((l) => Number.isFinite(l.tp));
-  if (!lims.length) return '';
-  const max = Math.max(...lims.map((l) => l.tp));
-  return `${lims.filter((l) => l.tp >= max - 0.005).map((l) => l.name).join(', ')} ${per > 1 ? cycles(max / per) : f2(max)}`;
+  const l = largestLimit(r);
+  return l ? `${l.names.join(', ')} ${per > 1 ? cycles(l.tp / per) : f2(l.tp)}` : '';
 }
 
 // Code the CPU cannot run (caveats.js cannotRun): the page's own (meta.invalid), the library's `unsupported` (its
@@ -151,7 +149,7 @@ export function report(r, meta = {}) {
   const ins = bad ? null : meta.insights ?? insights(r, meta.config ?? null);
   const labels = shownLabels(r, meta);
   const lines = [headline(r, meta)];
-  if (r.limits?.length && !bad) lines.push(`limits: ${r.limits.map((l) => `${l.name} ${per > 1 ? cycles(Number(l.tp) / per) : f2(l.tp)}`).join(' · ')}`);
+  if (r.limits?.length && !bad) lines.push(`limits: ${limitsOf(r).map((l) => `${l.name} ${per > 1 ? cycles(Number(l.tp) / per) : f2(l.tp)}`).join(' · ')}`);
   if (ins?.next && ins.binding.length) lines.push(`next limit: ${ins.next.limit} ${per > 1 ? cycles(ins.next.tp / per) : f2(ins.next.tp)} (at most ${f2(ins.next.maxSpeedup)}x faster without ${ins.binding.join(', ')})`);
   if (r.decodeErrors > 0) lines.push(`${r.decodeErrors} position(s) could not be decoded: the throughput leaves them out`);
   { const n = meta.noData ?? r.noData ?? noData(r, { arch: meta.arch ?? r.arch ?? null }); if (n > 0) lines.push(`${noDataText(n)}: not in the instruction tables, their cost is left out`); }

@@ -184,7 +184,8 @@ bottlenecks, limits, decodeErrors, hex?, loop?, stderr, instructions, insights}`
 (zero values omitted, numbers rounded to 2 decimals). `insights` is a diagnosis derived from the analysis, like the web
 page's "bound" view. It has `utilization` (each limit and port: cycles / tp), `binding` (the bottlenecks uiCA names:
 always the same as `bottlenecks`, `[]` when it names none), `largest` (only when `binding` is `[]`: the largest limit,
-the nearest bound, which alone does not reach tp; the web page shows "unknown · nearest Ports"), `next` (`{limit, tp,
+the nearest bound, which alone does not reach tp; the web page shows "unknown · nearest Ports"; `largest` and `next`
+can name `Divider`: the cycles its `Div` column says it is busy, which is not among the response's `limits`), `next` (`{limit, tp,
 maxSpeedup}`: the next limit, and the largest possible speedup if the binding limit went away), `unexplained` (cycles
 no single limit explains), `chain` (the critical loop-carried chain: `{index, instr, operand, latency, carried}`),
 `memoryChains` (only if any: the loop-carried chains through memory, a store that a later load reads, that account for
@@ -257,7 +258,8 @@ iteration; it adds `elementsPerIteration` and each row's `perElement`, as `wuica
 ```
 
 The top-level `code` is non-zero only if the request or the assembly fails. A failure on one microarchitecture is
-reported in its row. A row has `memoryChains` (as `insights.memoryChains`) only if that CPU's simulation has one.
+reported in its row. A row has `memoryChains` (as `insights.memoryChains`) only if that CPU's simulation has one, and `divider` (the cycles per
+iteration the divider is busy) only if it is used.
 
 ## What-if: `POST /api/what-if/<arch>`
 

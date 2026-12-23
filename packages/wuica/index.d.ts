@@ -285,7 +285,7 @@ export interface Insights {
   /** The bottleneck(s) uiCA names: the same as the response's `bottlenecks` (limit names, and "Divider" and "Scheduling", which have no limit of their own; "Scheduling": the simulation gave one port more uops than an even spread would). [] when it names none (no
    * single limit explains tp; the web page says "unknown"): then see `largest`. */
   binding: string[];
-  /** Only when `binding` is []: the largest limit(s), the nearest bound, which alone does not reach tp. */
+  /** Only when `binding` is []: the largest limit(s), the nearest bound, which alone does not reach tp. Here and in `next`, "Divider" counts as a limit: the cycles its Div column says it is busy. */
   largest?: string[];
   /** The largest limit below the binding (or largest) one; maxSpeedup = tp / next.tp (an upper bound). */
   next?: { limit: string; tp: number; maxSpeedup: number | null };
@@ -333,7 +333,7 @@ export interface AssembleResult {
 }
 
 export type CompareRow =
-  | { arch: string; name: string; year: number | null; prototype: boolean; code: 0; tp: number; mode: 'loop' | 'unroll'; bottlenecks: string[]; limits: Limit[]; decodeErrors: number; memoryChains?: MemoryChain[]; unsupported?: string; noData?: number; perElement?: number }
+  | { arch: string; name: string; year: number | null; prototype: boolean; code: 0; tp: number; mode: 'loop' | 'unroll'; bottlenecks: string[]; limits: Limit[]; /** cycles per iteration the divider is busy, if it is used */ divider?: number; decodeErrors: number; memoryChains?: MemoryChain[]; unsupported?: string; noData?: number; perElement?: number }
   | { arch: string; name: string; year: number | null; prototype: boolean; code: 1 | 2 | 3; error: string };
 
 export interface CompareResult {

@@ -4,7 +4,7 @@
 // Usage: node tests-js/web_bound.mjs
 import fs from 'node:fs';
 import { boundModel, blame, topRows, shortPort, defaultResource } from '../web/js/bound.js';
-import { insights, memoryChains, memoryChainName, memoryChainText, failedForwardName } from '../web/js/bound-core.js';
+import { insights, limitsOf, memoryChains, memoryChainName, memoryChainText, failedForwardName } from '../web/js/bound-core.js';
 import { nearestLimit } from '../web/js/render.js';
 import { WasmEngine, makeRequest } from '../web/js/engine.js';
 import { EXAMPLES, CLASSIC_EXAMPLES } from '../web/js/examples.js';
@@ -92,6 +92,13 @@ const CHAIN = {
   check(nearestLimit({ limits: [{ name: 'Ports', tp: 1 }, { name: 'Dependencies', tp: 1 }] }) === 'Ports, Dependencies 1.00' && nearestLimit({ limits: [] }) === '', 'nearest limit: ties, none');
   const dv = boundModel({ tp: 6, bottlenecks: ['Divider'], limits: [{ name: 'Ports', tp: 2 }], columns: ['Div', 'Port 0'], rows: [{ kind: 'instr', values: [6, 2] }] });
   check(dv.binding.join() === 'col:Div' && dv.next.name === 'Ports', 'the Divider bottleneck: the Div column is the binding resource', JSON.stringify(dv.binding));
+  // the divider is among the limits compared here (uiCA's list has none): four div in a loop on SKL, 25.00 with Ports 16.00
+  const divs = { tp: 25, bottlenecks: [], limits: [{ name: 'Ports', tp: 16 }, { name: 'Dependencies', tp: 1 }], columns: ['Port 0', 'Div'], rows: [{ kind: 'instr', label: 'div esi', values: [16, 24] }] };
+  const dm = boundModel(divs), di = insights(divs);
+  check(nearestLimit(divs) === 'Divider 24.00' && dm.binding.join() === 'col:Div' && dm.gap === 1, 'the divider is the nearest limit', JSON.stringify([nearestLimit(divs), dm.binding, dm.gap]));
+  check(di.largest.join() === 'Divider' && di.hot.resource === 'Divider' && di.next.limit === 'Ports' && divs.limits.length === 2, 'insights: largest names it; the response\'s limits stay', JSON.stringify(di));
+  check(insights({ ...divs, bottlenecks: ['Ports'], limits: [{ name: 'Ports', tp: 25 }] }).next.limit === 'Divider', 'the divider can be the next limit');
+  check(limitsOf(divs).map((l) => l.name).join() === 'Ports,Divider,Dependencies' && nearestLimit({ ...divs, divider: 0 }) === 'Ports 16.00' && nearestLimit({ limits: divs.limits, divider: 24 }) === 'Divider 24.00', 'limitsOf: after Ports; a row without its table says it in `divider`');
   check(boundModel({ error: 'x' }) === null && boundModel({ ...CHAIN, tp: 0 }) === null, 'no model for errors');
   // a divider column
   const div = boundModel({ ...CHAIN, columns: [...COLS, 'Div'], rows: CHAIN.rows.map((x, i) => ({ ...x, values: [...x.values, i === 2 ? 3 : 0] })) });

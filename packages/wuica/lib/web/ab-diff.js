@@ -2,7 +2,7 @@
 // instruction-by-instruction alignment of the two uop tables with the change of every shared column.
 // Pure: no DOM, runs under Node (tests-js/web_ab_diff.mjs).
 
-import { columnKind } from './bound-core.js';
+import { columnKind, limitsOf } from './bound-core.js';
 
 export const EPS = 0.005; // values are shown with two decimals: smaller differences are "the same"
 // A change of one instruction's uops that is under this in every column (uops per iteration), with the same notes, is
@@ -162,9 +162,10 @@ export function compareResponses(ra, rb, { workA = 1, workB = null, scale = 1 } 
   out.bottlenecks = { a: ba, b: bb, same: ba.length === bb.length && ba.every((x) => bb.includes(x)),
     gone: ba.filter((x) => !bb.includes(x)), new: bb.filter((x) => !ba.includes(x)), kept: ba.filter((x) => bb.includes(x)) };
 
-  const names = [...new Set([...(ra.limits ?? []).map((l) => l.name), ...(rb.limits ?? []).map((l) => l.name)])];
+  const limA = limitsOf(ra), limB = limitsOf(rb); // (the divider too)
+  const names = [...new Set([...limA, ...limB].map((l) => l.name))];
   out.limits = names.map((name) => {
-    const la = ra.limits.find((l) => l.name === name), lb = rb.limits.find((l) => l.name === name);
+    const la = limA.find((l) => l.name === name), lb = limB.find((l) => l.name === name);
     const va = la ? Number(la.tp) / wa : null, vb = lb ? Number(lb.tp) / wb : null;
     return { name, a: va, b: vb, delta: va !== null && vb !== null ? (sameValue(va, vb) ? 0 : vb - va) : null,
       bottleneckA: ba.includes(name), bottleneckB: bb.includes(name) };

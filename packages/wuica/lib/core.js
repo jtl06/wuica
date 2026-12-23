@@ -1,7 +1,7 @@
 // The result shapes that the library's main thread and its worker threads (threads.js) both build, so that a compare()
 // gives the same rows whichever thread analyzed a microarchitecture.
 
-import { memoryChains } from './web/bound-core.js';
+import { memoryChains, dividerCycles } from './web/bound-core.js';
 
 /** Result codes (`code`), like an exit status: 0 = success. */
 export const CODES = Object.freeze({ OK: 0, REQUEST: 1, ASSEMBLER: 2, ANALYSIS: 3 });
@@ -30,12 +30,12 @@ export function analysisResult(r) {
 // The fields of a compare() row taken from an analysis result (after arch, name, year, prototype).
 // xOps: the encodings of the instructions without data (notes X), for compare()'s `unsupported` and `noData`
 // (web/caveats.js cannotRun, noData; index.js); it removes them. memoryChains: with the instructions' text (a row has no
-// uop table: web/bound-core.js memoryChains).
+// uop table: web/bound-core.js memoryChains). divider: the cycles/iteration the divider is busy (the Div column's total).
 export function compareFields(r) {
   if (r.code !== undefined) return { code: r.code, error: r.error };
   const x = Array.isArray(r.rows) ? r.rows.filter((row) => row?.kind === 'instr' && row.notes === 'X').map((row) => String(row.opcode ?? '')) : [];
-  const mc = memoryChains(r);
-  return { code: CODES.OK, tp: r.tp, mode: r.mode, bottlenecks: r.bottlenecks, limits: r.limits, decodeErrors: r.decodeErrors, ...(mc.length ? { memoryChains: mc } : {}), ...(x.length ? { xOps: x } : {}) };
+  const mc = memoryChains(r), div = Math.round(dividerCycles(r) * 100) / 100;
+  return { code: CODES.OK, tp: r.tp, mode: r.mode, bottlenecks: r.bottlenecks, limits: r.limits, ...(div > 0 ? { divider: div } : {}), decodeErrors: r.decodeErrors, ...(mc.length ? { memoryChains: mc } : {}), ...(x.length ? { xOps: x } : {}) };
 }
 
 // A block for warming up the analyzer: ~500 instructions of several kinds in a loop (a 24-instruction mix, 20 times;

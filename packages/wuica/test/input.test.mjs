@@ -148,6 +148,17 @@ test('insights.binding is the response\'s bottlenecks; with none, `largest` is t
   assert.equal(d.insights.hot.resource, 'Divider');
   assert.equal(d.insights.hot.instructions[0].instr, 'div ecx');
   assert.equal(d.insights.next.limit, 'Ports');
+  // a divider that does not explain tp alone (uiCA names nothing) is the nearest limit; the response's limits do not list it
+  const DIVS = '.L:\n' + [0, 4, 8, 12].map((d) => ` mov eax, [rdi+4*r10+${d}]\n xor edx, edx\n div esi\n mov [rdi+4*r10+${d}], eax\n`).join('') + ' add r10, 4\n cmp r9, r10\n jne .L\n';
+  const s = w.summarize(await w.analyze('SKL', { source: DIVS }));
+  assert.deepEqual([s.bottlenecks, s.insights.largest], [[], ['Divider']]);
+  assert.ok(!s.limits.some((l) => l.name === 'Divider'));
+  // compare: each CPU's own divider (ADL-E's tables have none), not the first one's
+  const c = await w.compare({ source: DIVS, archs: ['SKL', 'ADL-E'] });
+  assert.deepEqual(c.results.map((r) => r.divider), [24, undefined]);
+  const table = execFileSync(process.execPath, [path.join(ROOT, 'packages/wuica/bin/wuica.js'), '-arch', 'SKL,ADL-E', '-'], { encoding: 'utf8', input: DIVS, stdio: ['pipe', 'pipe', 'ignore'] });
+  assert.match(table, /^SKL .* - \(nearest Divider\)/m);
+  assert.doesNotMatch(table, /^ADL-E .*Divider/m);
 });
 
 test('insights.caveats: the known blind spots the block meets', async () => {
