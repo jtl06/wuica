@@ -78,7 +78,7 @@ Request:
 
   Conditional branches to a symbol the text does not define (a loop's exits, `jae .Lout`, `.L` or not) are treated as
   not taken: the symbol is defined right after the analyzed code, so they assemble as short jumps, and a note in
-  `stderr` says so. An undefined target of a `jmp` gives a warning (it is encoded as a 32-bit jump to an external
+  `stderr` says so (not for the last branch of the analyzed code, which is the loop's own). An undefined target of a `jmp` gives a warning (it is encoded as a 32-bit jump to an external
   symbol).
 
   Compiler Explorer's text is taken as it is, from GCC, clang, ICX and (Intel syntax) MSVC: C++ names are symbols

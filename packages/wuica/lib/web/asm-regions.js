@@ -345,16 +345,18 @@ export function separatorNotes(text) {
   return notes;
 }
 
-// LLVM finds an undefined .L symbol after it has read the text, and says so without a line: the first line that uses it.
-function undefinedSymbol(d, text) {
-  const name = d.line === null ? /^<unknown>:0: error: Undefined temporary symbol (\.L[\w.$@]*)$/.exec(d.message)?.[1] : null;
-  if (!name) return d;
+// LLVM finds an undefined .L symbol after it has read the text, and says so without a line: the first line that uses it
+// (one pass over the text for all of them).
+function undefinedSymbols(diagnostics, text) {
+  const nameOf = (d) => (d.line === null ? /^<unknown>:0: error: Undefined temporary symbol (\.L[\w.$@]*)$/.exec(d.message)?.[1] : undefined);
+  const wanted = new Set(diagnostics.map(nameOf).filter(Boolean)), found = new Map();
+  if (!wanted.size) return diagnostics;
   const lines = text.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].includes(name)) continue;
-    for (const st of statements(lines[i])) for (const m of st.text.matchAll(/[\w.$@]+/g)) if (m[0] === name) return { ...d, line: i + 1, column: st.at + m.index + 1, message: `undefined symbol ${name}` };
+  for (let i = 0; i < lines.length && found.size < wanted.size; i++) {
+    if (!lines[i].includes('.L')) continue;
+    for (const st of statements(lines[i])) for (const m of st.text.matchAll(/[\w.$@]+/g)) if (wanted.has(m[0]) && !found.has(m[0])) found.set(m[0], { line: i + 1, column: st.at + m.index + 1 });
   }
-  return d;
+  return diagnostics.map((d) => { const name = nameOf(d), at = found.get(name); return at ? { ...d, ...at, message: `undefined symbol ${name}` } : d; });
 }
 
 // Assembles text with its marked region and .loc lines: assembler.assemble's result plus region ({name, line, index,
@@ -389,7 +391,7 @@ export async function assembleMarked(assemble, text, opts = {}) {
     for (const [l, t] of fixes) lines[l - 1] = t;
     work = lines.join('\n');
   }
-  if (!r.ok) r = { ...r, diagnostics: r.diagnostics.map((d) => undefinedSymbol(d, work)) };
+  if (!r.ok) r = { ...r, diagnostics: undefinedSymbols(r.diagnostics, work) };
   if (r.ok) {
     const notes = [...commentNotes, ...separatorNotes(work)];
     if (notes.length) r = { ...r, diagnostics: [...r.diagnostics, ...notes] };

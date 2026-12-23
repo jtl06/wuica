@@ -37,6 +37,20 @@ try {
   const b = await paste(gccAtt);
   check(Number(b.tp) > 0 && b.syntax === 'att' && b.kept && !b.msgs.length, 'the same in AT&T', JSON.stringify(b));
 
+  // loops with C++ names in them (a table of a class, calls): the uop table shows them, and every tab opens
+  for (const fn of ['look(', 'each(', 'virt(']) {
+    const r = await page.eval(`${HELPERS} ${chip} const c = $('loop-chip'); const o = [...c.options].find((x) => x.text.includes(${JSON.stringify(fn)}));
+      await done(() => { c.value = o.value; c.dispatchEvent(new Event('change', { bubbles: true })); }); await wait(200);
+      const out = { tp: tp(), labels: [...document.querySelectorAll('table.uops tbody tr:not(.extra)')].map((x) => x.firstElementChild.textContent), msgs: msgs(), tabs: 0 };
+      const tabs = () => [...document.querySelectorAll('#result-body > .view-tabs > .view-tab')];
+      for (let i = 0; i < tabs().length; i++) { tabs()[i].click(); await wait(400); out.tabs += tabs()[i].getAttribute('aria-selected') === 'true'; if (errorBox()) out.error = errorBox(); }
+      tabs()[0].click(); await wait(100);
+      return out;`);
+    check(Number(r.tp) > 0 && r.tabs === 8 && !r.error && !page.problems.length && !r.msgs.length, `${fn}: a result, every tab opens`, JSON.stringify([r, page.problems]));
+    if (fn === 'each(') check(r.labels.some((l) => /^call each\(std::vector<int, std::allocator<int>>&, int\)::'lambda'\(int\)::operator\(\)\(int\) const/.test(l)), 'the call in the table has its C++ name', JSON.stringify(r.labels));
+    await shot(`paste-${fn.slice(0, -1)}`);
+  }
+
   // a mistyped line of such a text: the message at the place in the text as pasted
   const line = gcc.split('\n').findIndex((l) => /^\s+mulss/.test(l)) + 1;
   const e = await page.eval(`${HELPERS} set($('code'), ${JSON.stringify(gcc.replace(/mulss/, 'mulzz'))}); await until(() => msgs().some((m) => m.includes('mulzz'))); return msgs();`);

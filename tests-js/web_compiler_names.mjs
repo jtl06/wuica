@@ -136,6 +136,14 @@ check(bracketErrors(' add rax, [rdi\n'.repeat(5000)).length === 100, 'at most 10
   const names = plainNames(t).names;
   if (performance.now() - t0 > 3000) slow.push(['one spelling', Math.round(performance.now() - t0)]);
   check(names?.size === t.split('\n').length - 1, 'thousands of names of one spelling: each its own symbol', String(names?.size));
+  // the whole way of a request: thousands of undefined symbols, of names, of open brackets
+  for (const [what, unit] of [['undefined symbols', (i) => ` lea rax, .Lq${i}[rip]\n`], ['names', (i) => ` call f${i}(int*)\n`], ['names in errors', (i) => ` mov f${i}(int*), 1, 2\n`], ['open brackets', () => ' add rax, [rdi\n']]) {
+    let s = '';
+    for (let i = 0; s.length < N; i++) s += unit(i);
+    const t1 = performance.now();
+    await paste(s, 'intel', 'whole');
+    if (performance.now() - t1 > 6000) slow.push([what, Math.round(performance.now() - t1)]);
+  }
   check(!slow.length, `${N} characters of each kind in linear time`, j(slow));
 }
 
