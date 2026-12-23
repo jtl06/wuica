@@ -129,6 +129,10 @@ def instrToDict(instr, index, ops, instrIndex):
    # the instruction with the uop of the loop branch, with secondTakenBranchPort (round 17; only when set, as above)
    if getattr(instr, 'isTakenBranchUopInstr', False):
       d['isTakenBranchUopInstr'] = True
+   # instructions without a uop for a port, with portRankEliminated: the ports that they would use (round 17; only when set, as above;
+   # with foldedNarrowMoveExecutes the reference also sets it for 32-bit moves, but these have ports and it does not use it)
+   if getattr(instr, 'eliminatedPorts', None) and not (instr.mayBeEliminated and instr.portData):
+      d['slotPorts'] = ''.join(instr.eliminatedPorts)
    d['isNextToLastInstr'] = bool(instr.isNextToLastInstr)
    d['isLastInstr'] = bool(instr.isLastInstr)
    d['UopPropertiesList'] = [uopProps(p, ops) for p in instr.UopPropertiesList]
