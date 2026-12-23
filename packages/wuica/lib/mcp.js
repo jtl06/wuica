@@ -116,10 +116,11 @@ export function mcpTools(w) {
         '`source`, `samples` when the input has them), `stderr`, and `insights`: `utilization` (each limit and port as a ' +
         'fraction of tp), `binding`, `largest` (when uiCA names no bottleneck), `next` (the next limit, `maxSpeedup`), `chain` ' +
         '(the critical dependency chain), `memoryChains` (loop-carried chains through memory, a store that a later load reads, ' +
-        'that account for tp, which the Dependencies limit does not see: `cycles`, `address`, `instructions`), `hot` (the ' +
+        'that account for tp, which the Dependencies limit does not see: `cycles`, `address`, `instructions`), `failedForwards` ' +
+        '(loads that a store before cannot forward to, so they wait until it is written; only when no bottleneck or memory chain is named), `hot` (the ' +
         'instructions to fix first), `caveats` (what the model does not simulate: ' +
         'rmw-index, exit, split, paths). `details: true` adds per instruction allowed ports, latencies and front-end facts, ' +
-        'and the issue slots. Format "text" is uiCA\'s report; "both" (default) gives both. ' + ERRORS_NOTE,
+        'and the issue slots (`rob`: reorder buffer, load or store buffer full, or no free register). Format "text" is uiCA\'s report; "both" (default) gives both. ' + ERRORS_NOTE,
       inputSchema: obj({
         arch: str('microarchitecture id (default "SKL"); see list_archs, e.g. SKL, ICL, TGL, RKL, ADL-P, ZEN3'),
         ...codeShape,

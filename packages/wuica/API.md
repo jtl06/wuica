@@ -191,7 +191,9 @@ no single limit explains), `chain` (the critical loop-carried chain: `{index, in
 tp: `[{cycles, address, instructions: [{index, instr, latency, address?}]}]`; the simulation's, which the Dependencies
 limit does not see; the CLI prints "Memory chain: 6.00 cycles/iteration through [rbp+0x20]: ..." after the Bottleneck
 line, diff names each side's, and the tables and the web page name it in place of the nearest limit when uiCA names no
-bottleneck) and
+bottleneck), `failedForwards` (only if any, and only when neither a bottleneck nor a memory chain is named: the loads
+for which store forwarding fails, so that they wait until the store is written: `[{index, instr, address?}]`; they need
+not be what limits the block; the CLI prints "Failed store forwarding: ...") and
 `hot` (`{resource, ports?, instructions: [{index, instr, share}]}`: the largest shares of the binding resource, or of
 the largest limit). It also has `caveats`, only if any apply: `[{id, text, title, instructions}]`, the known blind
 spots of the model that the block meets. The web page shows them in one line under the throughput. `rmw-index` marks a
@@ -205,7 +207,13 @@ immediate). With `options.details` (MCP: `details: true`), each instruction also
 (`1*p0156+1*p23`), `uops`, `fusedUops`, `latencies` (`"RAX->RAX:1"`) and `frontEnd` (`length`, `offset`, `crosses`,
 `lcp`, `microcoded`, fusion), and `insights` has `portSet` (the ports behind the Ports limit, `cycles` = uops / ports,
 and the instructions that load them) and `issueSlots` (per iteration: issued, and lost to the front end, a full ROB or
-RS, or other).
+RS, or other; `rob` also counts a full load or store buffer and a lack of free registers).
+
+**Raw details** (`options.details` of the library and REST): `details.issue.cause` has one letter per cycle for why it
+issued less than the full width: `F` front end, `R` reorder buffer full, `L` load buffer full, `T` store buffer full,
+`V` no free vector register, `G` no free general-purpose register, `S` scheduler full, `O` other, `.` full width. With
+`options.includeTrace` too, `details.holds` says for each port and cycle why the port took none of its ready uops.
+`docs/WASM-API.md`, "Details", has the tables of both.
 
 ## Failures
 

@@ -191,7 +191,27 @@ export interface AnalyzeResult {
   failedForwards?: { row: number; address?: string }[];
   /** With options.details: per row its allowed ports, latencies, front-end facts; the port set and issue slots
    * (docs/WASM-API.md, "Details"). */
-  details?: { rows: unknown[]; ports?: unknown; slots?: unknown };
+  details?: {
+    rows: unknown[];
+    ports?: unknown;
+    /** The issue slots of the steady state; null if the simulation has none (one round). */
+    issue?: {
+      width: number;
+      cycles: number;
+      iterations: number;
+      /** The first cycle of `issued` and `cause`. */
+      first: number;
+      /** Per iteration. rob: the reorder buffer, the load or store buffer was full, or no register was free. */
+      slots: { issued: number; frontEnd: number; rob: number; rs: number; other: number };
+      issued: number[];
+      /** One letter per cycle: "." full width issued, F front end, R reorder buffer full, L load buffer full, T store
+       * buffer full, V no free vector register, G no free general-purpose register, S scheduler full, O other. */
+      cause: string;
+    } | null;
+    /** With options.includeTrace too: per port (its id in the trace) one letter per cycle from 0 on: why the port took
+     * none of its ready uops, "." if there is nothing to say. The letters are not those of `cause`: docs/WASM-API.md, "Details". */
+    holds?: Record<string, string>;
+  };
   /** The assembled machine code (lower-case hex), when `source` was given. */
   hex?: string;
   /** What of `source` was analyzed, when not the whole text as given (request.loop). */
@@ -262,7 +282,7 @@ export interface AnalyzeSummary {
 export interface Insights {
   /** Each limit (by name) and execution port (by column name): cycles / tp. 1 = busy every cycle. */
   utilization: Record<string, number>;
-  /** The bottleneck(s) uiCA names: the same as the response's `bottlenecks` (limit names, and "Divider", which has no limit of its own). [] when it names none (no
+  /** The bottleneck(s) uiCA names: the same as the response's `bottlenecks` (limit names, and "Divider" and "Scheduling", which have no limit of their own; "Scheduling": the simulation gave one port more uops than an even spread would). [] when it names none (no
    * single limit explains tp; the web page says "unknown"): then see `largest`. */
   binding: string[];
   /** Only when `binding` is []: the largest limit(s), the nearest bound, which alone does not reach tp. */
@@ -284,7 +304,7 @@ export interface Insights {
   caveats?: Caveat[];
   /** With options.details: the ports behind the Ports limit (cycles = uops / ports) and the instructions that load them. */
   portSet?: { ports: string[]; uops: number; cycles: number; instructions: { index: number; instr: string; uops: number }[] };
-  /** With options.details: issue slots per iteration, used and lost by cause. */
+  /** With options.details: issue slots per iteration, used and lost by cause (rob: also a full load or store buffer, no free register). */
   issueSlots?: { width: number; perIteration: { issued: number; frontEnd: number; rob: number; rs: number; other: number } };
 }
 

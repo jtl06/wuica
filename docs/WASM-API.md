@@ -108,7 +108,8 @@ On success:
 - `tp`: predicted throughput in cycles per iteration of the block.
 - `mode`: `"loop"` if the block ends with a branch (it is analyzed as a loop), `"unroll"` otherwise (as if repeated back to back).
 - `decodeErrors`: number of positions in the input that could not be decoded; the instructions that were decoded are analyzed.
-- `bottlenecks`: names from uiCA's "Bottleneck(s)" line; can be empty.
+- `bottlenecks`: names from uiCA's "Bottleneck(s)" line; can be empty. `"Divider"` and `"Scheduling"` (the busiest port is
+  the limit, though an even spread of the uops over their ports would allow a lower `tp`) are not among the `limits`.
 - `limits`: uiCA's "throughputs that could be achieved if the given property were the only bottleneck", in its order; entries
   that do not apply are absent (e.g. `"LSD"` or `"DSB"` appear only for loops served from there).
 - `columns` / `rows[].values`: the uop table. `values[i]` belongs to `columns[i]`; numbers are averages per iteration. The port
@@ -162,6 +163,15 @@ On success:
   load); `address` is the memory operand of each such load. The latencies add up to `cycles` times the number of
   iterations the chain spans. The reference has no such field, and no other field changes
   (crates/wuica-core/src/memchain.rs).
+- `failedForwards` (present only if there is one; not in uiCA): the loads for which store forwarding fails and that waited
+  for the store in the last relevant round, in the order of the rows:
+
+  ```json
+  "failedForwards": [{"row": 0, "address": "[rsp+0x8]"}]
+  ```
+
+  `row` is an index into `rows`; `address` is the load's memory operand (absent if it has none to show). Such a load need
+  not be what limits the block. It can also be on a chain of `memoryChains`.
 
 ## Details (`"details": true`)
 
@@ -191,11 +201,12 @@ nothing is computed or recorded.
     "width": 4, "cycles": 242, "iterations": 242, "first": 246,
     "slots": {"issued": 2.0, "frontEnd": 2.0, "rob": 0, "rs": 0, "other": 0},
     "issued": [2, 2, 2], "cause": "FFF"
-  }
+  },
+  "holds": {"6": "....W..W"}
 }
 ```
 
-(for `add rax, [rsi]; dec r15; jnz` on SKL; shortened).
+(for `add rax, [rsi]; dec r15; jnz` on SKL; shortened; `holds`, from another block, only shows the form).
 
 - `rows`: one entry per row of the uop table, `null` for the register merge and stack sync rows. Each entry holds the
   instruction's data as the model uses it (uops.info's tables, after uiCA's adjustments). `portData`: the sets of allowed ports
@@ -216,10 +227,24 @@ nothing is computed or recorded.
 - `issue`: the issue slots of the steady-state window. The window runs from the cycle that issued the end of the first relevant
   round to the cycle that issued the end of the last one, over `iterations` rounds. `slots` gives, per iteration, the issued
   fused-domain uops and the lost slots (issue width − issued, per cycle) by the cause the simulation had: `frontEnd` (the IDQ
-  ran empty), `rob` (the reorder buffer was full), `rs` (the scheduler was full) and `other` (the next uop did not fit into
+  ran empty), `rob` (the reorder buffer was full, or something else that a uop holds until it retires: `R`, `L`, `T`, `V` and
+  `G` below), `rs` (the scheduler was full) and `other` (the next uop did not fit into
   the cycle, a serializing instruction waited, or register merge uops were inserted). `issued` and `cause` list the cycles of
-  the window one by one (at most 4096, from cycle `first`). In `cause`, a cycle that issued the full width is `"."`, any other
-  is `F`, `R`, `S` or `O`. `issue` is `null` if the simulation has no steady-state window (one round).
+  the window one by one (at most 4096, from cycle `first`). `cause` has one letter per cycle:
+
+  | Letter | Why the cycle issued less than the full width | Counted in | CPUs |
+  |---|---|---|---|
+  | `.` | it issued the full width | | all |
+  | `F` | the front end: the IDQ ran empty | `frontEnd` | all |
+  | `R` | the reorder buffer was full | `rob` | all |
+  | `L` | the load buffer (`ZEN3`: the load queue) was full | `rob` | `ADL-P`, `ICX`, `ZEN3` |
+  | `T` | the store buffer was full | `rob` | `ADL-P`, `ICX` |
+  | `V` | no vector register was free | `rob` | `ZEN3`, `ADL-P`, `ICX`, `ADL-E` |
+  | `G` | no general-purpose register was free | `rob` | `ADL-P` |
+  | `S` | the scheduler was full | `rs` | all |
+  | `O` | other: the next uop did not fit, a serializing instruction, register merge uops | `other` | all |
+
+  `issue` is `null` if the simulation has no steady-state window (one round).
   Issue runs ahead of retirement until the reorder buffer or the scheduler is full, and the simulation of `minCycles` often
   ends before that: for about a quarter of random blocks, e.g. `mov rax, [rax]; dec rcx; jnz` on ADL-P (48 iterations issued
   in 16 cycles). In that case, without `includeTrace`, `issue` comes from a longer simulation: 8 or 64 times `minCycles`, at
@@ -229,6 +254,28 @@ nothing is computed or recorded.
   the trace), also when they are warm-up.
   With `simpleFrontEnd`, the front end delivers the unfused uops one by one (as uiCA's simple front end): `issued` counts
   them, and can be more than the uop table's `Issued` (fused uops).
+- `holds` (only with `"includeTrace": true` too): why a port took none of the uops that were ready for it. The keys are
+  the ports as the trace names them (`"6"`, `"A"`), only those that held a uop back at some time. Each value has one character per
+  cycle of the simulation, from cycle 0, and ends at the last cycle with a reason: `"."` if there is nothing to say (the port took
+  a uop, or none was ready), else the reason, for the oldest ready uop:
+
+  | Letter | Reason |
+  |---|---|
+  | `P` | the other port of the pair: ports 4 and 9 took a store to another cache line, or a 256-bit load needs ports 2 and 3 both |
+  | `S` | the 256-bit store before takes 2 cycles |
+  | `X` | the load before crosses a cache line |
+  | `H` | the shift before takes 2 cycles |
+  | `D` | the divider is busy |
+  | `I` | the divide before still occupies the port |
+  | `B` | ALU3 took a uop that needs the branch unit too (`ZEN3`) |
+  | `A` | loads and stores share a limit |
+  | `M` | the multiply-add units share a limit with loads and stores |
+  | `V` | 256-bit operations share a limit with loads and stores |
+  | `U` | vector operations share a limit with loads and stores |
+  | `G` | the register file has no read port left in the cycle |
+  | `W` | the result would collide with another one on the port |
+
+  (`V` and `G` mean something else here than in `issue.cause`.)
 - `portData` comes from the table (uops.info); `uopList` holds the uops the model builds from it. The two differ for a few
   instructions (cpuid, `ret imm16`, in/out/ins, enter, wrmsr): uiCA pairs store-address and store-data uops and drops the
   rest, so `uopList` and the uop table have fewer uops than `portData` and the `Ports` limit, which uses `portData`.
@@ -319,7 +366,8 @@ Only the package's CLI takes `-loop`; the reference/test binary (`crates/wuica-c
 These fields are not in this module's response; the package computes them (`packages/wuica/API.md`, "Compact form").
 `insights.binding` is exactly `bottlenecks`, `Divider` included. `insights.largest` is, when `bottlenecks` is empty, the
 largest limit (the nearest bound). `insights.memoryChains` is `memoryChains` with the instructions' text and the loads'
-addresses. `insights.caveats` lists the known blind spots the block meets: `rmw-index`, `paths` (a
+addresses. `insights.failedForwards` is `failedForwards` with the instructions' text, only when `bottlenecks` is empty and there
+is no memory chain. `insights.caveats` lists the known blind spots the block meets: `rmw-index`, `paths` (a
 branch inside the block, with both sides simulated), `exit` and `split`; `split` depends on the CPU's `splitLoadCycles`.
 The package also computes the `acc2`/`acc3`/`acc4`/`acc8` variants of `what_if`, with `accumulators.best`. A variant with N
 accumulators renames the
