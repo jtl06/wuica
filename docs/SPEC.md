@@ -90,7 +90,7 @@ Each Rust module mirrors a Python file (originals in `reference/uiCA/`): `instru
 | llvm-mca view | C++ (LLVM 22.1.2 `llvm-mca`) as wasm | `mca/` | Side-by-side comparison in the page only |
 | Syntax detection, loop finding, regions, `;` comments, objdump text | JavaScript | `web/js/loop-find.js`, `asm-regions.js`, `asm-text.js`, `compiler-names.js` (Compiler Explorer's C++ names) (copies in `packages/wuica/lib/web/`) | Written for the page; reused by the package. The repository records no design reason for not doing this in Rust; the effect is that the reference binary has none of it (section 8.4) |
 | Insights, what-if, N accumulators, caveats | JavaScript | `web/js/{bound,insight,whatif,accum,caveats}.js`; package: `lib/insights.js`, `lib/whatif.js` (own implementations, kept equal by `tests-js/web_bound.mjs`, `web_whatif.mjs`), `lib/web/{accum,caveats}.js` (copies) | Derived from the response; not in uiCA |
-| UI, worker pool, service worker, Compiler Explorer import | JavaScript, no framework, no bundler | `web/js/*.js` (61 files, 14,037 lines), `web/css/`, `web/sw.js` | Static hosting, no build step but copying (`web/build.sh`) |
+| UI, worker pool, service worker, Compiler Explorer import | JavaScript, no framework, no bundler | `web/js/*.js` (76 files, 19,874 lines), `web/css/`, `web/sw.js` | Static hosting, no build step but copying (`web/build.sh`) |
 | CLI, library, stdio MCP | JavaScript (Node ≥ 20) | `packages/wuica/{bin,lib}`, `index.d.ts` | Same wasm modules as the page |
 | REST + remote MCP | JavaScript (Node ≥ 22) on `node:http` + MCP SDK | `server/lib/` | Uses the npm package; the SDK and zod are dependencies here only |
 

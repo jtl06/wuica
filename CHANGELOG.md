@@ -3,8 +3,25 @@
 What changed for a user of the page, the npm package and the API. The model's history is in
 [docs/ACCURACY.md](docs/ACCURACY.md); the commits have the rest.
 
-## Unreleased
+## 0.3.0
 
+- **`ZEN3`, `ADL-P` and `ICX` are much closer to the hardware.** Most predictions on these three CPUs change a little, and loops
+  at a limit that the models did not know change a lot: indexed operands and read-modify-writes in the Zen 3 renamer, its
+  integer queues, the number of registers and of loads and stores in flight, loads that cannot be forwarded from a store, delays
+  between vector units. A prefix sum on `ZEN3` goes from 1.27 to 1.00 cycles (measured 1.00). Of real loops that the models were
+  developed with, 87 % (`ZEN3`), 96 % (`ADL-P`) and 94 % (`ICX`) are now within 10 % of the measurement, from 77, 89 and 84 %.
+  On loops of 77 other libraries, scored once after the models were finished, it is 85.7 % (`ZEN3`), 95.4 % (`ADL-P`) and 94.5 %
+  (`ICX`). `ADL-E` changes in a few loops, among them those where POPCNT, LZCNT or TZCNT waited for its destination.
+- **Chains through memory with a moving address are predicted** on `ZEN3`, `ICX`, `ADL-P` and `ADL-E`. A load used to find an earlier
+  store only if both wrote the address the same way. Now they are matched by the address itself: `[rdi]` after `add rdi, 8` is the
+  `[rdi+8]` that the iteration before stored to. Constants added to a pointer or an index, `lea`, copies and sums of registers, sign
+  and zero extension, `push`, `pop`, `call`, `ret` and `sub rsp`, and RIP-relative addresses are followed. A loop that reads what an
+  earlier iteration wrote (`a[i+1] = a[i] + 1`) goes from 1.4 to 6.0 cycles on `ICX`, measured 6.6. Most loops have no such chain and
+  keep their prediction: of about 900 real loops per CPU, one changes on `ICX`, `ADL-P` and `ADL-E` and 12 on `ZEN3`.
+  - Pointers whose relation is set up outside the loop are still treated as different: with `lea rdi, [rsi+8]` before the loop, wuica
+    does not see that `[rdi]` and `[rsi+8]` are one address.
+  - The 12 models from Sandy Bridge to Rocket Lake do not follow moving addresses: that part is uiCA's own and stays.
+  - The critical path says when an edge goes back two or more iterations ("2 iterations before").
 - **Accumulators are only suggested where they keep the result.** `try` and `-whatif` offered them for hashes, polynomials and CRC,
   too, where splitting the chain gives another result; these now say `the chain cannot be split`. A variant opened from `try` has
   its branches at the right place: as assembly it is the whole loop, not only its last copy.
@@ -19,27 +36,10 @@ What changed for a user of the page, the npm package and the API. The model's hi
 - **Text copied from Compiler Explorer assembles as it is**: C++ names as labels, call targets and operands, and constants that
   were not copied. GCC, clang and ICX in both syntaxes, MSVC in Intel syntax.
 - **A bracket that is not closed is an error** with its line and column. `add rax, [rdi` was read as address 0.
-- **`ZEN3`, `ADL-P` and `ICX` are much closer to the hardware.** Most predictions on these three CPUs change a little, and loops
-  at a limit that the models did not know change a lot: indexed operands and read-modify-writes in the Zen 3 renamer, its
-  integer queues, the number of registers and of loads and stores in flight, loads that cannot be forwarded from a store, delays
-  between vector units. A prefix sum on `ZEN3` goes from 1.27 to 1.00 cycles (measured 1.00). Of real loops that the models were
-  developed with, 87 % (`ZEN3`), 96 % (`ADL-P`) and 94 % (`ICX`) are now within 10 % of the measurement, from 77, 89 and 84 %.
-  On loops of 77 other libraries, scored once after the models were finished, it is 85.7 % (`ZEN3`), 95.4 % (`ADL-P`) and 94.5 %
-  (`ICX`). `ADL-E` changes in a few loops, among them those where POPCNT, LZCNT or TZCNT waited for its destination.
 - **Memory operands relative to RIP are compared by their real address on every CPU.** A store and a later load of one global variable
   now form a chain through memory although their displacements differ, and two variables whose displacements happen to be equal
   no longer do. None of the 7,925 loops of the accuracy test changes on the 12 models from uiCA.
 - **`ret` on `ICL`, `TGL` and `RKL`** no longer counts a store that the instruction does not do.
-- **Chains through memory with a moving address are predicted** on `ZEN3`, `ICX`, `ADL-P` and `ADL-E`. A load used to find an earlier
-  store only if both wrote the address the same way. Now they are matched by the address itself: `[rdi]` after `add rdi, 8` is the
-  `[rdi+8]` that the iteration before stored to. Constants added to a pointer or an index, `lea`, copies and sums of registers, sign
-  and zero extension, `push`, `pop`, `call`, `ret` and `sub rsp`, and RIP-relative addresses are followed. A loop that reads what an
-  earlier iteration wrote (`a[i+1] = a[i] + 1`) goes from 1.4 to 6.0 cycles on `ICX`, measured 6.6. Most loops have no such chain and
-  keep their prediction: of about 900 real loops per CPU, one changes on `ICX`, `ADL-P` and `ADL-E` and 12 on `ZEN3`.
-  - Pointers whose relation is set up outside the loop are still treated as different: with `lea rdi, [rsi+8]` before the loop, wuica
-    does not see that `[rdi]` and `[rsi+8]` are one address.
-  - The 12 models from Sandy Bridge to Rocket Lake do not follow moving addresses: that part is uiCA's own and stays.
-  - The critical path says when an edge goes back two or more iterations ("2 iterations before").
 - **A block with `rdrand` no longer takes half a minute** on `SKL`, `KBL` and `CFL`, whose data give the instruction thousands of
   uops: 33 s became 0.6 s on `SKL`, with the same result. The API server stopped such a request after 10 s; it now
   answers it, except on `KBL`, where the block needs more memory than the server allows.
