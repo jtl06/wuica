@@ -862,6 +862,24 @@ fn invalid(msg: impl Into<String>) -> SimError {
     SimError::InvalidInput(msg.into())
 }
 
+/// the combinations of parameters that the simulator cannot run
+fn check_parameters(c: &UArchConfig, alu_ports: &[impl AsRef<str>]) -> Result<(), SimError> {
+    if !c.queue_binding.is_empty() {
+        if c.queue_binding.len() != 3 || !(0..8).contains(&c.queue_binding[0]) {
+            return Err(invalid("queueBinding needs three values, the first one from 0 to 7"));
+        }
+        let has_queue = |p: &str| c.scheduler_queues.iter().any(|q| q.0.contains(p));
+        if c.scheduler_queues.len() != 4 || !alu_ports.iter().all(|p| has_queue(p.as_ref())) || !c.load_ports.chars().all(|p| has_queue(p.encode_utf8(&mut [0; 4]))) {
+            return Err(invalid("queueBinding needs four schedulerQueues with all ALU and load ports"));
+        }
+    }
+    // (the registers with a name keep theirs: 16, and the 8 MMX registers when they were written)
+    if c.vec_reg_map && c.vec_reg_file_size.is_some_and(|n| n < 24 + c.issue_width) {
+        return Err(invalid("vecRegMap needs a vecRegFileSize of at least 24 + issueWidth"));
+    }
+    Ok(())
+}
+
 /// whether the uop of `instr` includes the branch that closes the loop (`wbNoLoopBranch`)
 fn closes_loop(instr: &Instr) -> bool {
     (instr.is_last_instr && instr.is_branch_instr) || (instr.is_next_to_last_instr && instr.macro_fused_with_next_instr)
@@ -1271,6 +1289,7 @@ impl Prep {
         let wide_code = !config.access_budget.is_empty() && list.instrs.iter().any(|i| has(&i.instr_str, "ZMM"));
         let all_ports = uarch.all_ports.get(&config.name).ok_or_else(|| invalid("no ports for this configuration"))?;
         let alu_ports = uarch.alu_ports.get(&config.name).ok_or_else(|| invalid("no ALU ports for this configuration"))?;
+        check_parameters(config, alu_ports)?;
         let mut ports = Vec::new();
         let mut port_idx = [u8::MAX; 256];
         let mut port_hex = Vec::new();

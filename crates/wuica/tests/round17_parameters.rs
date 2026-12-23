@@ -123,6 +123,10 @@ fn json(s: &str) -> Value {
 
 /// the throughput of a loop with the parameters `set`; all others of `CASES` are absent, which turns them off
 fn throughput(uarch: &Value, table: &str, cpu: &str, set: &Value, hex: &str) -> f64 {
+    prediction(uarch, table, cpu, set, hex).unwrap()
+}
+
+fn prediction(uarch: &Value, table: &str, cpu: &str, set: &Value, hex: &str) -> Result<f64, String> {
     let mut uarch = uarch.clone();
     let config = uarch["configs"][cpu].as_object_mut().unwrap();
     for (_, name, ..) in CASES {
@@ -134,7 +138,7 @@ fn throughput(uarch: &Value, table: &str, cpu: &str, set: &Value, hex: &str) -> 
     engine.load_arch(cpu, table).unwrap();
     let mut request = Request::new(cpu);
     request.hex = hex.to_string();
-    engine.analyze(&request).unwrap().tp
+    engine.analyze(&request).map(|r| r.tp)
 }
 
 #[test]
@@ -167,4 +171,19 @@ fn each_parameter_alone_changes_a_loop_in_the_direction_of_its_rule() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn parameters_that_do_not_fit_together_are_an_error() {
+    let read = |file: &str| std::fs::read_to_string(format!("{}/data/{file}", root())).expect("run tools/export_data.py");
+    let (uarch, table) = (json(&read("uarch.json")), read("arch/ZEN3.json"));
+    for (set, says) in [
+        (r#"{"queueBinding": [3, 3, 24], "schedulerQueues": []}"#, "queueBinding"),
+        (r#"{"queueBinding": [3, 3, 24], "schedulerQueues": [["ag", 24], ["bh", 24], ["ci", 24]]}"#, "queueBinding"),
+        (r#"{"queueBinding": [9, 3, 24]}"#, "queueBinding"),
+        (r#"{"vecRegMap": true, "vecRegFileSize": 20}"#, "vecRegFileSize"),
+    ] {
+        let error = prediction(&uarch, &table, "ZEN3", &json(set), "f30f6f0648ffc975f7").unwrap_err();
+        assert!(error.contains(says), "{set}: {error}");
+    }
 }
