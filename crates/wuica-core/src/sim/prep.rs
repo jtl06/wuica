@@ -2015,7 +2015,7 @@ mod tests {
 
     #[test]
     fn names_of_registers_and_instructions() {
-        for (reg, number) in [("XMM0", 0), ("YMM15", 15), ("ZMM31", 31), ("MM1", NO_VREG), ("RAX", NO_VREG), ("K1", NO_VREG)] {
+        for (reg, number) in [("XMM0", 0), ("YMM15", 15), ("ZMM31", 31), ("MM1", 33), ("MM7", 39), ("RAX", NO_VREG), ("K1", NO_VREG)] {
             assert_eq!(vec_reg_number(reg), number, "{reg}");
         }
         // foldedDelayInstrs, gprToVecOnePerCycle

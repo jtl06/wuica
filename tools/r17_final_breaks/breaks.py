@@ -69,7 +69,7 @@ BREAKS = {
  'P3-ordinary': (SEARCH, 'completed && stored.terms != address.terms', 'stored.terms != address.terms', 'an ordinary store counts as the last one'),
  'P4-records': (SEARCH, 'if records[stream[l] as usize] || ', 'if ', 'records that hold their lengths'),
  'P5-merged': (SEARCH, 'wider(s) && merged[store.instr]', 'wider(s)', 'the stored value need not contain the loaded one'),
- 'P6-overlap': (SEARCH, 'if flow.can_overlap(store.instr, store.mem_addr.scale, bytes[s]) {', 'if true {', 'stores that cannot overlap'),
+ 'P6-overlap': (SEARCH, 'if flow.can_overlap(s, store.mem_addr.scale, bytes[s]) {', 'if true {', 'stores that cannot overlap'),
  'P7-wider': (SEARCH, 'after && bytes[l] != 0 && bytes[s] > bytes[l]', 'after && bytes[l] != 0 && bytes[s] >= bytes[l]', 'a store as wide as the load'),
  'P8-position': (SEARCH, 'reach[r] & start_loaded & 1 << r', 'reach[r] & 1 << r', 'a counter is a position too'),
  'P9-again': (SEARCH, '                *latest = None;\n', '', 'a load is completed by several stores'),
@@ -252,6 +252,7 @@ BREAKS = {
  'J7-scatter': (PREP, 'None if p.is_store_data_uop && instr_str.contains("SCATTER") => scatter_element_width(instr_str),', '', 'accessWeights: a store of a scatter counts as its register'),
  'J8-divide-order': (BUILD, 'non_mem_pcs[..=i].rotate_right(1);', 'non_mem_pcs.swap(0, i);', 'intDividerPortCyclesBySize: the first uop goes to the place of the divider uop'),
  'J9-serial': (REN, 'if flags & pf::FIRST_SERIALIZING != 0 && !self.rob_is_executed(self.regs.clock) {', 'if flags & pf::FIRST_SERIALIZING != 0 && !self.rob_is_executed(self.regs.clock) {\n                (self.rn.microcode_inst, self.rn.microcode_cycles) = match self.prep.info[ii].microcode_dispatch.0 {\n                    c if c > 0 && self.rn.microcode_inst != self.uops[first_unfused_uop as usize].instr_instance => (self.uops[first_unfused_uop as usize].instr_instance, c),\n                    _ => (self.rn.microcode_inst, self.rn.microcode_cycles - (self.rn.microcode_cycles > 0) as i64),\n                };', 'the cycles of CPUID run while it waits'),
+ 'J11-two-addresses': (COMMIT, 'operands.iter().map(|o| uses.of_address(o.mem_addr)).collect();', 'operands.iter().map(|o| list.instrs[o.instr].input_mem_operands.iter().filter_map(|&m| match &list.operands[m as usize] { Operand::Mem { mem_addr } => Some(uses.of_address(mem_addr)), _ => None }).flatten().chain(uses.of_address(o.mem_addr)).collect()).collect();', 'storeCommitBlocksLoads: the stream of a store also has the registers of the other address of its instruction'),
  'J10-popcnt-line': (BUILD, ' && !instr.instr_str.starts_with("POPCNT"))\n            {', ')\n            {', 'splitLoadCycles: POPCNT counts as a POP'),
 }
 

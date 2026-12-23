@@ -451,6 +451,13 @@ rule('joined', 'ZEN3 ADL-P ICX', {}, {
    'rsp_moved': 'pop bx; pop rdx; push r9; nop', 'rsp_inside': 'pop bx; mov eax, [rsp]; pop dx; pop dx; pop dx; push rax', 'rsp_store': 'mov [rsp], rax; pop bx; mov rax, [rsp]; add rsp, -2',
    'loop': ('add rax, 1; imul rbx, rax; adc rdx, r8', 'loop l'), 'loop_alone': ('lea rax, [rax+rbx*2+1]; mulx r8, r9, rax; add r10, r8', 'loop l'), 'popcnt_lines': 'popcnt rax, [rsi]; add rbx, rax; add rsi, 12', 'popcnt_lines2': 'popcnt eax, [rsi]; popcnt ecx, [rsi+5]; add rsi, 11',
    'idiv16_mem': 'cqo; idiv word ptr [rsi+r8*2+0xe8]; cqo; xor r8d, r8d', 'div16_mem': 'xor edx, edx; div word ptr [rsi]; add r8, r9; add r10, r11; xor eax, eax', 'serial': 'imul rax, rbx; cpuid; add rax, 1', 'serial_slow': 'rdseed eax; cpuid',
+   'two_addresses': 'lea rsp, [rsp+rcx]; push qword ptr [rip+0x100]; and ecx, 7; lea rdi, [rdi+rbx]; push bx', 'two_addresses_movs': 'lea rsp, [rsp+rcx]; mov rcx, [rsp]; push word ptr [rdi+16]; movsw; mov [r9+8], dx',
+   'no_width': 'mov [rdi], al; pop rcx; movsb; mov [rsp+8], ebx', 'no_width_stos': 'stosb; mov [rdi], ax; mov ecx, [rdi]; lea rdi, [rdi+rcx]',
+   'sync_wb': ('cmpxchg r8, r9; pop rax; add rsi, 8; cmp rsi, [rsp+8]', 'jne l'), 'sync_wb_imul': ('imul r8, r9; push rax; imul r10, r9; cmp rsi, [rsp+8]', 'jne l'),
+   'hidden_behind': 'mov [rbx+0x26], eax; vmovdqu [rbx+0x11], ymm14; mov [rbx+0x11], eax; mov [rbx+0x11], rax; add r9d, [rbx+0x29]',
+   'sync_shift': 'mov r12, [rsp+8]; push 5; shr rsp, 3; lea rsp, [rsp-8]; add r12, 1', 'sync_bswap': 'pop rax; add rsp, 8; push rbx; bswap rsp; add rax, 8',
+   'no_width_inside': ('rep movsb; sub rsp, 8; mov rax, [rsp+2]; mov [r15+0x2b0], ax', None), 'no_width_load': 'mov rsi, rdi; sub rdi, 1; add [rsi-1], rax; rep stosq; movzx eax, byte ptr [rbx+4]; lodsq',
+   'xchg_address': 'mov [rsi], cl; xchg rsi, rsi; mov eax, [rsi]; mov [rsi-8], rdx; mov ecx, [rsi-2]', 'xchg_two': 'mov [rsi], cl; xchg rsi, rdi; mov [rdi+4], eax; mov rdx, [rdi]; add rdi, 1',
    'mmx_moves': 'movq mm1, rax; movq mm2, rbx; movd mm3, ecx; pinsrw mm4, edx, 1; movq xmm1, r8', 'mmx_regs': 'sqrtpd xmm0, xmm0; ' + seq(24, lambda i: 'paddd mm%d, mm%d' % (i % 8, (i + 1) % 8)),
 }, near={'ZEN3': [{'vecRegFileSize': 40}]})
 rule('scatter', 'ICX', {}, {n: 'kxnorw k1, k1, k1; ' + s + '; ' + seq(k, lambda i: 'vmovdqu64 zmm%d, [rdi+%d]' % (i % 8 + 16, 64 * i)) for k in (8, 14) for n, s in (
