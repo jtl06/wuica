@@ -921,24 +921,6 @@ impl<'a> Sim<'a> {
         self.sched.dispatch_slots.clear();
         while let Some(&lam) = self.idq.front() {
             let first_unfused_uop = self.lams[lam as usize].first_uop;
-            if self.prep.any_microcode_dispatch {
-                let inst = self.uops[first_unfused_uop as usize].instr_instance;
-                let ii = self.prep.props[self.uops[first_unfused_uop as usize].prop as usize].instr as usize;
-                let (cycles, slots) = self.prep.info[ii].microcode_dispatch;
-                if self.rn.microcode_inst != inst {
-                    // the cycles of a microcoded instruction are its own
-                    if self.rn.microcode_cycles > 0 || microcoded || (cycles > 0 && !renamer_uops.is_empty()) {
-                        break;
-                    }
-                    if cycles > 0 {
-                        self.rn.microcode_inst = inst;
-                        self.rn.microcode_cycles = cycles;
-                        self.rn.microcode_slots = slots;
-                        n_extra_slots = 0;
-                    }
-                }
-                microcoded = cycles > 0;
-            }
             let prop = &self.prep.props[self.uops[first_unfused_uop as usize].prop as usize];
             let (flags, ii) = (prop.flags, prop.instr as usize);
             if flags & pf::FIRST_MERGE != 0 {
@@ -975,6 +957,24 @@ impl<'a> Sim<'a> {
 
             if flags & pf::FIRST_SERIALIZING != 0 && !self.rob_is_executed(self.regs.clock) {
                 break;
+            }
+            // (behind the serializing check: the cycles of CPUID begin when it is taken)
+            if self.prep.any_microcode_dispatch {
+                let inst = self.uops[first_unfused_uop as usize].instr_instance;
+                let (cycles, slots) = self.prep.info[ii].microcode_dispatch;
+                if self.rn.microcode_inst != inst {
+                    // the cycles of a microcoded instruction are its own
+                    if self.rn.microcode_cycles > 0 || microcoded || (cycles > 0 && !renamer_uops.is_empty()) {
+                        break;
+                    }
+                    if cycles > 0 {
+                        self.rn.microcode_inst = inst;
+                        self.rn.microcode_cycles = cycles;
+                        self.rn.microcode_slots = slots;
+                        n_extra_slots = 0;
+                    }
+                }
+                microcoded = cycles > 0;
             }
             let fused_uops = self.lams[lam as usize].fused_uops();
             if self.group_is_full(lam, renamer_uops.len() as i64 + n_extra_slots, n_mem_ops) {
