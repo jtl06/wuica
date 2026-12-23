@@ -253,7 +253,7 @@ try {
   {
     const page = await fresh();
     const r = await page.eval(`${W}
-      pasteInto($('code'), ${js(fx('fnv.s'))}); await settle();
+      pasteInto($('code'), ${js(`.L3:\n${Array.from({ length: 8 }, (_, k) => `  vaddss xmm0, xmm0, dword ptr [rdi+${4 * k}]\n`).join('')}  add rdi, 32\n  cmp rdi, rsi\n  jne .L3\n`)}); await settle();
       const base = [tp(), document.querySelector('#result-body .tp .unit').textContent];
       document.querySelector('.view-tab[data-tab="try"]').click();
       await until(() => /★/.test($('whatif')?.innerText ?? ''), 60000);

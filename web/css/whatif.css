@@ -13,6 +13,7 @@
 .wi-table td.neg { color: var(--heading); }
 .wi-table td.pos { color: var(--caveat); }
 .wi-table td.hint { cursor: help; }
+.wi-table td.wi-no { text-align: left; color: var(--description); cursor: help; }
 .wi-table td.wi-link { text-align: center; }
 .wi-open { text-decoration: none; padding: 0 0.4ch; }
 .wi-body[data-state="running"] .wi-table, .wi-body[data-state="queued"] .wi-table { opacity: 0.85; }

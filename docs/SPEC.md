@@ -175,10 +175,11 @@ The reference commit whose model and data are shipped is recorded once, in `ci/d
   open, Δ gets up to one and a half times the height of the tables. What the user opened or closed comes before these rules
   while the page is open. Nothing differs: the tables, and Δ closed under them. In the headline the unit gives way, then the
   verdict goes on a line of its own; delta, percent and factor are never cut (`tests-js/web_ab_changes_browser.mjs`).
-- The try tab (`web/js/whatif.js`): the original, then two row groups, `code` (`unroll*`, `acc*`) and `model` (the rest). A
-  note on rounding shows when an accumulator variant exists and the critical chain has a floating-point add, multiply,
-  divide or fused operation (`accumulatorsRound`). The order and the ids of the library's variants are the same as before
-  (`tests-js/web_try_groups_browser.mjs`).
+- The try tab (`web/js/whatif.js`): the original, then two row groups, `code` (`unroll*`, `acc*`) and `model` (the
+  rest). A note on rounding shows when an accumulator variant exists and the critical chain has a floating-point add,
+  multiply, divide or fused operation (`accumulatorsRound`). A chain that cannot be split without changing the result
+  (`whyNotSplit`, `web/js/accum.js`) has one row that says so. The
+  order and the ids of the library's variants are the same as before (`tests-js/web_try_groups_browser.mjs`).
 - The settings that change a result and are not at their default (alignment offset, simple front end, no micro-fusion, no
   macro-fusion) each have a tag next to the headline, in A–B at the start of its second line; a click sets it back
   (`settingTags` in `web/js/app.js`, `settingButtons` in `web/js/render.js`, `tests-js/web_setting_tags_browser.mjs`).

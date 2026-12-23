@@ -486,7 +486,8 @@ export interface WhatIfResult {
    * a number that is not a result. */
   unsupported?: string;
   /** tp per original iteration, delta = tp − base tp, speedup = base tp / tp; estimate: no analysis (nochain);
-   * renamed (accN): the chain's registers and the ones of the copies after the first; approx: the simulation (tp) came
+   * renamed (accN): the chain's registers and the ones of the copies after the first (error "the chain cannot be split: ..."
+   * where the parts would not combine to the same result); approx: the simulation (tp) came
    * out under the variant's own Ports or Issue limit by at most 1% (a short steady state): the text and the Markdown
    * show `shown`, that limit per original iteration, marked ≈ (~ in text). */
   variants: { id: WhatIfVariant; label: string; tp?: number; delta?: number; speedup?: number | null; estimate?: boolean; bottlenecks?: string[]; renamed?: { from: string; to: string[] }[]; error?: string;

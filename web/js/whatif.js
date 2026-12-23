@@ -196,6 +196,9 @@ export function createWhatIf(env) {
     const line = (x) => {
       const r0 = outcome(base, x, results.get(x.id));
       const o = r0 && !r0.error ? { ...r0, ...shownOutcome(r0, base.tp) } : r0; // (as shown: at its limit when approx)
+      // (a chain whose parts do not combine to the same result, accum.js: in words; the tooltip has the instruction)
+      const split = /^the chain cannot be split/.exec(o?.error ?? '')?.[0];
+      if (split) return h('tr', { 'data-id': x.id }, h('th', { scope: 'row', title: x.title, text: x.label }), h('td', { class: 'wi-no', colspan: '4', title: o.error, text: split }));
       const cells = !o ? [h('td', { class: 'wi-tp hint', text: '…' }), h('td'), h('td')]
         : o.error ? [h('td', { class: 'wi-tp hint', title: o.error, text: '—' }), h('td'), h('td')]
           : [h('td', { class: 'wi-tp', title: o.approx ? `simulated ${f2(r0.tp)}, under its ${o.approx.limit} limit (a short steady state): shown at the limit` : null, text: `${o.estimate ? '≥' : o.approx ? '≈' : ''}${f2(o.tp)}` }),

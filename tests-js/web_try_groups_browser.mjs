@@ -38,7 +38,8 @@ const T = async (text, more = {}) => {
     const t = document.querySelector('.wi-table');
     return { bodies: [...t.tBodies].map((b) => ({ head: b.querySelector('th[scope="rowgroup"]')?.textContent ?? null, first: b.rows[0].querySelector('th[scope="rowgroup"]') !== null, span: b.querySelector('th[scope="rowgroup"]')?.colSpan ?? null,
         ids: [...b.rows].map((r) => r.dataset.id).filter(Boolean), rows: [...b.querySelectorAll('th[scope="row"]')].length })), cols: t.tHead.rows[0].cells.length,
-      base: t.querySelector('tr[data-id="original"]')?.innerText.replace(/\\s+/g, ' ').trim(), tp: document.querySelector('.tp .value').textContent, notes: [...document.querySelectorAll('.wi-note')].map((e) => e.textContent) };`, { timeout: 60000 });
+      base: t.querySelector('tr[data-id="original"]')?.innerText.replace(/\\s+/g, ' ').trim(), tp: document.querySelector('.tp .value').textContent, notes: [...document.querySelectorAll('.wi-note')].map((e) => e.textContent),
+      no: [...document.querySelectorAll('.wi-no')].map((e) => [e.closest('tr').dataset.id, e.textContent, e.title, e.closest('.table-wrap').scrollWidth <= e.closest('.table-wrap').clientWidth]) };`, { timeout: 60000 });
 };
 const loop = (...l) => `loop:\n${l.map((x) => `  ${x}\n`).join('')}  dec rcx\n  jnz loop\n`;
 const NOTE = 'accumulators can change floating-point rounding';
@@ -52,6 +53,11 @@ try {
   for (const [what, text] of [['imul', loop('imul rax, rdx')], ['vpaddd', loop('vpaddd ymm0, ymm0, ymm1')], ['vmaxps', loop('vmaxps ymm0, ymm0, ymm1')]]) {
     const r = await T(text);
     check(r.bodies[1]?.ids.includes('acc2') && r.notes.length === 0, `${what}: accumulators, no note`, J(r));
+  }
+  // chains whose parts do not combine to the same result: one row that says so in words, the instruction in the tooltip
+  for (const [what, text, why] of [['FNV-1a', loop('xor rax, rdx', 'imul rax, rcx'), 'it mixes xor and imul'], ["Horner's scheme", loop('vfmadd213ss xmm0, xmm1, dword ptr [rdi]'), 'it is a factor of vfmadd213ss']]) {
+    const r = await T(text);
+    check(J(r.no) === J([['acc', 'the chain cannot be split', `the chain cannot be split: ${why}`, true]]) && !r.bodies.some((b) => b.ids.includes('acc2')) && r.notes.length === 0, `${what}: no accumulators, in words`, J(r));
   }
   const mem = await T(loop('vaddss xmm0, xmm0, dword ptr [rdi]', 'vmovss dword ptr [rdi], xmm0', 'vmovaps xmm0, xmm1', 'vaddss xmm2, xmm2, dword ptr [rsi + rcx*4]', 'vmovss dword ptr [rdx + rcx*4], xmm2'));
   check(!mem.bodies.some((b) => b.ids.includes('acc2')) && mem.notes.length === 0, 'a floating-point chain that cannot be split: no note', J(mem));

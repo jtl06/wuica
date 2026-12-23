@@ -145,7 +145,7 @@ export function mcpTools(w) {
         'Re-analyzes a block with one change each; per variant `tp` per ORIGINAL iteration, `delta` (negative = faster), ' +
         '`speedup`, or `error`: unroll2/4/8 (the body n times, the branch once), acc2/3/4/8 (unrolled with the chain\'s ' +
         'register renamed in each copy: N independent accumulators; `accumulators.best` = the smallest N within 1% of the ' +
-        'fastest), simpleFrontEnd, noMacroFusion, noMicroFusion, nochain (an estimate without the loop-carried chain). Only ' +
+        'fastest; `error` where splitting the chain would change the result: a hash, a polynomial, CRC), simpleFrontEnd, noMacroFusion, noMicroFusion, nochain (an estimate without the loop-carried chain). Only ' +
         'when asked for: align (the 64 alignment offsets, 64 analyses: `tp` the median, `alignment` min, median, max, best, ' +
         'worst, spread). `per`: also cycles per element. ' + INPUT_NOTE + ' ' + ERRORS_NOTE,
       inputSchema: obj({

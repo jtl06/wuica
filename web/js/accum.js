@@ -1,7 +1,8 @@
 // The "N accumulators" what-if: the loop unrolled N times with its loop-carried register renamed in each copy, so the
-// copies form N independent chains (as N accumulators, or N CRC streams, written by hand). The register is the one of
-// the critical chain (the response's criticalPath); each copy after the first gets a free register of the same kind,
-// and the loop's branch (with its macro-fused compare) stays once at the end, as in the unrolled variants (whatif.js).
+// copies form N independent chains (as N accumulators written by hand). The register is the one of the critical chain
+// (the response's criticalPath); each copy after the first gets a free register of the same kind, and the loop's branch
+// (with its macro-fused compare) stays once at the end, as in the unrolled variants (whatif.js). Only where the parts
+// can be combined after the loop to the same result (up to floating-point rounding): whyNotSplit.
 // No DOM and no assembling here: the variant is assembly text (.byte lines for what is not renamed, so it keeps its
 // exact encoding) that the caller assembles. The npm package has a copy (packages/wuica/lib/web) for MCP what_if.
 
@@ -129,6 +130,132 @@ function llvmSyntax(asm) {
 const byteLine = (op) => `  .byte ${op.match(/../g).map((b) => '0x' + b).join(', ')}`;
 const splitInstr = (label) => { const t = String(label).trim().replace(/\s+/g, ' '); const i = t.indexOf(' '); return i < 0 ? { mnemonic: t.toLowerCase(), operands: '' } : { mnemonic: t.slice(0, i).toLowerCase(), operands: t.slice(i + 1) }; };
 
+// ---- can the chain be split? --------------------------------------------------------------------------------------------
+// Only a reduction can: x = x op (something without x), with one associative, commutative op on the whole chain. What an
+// instruction does to a running value among its sources: {cls (the operation and its element type; the chain has one),
+// sources, at (the source positions the running value may be in; all of them without it), role (what the others are)}
+// or null (not a reduction: crc32, shifts, adc, saturating adds, shuffles, ...).
+/** @returns {{cls: string, sources: string[], at?: number[], role?: string} | null} */
+function reduction(mnemonic, ops) {
+  const n = ops.length;
+  const v = /[xyz]mm/.test(ops[0]);
+  const m = v ? mnemonic.replace(/^v/, '') : mnemonic;
+  if (!v) {
+    if (/^(?:inc|dec)$/.test(m) && n === 1) return { cls: 'add', sources: ops };
+    if (m === 'imul' && n >= 2) return { cls: 'mul', sources: ops.slice(-2) };
+    if (n !== 2) return null;
+    if (m === 'add') return { cls: 'add', sources: ops };
+    if (m === 'sub') return { cls: 'add', sources: ops, at: [0], role: 'the subtrahend' };
+    return /^(?:and|or|xor)$/.test(m) ? { cls: m, sources: ops } : null;
+  }
+  /** @type {RegExpExecArray | null} */
+  let x;
+  // the addend of a fused multiply-add (fmsub subtracts it) and of a dot product or multiply-add of integers
+  if ((x = /^fn?madd(132|213|231)([ps][sdh])$/.exec(m)) && n === 3) return { cls: `fadd ${x[2]}`, sources: ops, at: [{ 132: 1, 213: 2, 231: 0 }[x[1]]], role: 'a factor' };
+  if (n === 3 && /^pdp(?:b(?:us|ss|su|uu)|w(?:ss|us|su|uu))d$/.test(m)) return { cls: 'add d', sources: ops, at: [0], role: 'a factor' };
+  if (n === 3 && /^pmadd52[lh]uq$/.test(m)) return { cls: 'add q', sources: ops, at: [0], role: 'a factor' };
+  if (n === 3 && m === 'dpbf16ps') return { cls: 'fadd ps', sources: ops, at: [0], role: 'a factor' };
+  if (n === 4 && /^pternlog[dq]$/.test(m)) { const cls = { '0x96': 'xor', '0xfe': 'or', '0x80': 'and' }[ops[3]]; return cls ? { cls, sources: ops.slice(0, 3) } : null; }
+  if (n !== 2 && n !== 3) return null;
+  const sources = ops.slice(-2);
+  if ((x = /^p(add|sub)([bwdq])$/.exec(m))) return { cls: `add ${x[2]}`, sources, ...(x[1] === 'sub' ? { at: [0], role: 'the subtrahend' } : {}) };
+  if ((x = /^(add|sub|addsub)([ps][sdh])$/.exec(m))) return { cls: `fadd ${x[2]}`, sources, ...(x[1] !== 'add' ? { at: [0], role: 'the subtrahend' } : {}) };
+  if ((x = /^mul([ps][sdh])$/.exec(m))) return { cls: `fmul ${x[1]}`, sources };
+  if ((x = /^pmull([wdq])$/.exec(m))) return { cls: `mul ${x[1]}`, sources };
+  if ((x = /^(?:p(and|or|xor)[dq]?|(and|or|xor)p[sd])$/.exec(m))) return { cls: x[1] ?? x[2], sources };
+  return /^(?:p(?:min|max)[su][bwdq]|(?:min|max)[ps][sdh])$/.test(m) ? { cls: m, sources } : null;
+}
+// a copy of a whole register: its source, or null
+const copyOf = (mnemonic, ops) => (ops.length === 2 && /^(?:mov|v?mov(?:aps|apd|ups|upd|dqa\d*|dqu\d*))$/.test(mnemonic) && family(ops[0]) && family(ops[1]) ? ops[1] : null);
+
+const BRANCH = /^(?:j\w+|loop\w*|call|ret\w*)$/;
+
+// The flags: whether an instruction reads the carry flag or the others, and which it overwrites (unsure: does not).
+const FLAGS_SET = /^(?:add|sub|cmp|test|and|or|xor|neg|i?mul|adc|sbb|andn|bls\w+|bextr|bzhi|popcnt|[lt]zcnt|v?u?comis[sdh]|v?ptest|vtestp[sd]|k(?:or)?test[bwdq])$/;
+function readsFlags(m) {
+  const c = /^(?:j(?!mp|r?cxz|ecxz)|set|cmov)(\w+)$/.exec(m)?.[1];
+  if (!c) return /^(?:adc|sbb|ad[co]x|rc[lr]|lahf|pushf\w*|cmc|loop\w+)$/.test(m) ? { carry: true, rest: true } : { carry: false, rest: false };
+  const carry = /^(?:c|nc|b|nb|ae|nae)$/.test(c);
+  return { carry: carry || /^(?:a|be|na|nbe)$/.test(c), rest: !carry };
+}
+
+// Why the chain cannot be split, in a few words, or null if it can. The running value is followed through the body, twice
+// (what an iteration leaves in the registers): each instruction that reads it has to be a copy or a step of the same
+// reduction, which reads it once and gives the next running value; nothing reads an old one, or the flags of a step.
+// ins: the instructions ({row, label}), body: those that are copied; chain: chainRegisters; usesOf: register families.
+/** @returns {string | null} */
+function whyNotSplit(response, ins, body, chain, usesOf) {
+  const NO = 'the chain cannot be split';
+  const edges = response.criticalPath.edges;
+  const carried = edges.filter((e) => e.carried);
+  if (carried.length !== 1) return `${NO}: it takes ${carried.length} iterations`;
+  const start = /** @type {Family} */ (family(carried[0].operand)).base;
+  const onChain = new Set(edges.flatMap((e) => [e.from, e.to]));
+  const tail = ins.slice(body.length).find((i) => onChain.has(i.row));
+  if (tail) return `${NO}: it is the loop counter (${tail.label})`;
+  const parse = (i) => { const s = splitInstr(i.label); return { m: s.mnemonic, ops: s.operands.toLowerCase().split(',').map((o) => o.trim()) }; };
+  const bare = (o) => o.replace(/\{[^}]*\}/g, '');
+  const baseOf = (o) => family(bare(o))?.base ?? null;
+  const widthOf = (o) => { const f = family(bare(o)); return f?.kind === 'gpr' ? String(f.size) : bare(o).slice(0, 1); };
+  let now = new Set([start]);  // the registers that hold the running value
+  const old = new Set();       // those that hold an earlier one
+  const steps = new Set();     // the rows seen as a step or a copy
+  let moves = false, cls = null, first = '', width = null;
+  for (let pass = 0; pass < 2; pass++) {
+    const set = new Set(); // the chain's registers with a value of this iteration that is not the running value
+    for (const i of body) {
+      const regs = chain.bases.filter((b) => usesOf.get(i).has(b));
+      if (!regs.length) continue;
+      const { m, ops: raw } = parse(i);
+      const ops = raw.map(bare), dest = baseOf(ops[0]);
+      const src = copyOf(m, raw), r = src ? null : reduction(m, ops);
+      // (the destination is read unless it is only written: a load, a copy, or a step into another register)
+      const written = (b) => writesOnly(i.label, b) || (!!r && !/\{k/.test(raw[0]) && !r.sources.some((o) => baseOf(o) === b)); // (none is in an address: refused before)
+      const reads = regs.filter((b) => b !== dest || !written(b));
+      if (!reads.some((b) => now.has(b) || old.has(b))) {
+        if (reads.some((b) => !set.has(b))) return `${NO}: ${i.label} reads a value of the iteration before`;
+        if (dest && regs.includes(dest)) { now.delete(dest); old.delete(dest); set.add(dest); moves = true; }
+        continue;
+      }
+      if (reads.some((b) => old.has(b))) return `${NO}: ${i.label} reads its value from before a step`;
+      if (src || r) {
+        if (width !== null && width !== widthOf(ops[0])) return `${NO}: it mixes operand sizes (${i.label})`;
+        width = widthOf(ops[0]);
+      }
+      if (src) { if (dest) { now.add(dest); old.delete(dest); set.delete(dest); } steps.add(i.row); moves = true; continue; }
+      if (!r) return `${NO}: it goes through ${m}`;
+      const at = r.sources.flatMap((o, k) => (now.has(baseOf(o) ?? '') ? [k] : []));
+      if (at.length !== 1) return `${NO}: ${at.length ? 'both operands of ' : ''}${i.label}${at.length ? ' depend on it' : ''}`;
+      if (r.at && !r.at.includes(at[0])) return `${NO}: it is ${r.role} of ${m}`;
+      const from = baseOf(r.sources[at[0]]);
+      // a merging mask keeps the old lanes: fine in place; a zeroing one drops them
+      if (/\{z\}/.test(raw[0]) || (/\{k\d\}/.test(raw[0]) && from !== dest)) return `${NO}: ${i.label} drops a part of it`;
+      if (cls !== null && cls !== r.cls) return `${NO}: it mixes ${first} and ${m}`;
+      if (cls === null) { cls = r.cls; first = m; }
+      if (dest !== from) moves = true;
+      for (const b of now) if (b !== dest) old.add(b);
+      if (dest) { now = new Set([dest]); old.delete(dest); set.delete(dest); }
+      steps.add(i.row);
+      // its flags, until they are overwritten
+      if (width.length === 1 && /\d/.test(width)) {
+        let carry = true, rest = true;
+        for (let k = ins.indexOf(i) + 1, left = ins.length; left > 0 && (carry || rest); k++, left--) {
+          const next = ins[k % ins.length], f = parse(next).m, u = readsFlags(f);
+          if ((carry && u.carry) || (rest && u.rest)) return `${NO}: ${next.label.split(' ')[0]} reads the flags of ${i.label}`;
+          if (FLAGS_SET.test(f)) carry = rest = false;
+          else if (/^(?:inc|dec)$/.test(f)) rest = false;
+        }
+      }
+    }
+    if (!now.has(start)) return `${NO}: it ends in another register`;
+  }
+  if (cls === null || [...onChain].some((k) => !steps.has(k))) return `${NO}: it is not a sum, a product or another reduction`;
+  // with a branch in the body the path is not known: the running value has to stay in its register
+  const inner = body.find((i) => BRANCH.test(parse(i).m));
+  if (inner && (moves || /^(?:call|ret\w*)$/.test(parse(inner).m) || /^jmp (?!0x)/i.test(inner.label))) return `${NO}: there is a branch inside the loop (${inner.label.split(' ')[0]})`;
+  return null;
+}
+
 // The variant with n accumulators: {ok: true, text, per: n, renamed: [{from, to: [names]}]} or {ok: false, reason}.
 // response: the analysis of hex (a loop); the rows must make up the code (as for the unrolled variants).
 /** @returns {{ok: true, text: string, per: number, renamed: {from: string, to: string[]}[]} | {ok: false, reason: string}} */
@@ -172,6 +299,8 @@ export function accumulatorText(response, hex, n) {
     const b = chain.bases.find((x) => usesOf.get(i).has(x) && !writesOnly(i.label, x));
     if (b) return { ok: false, reason: `${chain.names[chain.bases.indexOf(b)]}'s running value is also read off the chain (${i.label}): it cannot be split` };
   }
+  const no = whyNotSplit(response, ins, body, chain, usesOf);
+  if (no) return { ok: false, reason: no };
   // free registers for the copies after the first
   const freeGpr = GPR_FREE.filter((r) => !used.has(r) && !implicit.has(r));
   const usesEvex = ins.some((i) => /\b[xyz]mm(?:1[6-9]|2\d|3[01])\b/i.test(i.label));

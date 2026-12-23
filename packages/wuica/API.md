@@ -268,7 +268,8 @@ The request is analyze's plus `variants` and `per`. `variants` lists variant ids
 `align` runs only when asked for: it analyzes the block at each of the 64 alignment offsets (64 analyses), its `tp` is
 the median, and it adds `alignment` {min, median, max, best, worst, spread, offset}. `per` (elements per iteration)
 adds cycles per element. The response is the same as the MCP tool's and `wuica -whatif -json`'s (`WhatIfResult`): the
-base `tp`; per variant, `tp` per original iteration, `delta` and `speedup`, or `error`; and `accumulators.best`.
+base `tp`; per variant, `tp` per original iteration, `delta` and `speedup`, or `error`; and `accumulators.best`. The accumulator variants exist only where splitting the chain keeps the result (up to
+floating-point rounding): else their `error` is `the chain cannot be split: <why>`.
 `text/plain` gives the CLI's table, `text/markdown` the Markdown one. Each variant is one analysis (`nochain` none,
 `align` 64), and the request costs tokens in proportion (see the rate limit in [Option ranges per interface](#option-ranges-per-interface) above).
 
