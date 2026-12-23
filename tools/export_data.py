@@ -69,6 +69,9 @@ def gathers(icx, icl):
       yield d['string']
 
 
+# parameters that the reference does not have, off in every configuration (docs/DESIGN.md)
+WUICA_ONLY = {'twoSlotFusedMem': False, 'twoSlotOpCache': False, 'unsplitPairs': False, 'dispatchBranches': 0}
+
 CHANGES = {'icx-indexed-rmw': indexedRmw, 'icx-gathers': gathers}
 
 
@@ -102,6 +105,8 @@ def main():
    configs = {}
    for key, c in MicroArchConfigs.items():
       d = conv(vars(c))
+      assert not (WUICA_ONLY.keys() & d.keys())
+      d.update(WUICA_ONLY)
       for n in dir(type(c)):  # properties, e.g. rmwForwardDelay
          if isinstance(getattr(type(c), n), property):
             d[n] = conv(getattr(c, n))
