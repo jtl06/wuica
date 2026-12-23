@@ -1656,9 +1656,11 @@ impl<'a> Sim<'a> {
                         let cons = &self.prep.props[self.uops[u as usize].prop as usize];
                         if producer != NONE && !cons.has(pf::STORE_DATA) {
                             let prod = &self.prep.props[self.uops[producer as usize].prop as usize];
+                            // (the stack-synchronization uop before a fast add writes RSP)
                             if !prod.has(pf::LOAD)
                                 && self.prep.info[prod.instr as usize].has(inf::FAST_ADD)
                                 && !self.prep.info[cons.instr as usize].has(inf::FAST_ADD)
+                                && !prod.has(pf::STACK_SYNC)
                             {
                                 if self.cfg.fast_add_delays_all_inputs {
                                     fast_add_input = true;
