@@ -8,7 +8,7 @@ export PATH=$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:/opt/homebr
 run() {
   { cargo test --profile check-fast --no-fail-fast -p wuica-core --lib 2>&1
     cargo test --profile check-fast --no-fail-fast -p wuica --test round17_parameters --test model_r17 -- the_shared each_parameter later --nocapture 2>&1
-  } | grep -oE '^test [^ ]+ \.\.\. FAILED|^    [a-z_0-9:]+$|[0-9]+ failures|^error(\[|: [^t]).*|does not exist: skipped' | sed -E 's/^test //; s/ \.\.\. FAILED//; s/^ +//; s/^.*:://' | sort -u | tr '\n' ' '
+  } | grep -oE '^test [^ ]+ \.\.\. FAILED|^    [a-z_0-9:]+$|[0-9]+ failures|^error(\[|: [^t]).*' | sed -E 's/^test //; s/ \.\.\. FAILED//; s/^ +//; s/^.*:://' | sort -u | tr '\n' ' '
 }
 # (arguments: only these breaks)
 for b in ${@:-$(cd $B && python3 -c "import breaks; print(' '.join(breaks.BREAKS))")}; do

@@ -13,7 +13,7 @@
 //!
 //! `model_r17_final.jsonl.gz` and `model_r17_final_boundary.jsonl.gz` are the same two sets for the second and third wave of the round and the
 //! decided rules (ZEN3, ADL-P, ICX), made by `tools/gen_model_r17_final_cases.py`; here `set` is mostly empty (the configurations as they are),
-//! and `against` switches one rule off. The tests skip files that do not exist yet.
+//! and `against` switches one rule off.
 //!
 //! wuica must give the same throughput, text and (where the case has it) `-json` trace.
 //!
@@ -148,18 +148,7 @@ fn each_round_17_parameter_of_adl_matches_the_reference() {
 
 #[test]
 fn each_later_rule_of_round_17_matches_the_reference() {
-    if exists("model_r17_final.jsonl.gz") {
-        one_parameter_at_a_time("model_r17_final.jsonl.gz");
-    }
-}
-
-/// whether a file of cases is there (it is made after the reference is finished); says that its test is skipped if not
-fn exists(file: &str) -> bool {
-    let there = std::path::Path::new(&format!("{}/crates/wuica/tests/{file}", root())).exists();
-    if !there {
-        println!("{file} does not exist: skipped (made by tools/gen_model_r17_final_cases.py)");
-    }
-    there
+    one_parameter_at_a_time("model_r17_final.jsonl.gz");
 }
 
 fn one_parameter_at_a_time(file: &str) {
@@ -190,9 +179,7 @@ fn the_boundaries_of_each_round_17_mechanism_of_adl_match_the_reference() {
 
 #[test]
 fn the_boundaries_of_each_later_rule_of_round_17_match_the_reference() {
-    if exists("model_r17_final_boundary.jsonl.gz") {
-        boundaries("model_r17_final_boundary.jsonl.gz");
-    }
+    boundaries("model_r17_final_boundary.jsonl.gz");
 }
 
 fn boundaries(file: &str) {
