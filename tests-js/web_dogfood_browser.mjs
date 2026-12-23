@@ -512,8 +512,8 @@ try {
       for (const [code, box] of [['code', 'input-messages'], ['code-b', 'b-messages']]) {
         // (A's box holds the link: code again, or nothing is analyzed; B's syntax does not follow a paste)
         if (code === 'code-b') { pasteInto($('code'), ${js(fx('fnv.s'))}); await settle(); $('cmp-ab').click(); await settle(); pick('b-syntax', 'att'); }
-        pasteInto($(code), ${js(fx('tricky.s'))});
-        await until(() => /LCPI0_0/.test($(box).textContent));
+        pasteInto($(code), ${js(fx('tricky.s').replace('.LCPI0_0', '.Lnowhere'))});
+        await until(() => /Lnowhere/.test($(box).textContent));
         const before = [$(box).textContent, $(code).getAttribute('aria-invalid')];
         clip($(code), 'https://godbolt.org/z/notareallink1');
         await until(() => /not found/i.test(line(code)));
@@ -522,7 +522,7 @@ try {
       }
       return out;`);
     for (const [side, x] of [['A', r.code], ['B', r['code-b']]]) {
-      check(/LCPI0_0/.test(x.before[0]) && x.before[1] === 'true', `B6 ${side}: tricky.s gives its assembler error`, js(x));
+      check(/Lnowhere/.test(x.before[0]) && x.before[1] === 'true', `B6 ${side}: an undefined symbol gives its assembler error`, js(x));
       check(/not found/i.test(x.ce) && x.after === '' && x.invalid !== 'true', `B6 ${side}: after the link, only Compiler Explorer's message (the old error is gone)`, js(x));
     }
     check(r.code.stale === '', 'B6: no "stale: the input has an error" for a link', js(r.code));
