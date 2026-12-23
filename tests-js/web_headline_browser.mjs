@@ -67,6 +67,8 @@ try {
   // a long chain: shortened to the pane, never cut; narrower: fewer steps, the slow one stays; the CPU table; n
   const hash = await load({ text: HASH, arch: 'ICX', cpus: ['ICX', 'ZEN3'].join() });
   check(/^chain vpaddq 1 → .*vpmuludq 5 → .*↻ = \d+$/.test(hash.why) && hash.over <= 0, 'a long chain: mnemonics, latencies, the total', J(hash));
+  const keyed = await run(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true })); await wait(100); const i = document.querySelector('table.uops').vr.data.sel; return [i, document.querySelector('table.uops').vr.data.chain.map((x) => x.row ?? x)];`);
+  check(/^bottleneck unknown/.test(hash.bn) && keyed[0] >= 0 && keyed[1].includes(keyed[0]), 'n without a named bottleneck: a row of the shown chain', J([hash.bn, keyed]));
   const narrow = await run(`document.documentElement.style.setProperty('--input-single', '736px'); await wait(400); return S();`);
   check(/^chain .*… → vpmuludq 5 → .*↻ = \d+$/.test(narrow.why) && narrow.over <= 0 && narrow.why.length < hash.why.length, 'a narrower pane: shorter, the slowest step stays', J([hash.why, narrow]));
   const bns = await run(`await until(() => document.querySelectorAll('.cmp-bn').length >= 2, 20000); await wait(500); return [...document.querySelectorAll('td.cmp-bn')].map((e) => e.textContent);`);
