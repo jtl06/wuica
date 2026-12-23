@@ -544,13 +544,13 @@ fn split_load_patterns(instructions: &mut [Instr], operands: &[Operand], before:
     for (_, loads) in &groups {
         let stride = loads[0].3.rem_euclid(64);
         let period = 64 / gcd(stride, 64);
-        let crossings = |r: i64| -> Vec<Vec<bool>> {
-            loads.iter().map(|&(_, off, size, _)| (0..period).map(|k| (r + off + stride * k).rem_euclid(64) + size > 64).collect()).collect()
-        };
-        let count = |r: i64| crossings(r).iter().map(|p| p.iter().filter(|&&b| b).count()).sum::<usize>();
+        // whether a load crosses in iteration k, if the start address is r
+        let crosses = |r: i64, &(_, off, size, _): &(usize, i64, i64, i64), k: i64| (r + off + stride * k).rem_euclid(64) + size > 64;
+        let count = |r: i64| loads.iter().map(|l| (0..period).filter(|&k| crosses(r, l, k)).count()).sum::<usize>();
         // min(range(64), key=...): the first minimum
         let best = (0..64).min_by_key(|&r| count(r)).expect("non-empty range");
-        for (&(i, _, _, _), pattern) in loads.iter().zip(crossings(best)) {
+        for load in loads {
+            let (i, pattern) = (load.0, (0..period).map(|k| crosses(best, load, k)).collect::<Vec<bool>>());
             if pattern.iter().any(|&b| b) {
                 let instr = &mut instructions[i];
                 instr.split_load_pattern = Some(match instr.split_load_pattern.take() {
