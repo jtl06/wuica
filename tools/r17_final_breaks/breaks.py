@@ -256,6 +256,8 @@ BREAKS = {
  'J12-no-width': (BUILD, 'instr.access_width().map_or(0, |_| width(instr))', 'width(instr)', 'loadBanks: a store without a width in its name has 4 bytes'),
  'J13-movbe': (REN, 'info.stores_plain && ', 'info.is_plain_mov && ', 'memRenamingFoldedOnlyMov: MOVBE stores the value of the renamer'),
  'J14-sync-add': (SCHED, '                                && !prod.has(pf::STACK_SYNC)\n', '', 'fastAddBypassDelay: the stack-synchronization uop counts as the fast add behind it'),
+ 'J15-odd-entry': (FRONT, '                    if let (Some(run), true) = (&mut self.fe.dsb_run, loop_branch) {', '                    if let (Some(run), true) = (&mut self.fe.dsb_run, false) {', 'microcodeAfterOddCycles: never after the loop branch'),
+ 'J16-odd-extra': (FRONT, '                if entry.requires_extra_entry && remaining_slots < 2 {\n                    return Ok(());', '                if entry.requires_extra_entry && remaining_slots < 2 {\n                    if let Some(run) = &mut self.fe.dsb_run {\n                        run.joined_taken_branch = true;\n                    }\n                    return Ok(());', 'microcodeAfterOddCycles: an entry that does not fit counts as read'),
  'J10-popcnt-line': (BUILD, ' && !instr.instr_str.starts_with("POPCNT"))\n            {', ')\n            {', 'splitLoadCycles: POPCNT counts as a POP'),
 }
 
