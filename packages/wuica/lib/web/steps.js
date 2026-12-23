@@ -101,10 +101,10 @@ const eq = (a, b) => a.length === b.length && a.every((v, k) => v === b[k]);
 //                                         scaled index, else the smallest whole numbers with that ratio), null if there
 //                                         are none in the page's range
 //   {known: null}                         the steps differ but do not say by how much, or nothing is known
-// infer: loops that advance other registers (another compiler or flag: [rdi+rax*4] against [rdi+rcx*4]) are also 'differ'
-// where every address of B moves the same number of times as far as A's. Not certain, so never for the hint.
-/** @param {any} ra @param {any} rb @param {{infer?: boolean}} [opts] @returns {any} */
-export function compareSteps(ra, rb, { infer = false } = {}) {
+// Loops that advance other registers (another compiler or flag: [rdi+rax*4] against [rdi+rcx*4]) are also 'differ' where
+// every address of B moves the same number of times as far as A's.
+/** @param {any} ra @param {any} rb @returns {any} */
+export function compareSteps(ra, rb) {
   const none = { known: null };
   if (ra?.mode !== 'loop' || rb?.mode !== 'loop') return none;
   const instrs = (r) => r.rows.filter((x) => x.kind === 'instr').map((x) => x.opcode || x.label);
@@ -138,7 +138,7 @@ export function compareSteps(ra, rb, { infer = false } = {}) {
   const da = distances(sa), db = distances(sb);
   if (da.length || db.length) {
     if (eq(da.map((x) => Math.abs(x.bytes)), db.map((x) => Math.abs(x.bytes)))) return { known: 'same' };
-    if (!infer || branches || da.length !== db.length) return none;
+    if (branches || da.length !== db.length) return none;
     return differ(da.map((a, k) => ({ a, b: db[k], scale: Math.max(...a.scales) === Math.max(...db[k].scales) ? Math.max(...a.scales) : 0 })));
   }
   // no address says it: the same counters, and blocks of about the same length

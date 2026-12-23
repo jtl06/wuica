@@ -5,6 +5,20 @@ What changed for a user of the page, the npm package and the API. The model's hi
 
 ## Unreleased
 
+- **Accumulators are only suggested where they keep the result.** `try` and `-whatif` offered them for hashes, polynomials and CRC,
+  too, where splitting the chain gives another result; these now say `the chain cannot be split`. A variant opened from `try` has
+  its branches at the right place: as assembly it is the whole loop, not only its last copy.
+- **The line under the limits explains the limit**: the port set, the divider's instructions, the front end or the chain, or what
+  the simulation waited for when no limit is named. Long chains are shortened, with their sum, and the next limit is marked.
+- **The divider is among the limits** of the page and of `insights`. Code with instructions that have no data shows a lower bound
+  (`≥`), and the CPU table names the nearest limit instead of "unknown".
+- **A–B and `wuica diff` say when the two loops do different work per iteration** (`steps differ ×16`: an unrolled or vectorized
+  version) and offer the comparison per element; new JSON fields `steps` and `workRatio`.
+- **`wuica diff` names the loop and the function of each file.** `-loop all` compares every function, and `-max-slowdown 5%` exits
+  with 4 when B is slower by more, for CI.
+- **Text copied from Compiler Explorer assembles as it is**: C++ names as labels, call targets and operands, and constants that
+  were not copied. GCC, clang and ICX in both syntaxes, MSVC in Intel syntax.
+- **A bracket that is not closed is an error** with its line and column. `add rax, [rdi` was read as address 0.
 - **`ZEN3`, `ADL-P` and `ICX` are much closer to the hardware.** Most predictions on these three CPUs change a little, and loops
   at a limit that the models did not know change a lot: indexed operands and read-modify-writes in the Zen 3 renamer, its
   integer queues, the number of registers and of loads and stores in flight, loads that cannot be forwarded from a store, delays

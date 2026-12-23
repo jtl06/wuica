@@ -12,7 +12,7 @@ import { listLoops } from './index.js';
 // B against A for the same work: {steps, workRatio (where they differ), sameWork: {a, b, delta, percent, speedup, verdict}
 // (b: B's cycles divided by the ratio)}, or null where the steps do not say it
 export function sameWork(ra, rb) {
-  const work = compareSteps(ra, rb, { infer: true });
+  const work = compareSteps(ra, rb);
   if (work.known === null) return null;
   if (work.known === 'same') return { sameWork: judged(ra.tp, rb.tp) };
   return { ...stepFields(work), sameWork: judged(ra.tp, rb.tp / work.ratio) };

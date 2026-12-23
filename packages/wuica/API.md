@@ -289,8 +289,8 @@ The request is `{a: block, b: block, options?, per?}`. Each block is an analyze 
 `changes`: `changed`, `modified`, `added`, `removed`, with the change of their uops). A failure of one block has an
 `error` that starts with `A: ` or `B: `. `text/plain` gives the CLI's text, `text/markdown` the web page's A–B tables.
 
-When the steps of the two loops show that one iteration of B does another amount of work (both advance the same address
-register, by other constants), the response has `steps` (`{a: {register, step, bytes}, b: {...}}`) and `workRatio` (B's
+When the steps of the two loops show that one iteration of B does another amount of work (their addresses advance
+by other constants, all by the same factor), the response has `steps` (`{a: {register, step, bytes}, b: {...}}`) and `workRatio` (B's
 work per iteration / A's). `delta`, `speedup` and `verdict` stay per iteration. `caveats`, if there are any, is a list of
 `{id, text, title}`: `steps` (the above, when no `per` was given; its `per` is the `[A, B]` to give, or null),
 `functions` (A's loop and B's are in functions of other names) and `others` (`names`: the functions with a loop that were
