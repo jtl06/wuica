@@ -6,87 +6,87 @@
   "scores": {
     "bhive5 ADL-P": {
       "loops": 1896,
-      "within5": 1687,
-      "within10": 1767,
-      "within20": 1810,
-      "mape": 3.889591292166157
+      "within5": 1728,
+      "within10": 1798,
+      "within20": 1841,
+      "mape": 2.5329890719761843
     },
     "bhive5 ICX": {
       "loops": 1928,
-      "within5": 1682,
-      "within10": 1789,
-      "within20": 1868,
-      "mape": 2.520942501790496
+      "within5": 1724,
+      "within10": 1808,
+      "within20": 1871,
+      "mape": 2.3044716050359497
     },
     "bhive5 ZEN3": {
       "loops": 1941,
-      "within5": 1675,
-      "within10": 1733,
-      "within20": 1835,
-      "mape": 3.3581555706696355
+      "within5": 1726,
+      "within10": 1781,
+      "within20": 1862,
+      "mape": 2.7766239509980286
     },
     "bhive6 ADL-P": {
       "loops": 1837,
-      "within5": 1640,
-      "within10": 1690,
-      "within20": 1734,
-      "mape": 3.460629734904394
+      "within5": 1690,
+      "within10": 1737,
+      "within20": 1769,
+      "mape": 2.6464156057627526
     },
     "bhive6 ICX": {
       "loops": 1869,
-      "within5": 1631,
-      "within10": 1723,
-      "within20": 1797,
-      "mape": 2.777033539397048
+      "within5": 1668,
+      "within10": 1744,
+      "within20": 1805,
+      "mape": 2.4810959061609954
     },
     "bhive6 ZEN3": {
       "loops": 1895,
-      "within5": 1641,
-      "within10": 1715,
-      "within20": 1786,
-      "mape": 3.2503267192062353
+      "within5": 1690,
+      "within10": 1755,
+      "within20": 1811,
+      "mape": 2.604140249088932
     },
     "holdout7 ADL-P": {
       "loops": 1933,
-      "within5": 1647,
-      "within10": 1779,
-      "within20": 1872,
-      "mape": 2.570068993207818
+      "within5": 1732,
+      "within10": 1843,
+      "within20": 1895,
+      "mape": 1.7841145611243285
     },
     "holdout7 ICX": {
       "loops": 1879,
-      "within5": 1444,
-      "within10": 1656,
-      "within20": 1835,
-      "mape": 3.391043059207316
+      "within5": 1527,
+      "within10": 1701,
+      "within20": 1840,
+      "mape": 2.9959199884976155
     },
     "holdout7 ZEN3": {
       "loops": 1960,
-      "within5": 1481,
-      "within10": 1694,
-      "within20": 1868,
-      "mape": 3.8669740370434758
+      "within5": 1555,
+      "within10": 1736,
+      "within20": 1877,
+      "mape": 3.3682991755164613
     },
     "holdout8 ADL-P": {
       "loops": 1923,
-      "within5": 1652,
-      "within10": 1766,
-      "within20": 1869,
-      "mape": 2.3949929639866463
+      "within5": 1736,
+      "within10": 1830,
+      "within20": 1882,
+      "mape": 1.724168349138438
     },
     "holdout8 ICX": {
       "loops": 1867,
-      "within5": 1442,
-      "within10": 1655,
-      "within20": 1834,
-      "mape": 3.167157933353855
+      "within5": 1525,
+      "within10": 1694,
+      "within20": 1833,
+      "mape": 2.8277086699507064
     },
     "holdout8 ZEN3": {
       "loops": 1956,
-      "within5": 1528,
-      "within10": 1700,
-      "within20": 1866,
-      "mape": 3.580253871441023
+      "within5": 1574,
+      "within10": 1749,
+      "within20": 1888,
+      "mape": 3.0351810519486064
     }
   }
 }
