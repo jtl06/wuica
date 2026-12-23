@@ -683,7 +683,7 @@ pub(crate) struct InstrInfo {
     pub microcode_extra_cycles: (i64, i64),
     /// `unsplitPairs`: the instruction has two issue slots, which are taken in the same cycle
     pub is_unsplit_pair: bool,
-    /// XCHG of two registers without a uop: they swap their renamed operands
+    /// XCHG of two registers without a uop: they swap their renamed operands (XCHG of a register with itself keeps its dependency)
     pub swaps_names: bool,
     /// the flags that the renamer writes for an instruction without a uop (KEY_NONE: none): `foldedFlagDelay` if it has a
     /// `folded_input_reg`, else `idiomWritesFlags`
@@ -1745,7 +1745,7 @@ impl Prep {
                 has_unqueued_uops: !config.queue_binding.is_empty() && has_unqueued_uops(config, list, instr),
                 is_unsplit_pair: config.unsplit_pairs && instr.retire_slots == 2 && instr.uops_ms == 0,
                 renamer_flags,
-                swaps_names: s.starts_with("XCHG (") && instr.uops == 0 && out_regs.len() == 2 && out_regs[0].0 != out_regs[1].0,
+                swaps_names: s.starts_with("XCHG (") && instr.uops == 0 && out_regs.len() == 2,
                 op_cache_two_slots: super::op_cache::takes_two_slots(list, instr),
                 op_cache_miss_fields: super::op_cache::fields(instr),
                 n_available_simple_decoders: instr.n_available_simple_decoders,
