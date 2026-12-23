@@ -88,27 +88,20 @@ count but names no bottleneck.
 | Intel Sandy Bridge to Rocket Lake (12 models) | uiCA | by the uiCA authors (see their paper); not re-measured here |
 | AMD Zen 3 (`ZEN3`), Ice Lake server (`ICX`), Alder Lake P-core (`ADL-P`) and E-core (`ADL-E`) | the fork [jtl06/uiCA](https://github.com/jtl06/uiCA), marked `prototype` | on one machine each, below |
 
-The prototype models are tested on a benchmark of 1,844 hot loops from 175 open-source libraries, each measured with
-performance counters. The libraries are split into a development set and a held-out set. Share of held-out loops predicted
-within 10 % of the measurement, averaged per library (scored at uiCA's default simulation window of 500 cycles):
+The prototype models are tested on hot loops from open-source libraries, each measured with performance counters. This is the
+share of loops predicted within 10 % of the measurement, averaged per library, on 986 loops from 77 libraries that the models
+were not developed with. They were scored once, after the current models (round 17) were finished:
 
-| Model | Measured on | Loops | wuica | llvm-mca 22 |
-|---|---|---:|---:|---:|
-| `ADL-P` | Core i7-12650H, P-core | 500 | 83 % | 41 % (`alderlake`) |
-| `ICX` | Xeon Gold 6314U | 579 | 77 % | 54 % (`icelake-server`) |
-| `ZEN3` | Ryzen 7 7735U, a Zen 3+ laptop chip | 558 | 72 % | 45 % (`znver3`) |
+| Model | Measured on | Loops | Within 10 % |
+|---|---|---:|---:|
+| `ADL-P` | Core i7-12650H, P-core | 768 | 95.4 % |
+| `ICX` | Xeon Gold 6314U | 912 | 94.5 % |
+| `ZEN3` | Ryzen 7 7735U, a Zen 3+ laptop chip | 816 | 85.7 % |
 
-The held-out loops are scored rarely, so that the models are not fitted to them: `ADL-P` and `ICX` after model round 11, `ZEN3`
-after round 12. The current models are those of round 17, which has its own held-out loops, from 77 other libraries: TODO-R17-HELDOUT
-(one row per model: loops, wuica). On the development loops, which the models were made with, they predict this share within
-10 % at wuica's default window of 1,000 cycles:
-
-| `ADL-P` | `ICX` | `ZEN3` | `ADL-E` |
-|---:|---:|---:|---:|
-| 96 % | 94 % | 87 % | 76 % |
+On an earlier set of such loops, llvm-mca 22 had 41 % (`alderlake`), 54 % (`icelake-server`) and 45 % (`znver3`) within 10 %.
 
 Expect less on other code: on random loops made after the rules, 91 % (`ADL-P`), 93 % (`ICX`) and 85 % (`ZEN3`) are within 10 %.
-`ADL-E` (the E-cores of the same Core i7-12650H) has no held-out result.
+`ADL-E` (the E-cores of the same Core i7-12650H) has no held-out result; it has 76 % of the loops it was made with.
 
 A load finds the store it reads from also when the two write the address differently, so chains through memory with a moving
 pointer or stack frame are predicted on these four models: `a[i+1] = a[i] + 1` takes 6.0 cycles on `ICX`, measured 6.6.

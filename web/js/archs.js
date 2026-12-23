@@ -27,18 +27,16 @@ export const DEFAULT_ARCH = 'SKL';
 export const GROUP_LABEL = 'by release date';
 export const PROTOTYPE = 'prototype';
 
-// The share of real hot loops predicted within 10% of the measured throughput, for the prototype models: the held-out "wuica"
-// rows of "Real hot loops" in docs/ACCURACY.md (tests-js/web_details.mjs checks that they agree). They were scored at uiCA's
-// window of 500 cycles; the page's default is 1,000 (sim-window.js; docs/ACCURACY.md, "The simulation window").
-// They are of older models: ZEN3 of round 12, ADL-P and ICX of round 11.
-// TODO-R17-HELDOUT: the held-out scores of round 17, together with the rows in docs/ACCURACY.md and the text in tests-js/web_details.mjs.
+// The share of real hot loops predicted within 10% of the measured throughput, for the prototype models: the held-out column
+// of the third set in "Real hot loops" of docs/ACCURACY.md (tests-js/web_details.mjs checks that they agree): the models of
+// round 17 at the page's default window of 1,000 cycles.
 export const ACCURACY_URL = 'https://github.com/jtl06/wuica/blob/main/docs/ACCURACY.md';
 export const ACCURACY = Object.freeze({
-  ZEN3: { real: 71.7 },
-  'ADL-P': { real: 82.8 },
-  ICX: { real: 77.1 },
+  ZEN3: { real: 85.7 },
+  'ADL-P': { real: 95.4 },
+  ICX: { real: 94.5 },
 });
-// "within 10% on 72% of real loops", or '' for a model without numbers
+// "within 10% on 86% of real loops", or '' for a model without numbers
 export function accuracyNote(key) {
   const a = ACCURACY[key];
   return a ? `within 10% on ${Math.round(a.real)}% of real loops` : '';

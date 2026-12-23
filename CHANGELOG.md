@@ -9,9 +9,9 @@ What changed for a user of the page, the npm package and the API. The model's hi
   at a limit that the models did not know change a lot: indexed operands and read-modify-writes in the Zen 3 renamer, its
   integer queues, the number of registers and of loads and stores in flight, loads that cannot be forwarded from a store, delays
   between vector units. A prefix sum on `ZEN3` goes from 1.27 to 1.00 cycles (measured 1.00). Of real loops that the models were
-  developed with, 87 % (`ZEN3`), 96 % (`ADL-P`) and 94 % (`ICX`) are now within 10 % of the measurement, from 77, 89 and 84 %;
-  TODO-R17-HELDOUT: the same for loops that they have not seen. `ADL-E` changes in a few loops, among
-  them those where POPCNT, LZCNT or TZCNT waited for its destination.
+  developed with, 87 % (`ZEN3`), 96 % (`ADL-P`) and 94 % (`ICX`) are now within 10 % of the measurement, from 77, 89 and 84 %.
+  On loops of 77 other libraries, scored once after the models were finished, it is 85.7 % (`ZEN3`), 95.4 % (`ADL-P`) and 94.5 %
+  (`ICX`). `ADL-E` changes in a few loops, among them those where POPCNT, LZCNT or TZCNT waited for its destination.
 - **Memory operands relative to RIP are compared by their real address on every CPU.** A store and a later load of one global variable
   now form a chain through memory although their displacements differ, and two variables whose displacements happen to be equal
   no longer do. None of the 7,925 loops of the accuracy test changes on the 12 models from uiCA.

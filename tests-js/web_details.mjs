@@ -120,21 +120,21 @@ const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
   check(await d.get(v3) === null && calls === 3, 'fetcher: mock responses are not analyzed');
 }
 
-// --- the accuracy numbers: the held-out "wuica" rows of "Real hot loops" in docs/ACCURACY.md --------------------------------
+// --- the accuracy numbers: the held-out column of the third set in docs/ACCURACY.md ---------------------------------------
 {
   const doc = fs.readFileSync(new URL('docs/ACCURACY.md', root), 'utf8');
-  const section = doc.slice(doc.indexOf('## Real hot loops'), doc.indexOf('## Policy and the accuracy gate'));
+  const third = doc.indexOf('**The third set**');
+  const section = doc.slice(third, doc.indexOf('Counting every held-out loop', third));
   const held = new Map(); // "ZEN3" -> the share within 10 %
   for (const line of section.split('\n')) {
     const cells = line.split('|').map((c) => c.trim());
-    if (cells.length === 7 && cells[1] === 'held out' && cells[3] === 'wuica') held.set(cells[2], parseFloat(cells[5]));
+    if (cells.length === 7 && /^\d+$/.test(cells[4])) held.set(cells[1], parseFloat(cells[5]));
   }
   for (const [k, a] of Object.entries(ACCURACY)) {
     check(held.get(k) === a.real, `accuracy ${k} as in docs/ACCURACY.md`, JSON.stringify([a, held.get(k)]));
   }
   check(held.size === Object.keys(ACCURACY).length && held.size === 3, 'accuracy: every model of the document', [...held.keys()].join());
-  // TODO-R17-HELDOUT: the 72% changes with the held-out scores of round 17 (web/js/archs.js)
-  check(accuracyNote('ZEN3') === `within 10% on ${Math.round(ACCURACY.ZEN3.real)}% of real loops` && accuracyNote('ZEN3') === 'within 10% on 72% of real loops' && accuracyNote('SKL') === '', 'accuracy note');
+  check(accuracyNote('ZEN3') === `within 10% on ${Math.round(ACCURACY.ZEN3.real)}% of real loops` && accuracyNote('ZEN3') === 'within 10% on 86% of real loops' && accuracyNote('SKL') === '', 'accuracy note');
 }
 
 // --- the examples on every CPU, with the details of the analyzer -----------------------------------------------------------

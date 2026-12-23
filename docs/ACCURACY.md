@@ -14,17 +14,17 @@ percentage error. All tools are compared on the same loops (those for which ever
 
 ## Real hot loops
 
-These are the numbers to judge the models by. The web page quotes the held-out "wuica" rows next to each prototype model. The
-benchmark is 1,844 hot loops from 175 open-source libraries (hashes, codecs, string functions, math kernels and more;
-hand-written intrinsics as well as auto-vectorized code), built in 11 configurations of gcc 15 and clang 22 from the x86-64
-baseline to x86-64-v4, and measured in place with performance counters on the three machines below. The libraries are split in
-two: a development part, which model rounds 11 to 17 worked from, and a held-out part. The held-out part was scored once for
-round 11, after that round was finished, and once again for round 12, under the same rule (tune on the development part, score
-the held-out part once after the model is frozen). The rows below are therefore those of older models: ZEN3 of round 12, ADL-P
-and ICX of round 11. For round 17 there is a third set of new libraries (below). Each share in the table is the share of loops
-predicted within 10 % of the measured cycles per iteration, at the loop's own alignment, averaged per library so that a library
-with many loops counts once. The held-out rows of wuica were scored at uiCA's default simulation window of 500 cycles, the
-development rows of wuica at wuica's default of 1,000 cycles.
+These are the numbers to judge the models by. The web page quotes the held-out column of the third set (below) next to each
+prototype model. The first two sets are 1,844 hot loops from 175 open-source libraries (hashes, codecs, string functions, math
+kernels and more; hand-written intrinsics as well as auto-vectorized code), built in 11 configurations of gcc 15 and clang 22
+from the x86-64 baseline to x86-64-v4, and measured in place with performance counters on the three machines below. The
+libraries are split in two: a development part, which model rounds 11 to 17 worked from, and a held-out part. The held-out part
+was scored once for round 11, after that round was finished, and once again for round 12, under the same rule (tune on the
+development part, score the held-out part once after the model is frozen). The rows below are therefore those of older models:
+ZEN3 of round 12, ADL-P and ICX of round 11. For round 17 there is a third set of new libraries (below). Each share in the table
+is the share of loops predicted within 10 % of the measured cycles per iteration, at the loop's own alignment, averaged per
+library so that a library with many loops counts once. The held-out rows of wuica were scored at uiCA's default simulation
+window of 500 cycles, the development rows of wuica at wuica's default of 1,000 cycles.
 
 | Split | Model | Tool | Loops | ≤10% |
 |---|---|---|---:|---:|
@@ -47,13 +47,22 @@ development rows of wuica at wuica's default of 1,000 cycles.
 The development rows of wuica are of round 17; ADL-E's is of round 16, which round 17 changes in a few instructions only.
 
 **The third set** has 1,895 loops of 149 other libraries, measured on the same machines in December 2026 and split in the same way
-([PORTING.md](PORTING.md#the-third-set-of-real-loops)). No model has been run on its held-out half.
+([PORTING.md](PORTING.md#the-third-set-of-real-loops)). Its held-out half was scored once, on December 23, 2026, after the models of
+round 17 were frozen; nothing in them was changed afterwards. All at the default window of 1,000 cycles.
 
 | Model | Development loops | Within 10 % | Held-out loops | Within 10 % |
 |---|---:|---:|---:|---:|
-| ADL-P | 719 | 97.5% | 768 | TODO-R17-HELDOUT |
-| ICX | 825 | 95.6% | 912 | TODO-R17-HELDOUT |
-| ZEN3 | 791 | 86.8% | 816 | TODO-R17-HELDOUT |
+| ADL-P | 719 | 97.5% | 768 | 95.4% |
+| ICX | 825 | 95.6% | 912 | 94.5% |
+| ZEN3 | 791 | 86.8% | 816 | 85.7% |
+
+Counting every held-out loop once instead of every library:
+
+| Model | Within 5 % | Within 10 % | Within 20 % | MAPE |
+|---|---:|---:|---:|---:|
+| ADL-P | 85.7% | 95.2% | 98.0% | 2.8% |
+| ICX | 79.9% | 94.2% | 98.6% | 3.1% |
+| ZEN3 | 70.0% | 85.3% | 95.0% | 5.0% |
 
 The accuracy gate checks the development column (`real_loops_expected.json`).
 
@@ -188,7 +197,8 @@ left out because their inner branches tested RSP, which real loops do not do and
 spread by more than 5 % are not counted (436).
 
 **Real loops.** The development halves of both sets, at 1,000 cycles, are in "Real hot loops" above. The rules were chosen with
-these loops in view, so the gain there is not a test. The held-out half of the third set is the test of this round (TODO-R17-HELDOUT).
+these loops in view, so the gain there is not a test. The held-out half of the third set is the test of this round:
+85.7 % (ZEN3), 95.4 % (ADL-P) and 94.5 % (ICX), 1 to 2 points below its development half.
 
 **The random sets of the accuracy gate**, at 500 cycles. Of the 21 dogfood loops on ZEN3, 19 are within 10 % (MAPE 3.8 %).
 

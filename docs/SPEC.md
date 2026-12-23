@@ -118,11 +118,11 @@ the instance, instantiates the module again and reloads the tables (`docs/WASM-A
 | `fixtures/decode_fixtures*.jsonl.gz` (in git) and `fixtures/generated/*.jsonl.gz` (not in git; 1.4 GB uncompressed for the simulation set) | What the reference computes at each boundary | `tools/export_decode_fixtures.py`, `tools/export_fixtures.py`, `tools/export_all.sh` |
 
 `data/` and `fixtures/generated/` are generated locally and not committed (`.gitignore`). CI downloads them, with the
-assembler and llvm-mca modules, from a GitHub pre-release named in `ci/data-asset.txt` (`ci-data-v14`) and checks them by
+assembler and llvm-mca modules, from a GitHub pre-release named in `ci/data-asset.txt` (`ci-data-v15`) and checks them by
 sha256. The tables are derived from uops.info data via uiCA and generated locally; the repository does not state a license
 for them.
-The reference commit whose model and data are shipped is recorded once, in `ci/data-asset.txt` (`uica_commit=cc1d425
-(addr-match)`), and reported by `wuica --version -json` and `GET /api/version`.
+The reference commit whose model and data are shipped is recorded once, in `ci/data-asset.txt` (`uica_commit=934dd19
+(improve-r17)`), and reported by `wuica --version -json` and `GET /api/version`.
 
 ### 4.5 Threads and workers
 

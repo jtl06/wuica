@@ -554,7 +554,7 @@ round 17 and 7 % on SKL (WebAssembly on the development Mac, 328 blocks of the c
 
 ## The reference
 
-The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA) at commit `934dd19` (branch `r17-final`), the
+The reference is [jtl06/uiCA](https://github.com/jtl06/uiCA) at commit `934dd19` (branch `improve-r17`), the
 finished model of round 17 (`docs/DESIGN.md`, "Model round 17"). It stands on `912906a` (branch `r17-all-ref`), the first part
 of the round: the merge `6925a99` of `r17-zen3`, `r17-adlp` (`55cce5a`) and `r17-icx` (`e528743`), the parameter `gprReadPorts`
 and the merged rule for unread destinations. That part stands on branch `addr-match` (commit `cc1d425`; worktree
@@ -681,8 +681,8 @@ ADL-E and ICX differ:
 
 (changed cases; the new ones below are not counted)
 The four new blocks of the extra set, `x_r17_bytes.s`, `x_r17_blocks.s`, `x_r17_code.s` and `x_r17_loaded.s` (stores), add 400
-instruction-object, 720 simulation and 48 decoder cases. CI needs the new files as a data asset, which is not made yet: `ci/data-asset.txt`
-still names round 16's.
+instruction-object, 720 simulation and 48 decoder cases. CI needs these files as the data asset `ci-data-v15`
+(`ci/data-asset.txt`).
 
 Round 16's sets were exported from the fork's `addr-match` (`cc1d425`) on the reference machine with `/data/projects/wuica-r16/export_r16.sh`
 (`PYTHONHASHSEED=0`) into `/data/projects/wuica-r16/r16` (`data/`, `fix/`, the accuracy table in `/data/projects/wuica-r16/acc`, the
@@ -1010,7 +1010,7 @@ licenses.
   gathered. The split is by library, from a hash of the names: 72 development, 77 held out.
 - **Two halves in one file.** `crates/wuica/tests/accuracy_gate.rs` reads only the development half (909 loops: 791 ZEN3, 719
   ADL-P, 825 ICX). The held-out half (986: 816, 768, 912) is predicted only with `WUICA_HELDOUT=1`, once for a finished model
-  and on the owner's word. No tool, test or person looks at its loops otherwise, not even at single predictions.
+  and on the owner's word: so far for round 17, on 2026-12-23 (docs/ACCURACY.md). No tool, test or person looks at its loops otherwise, not even at single predictions.
 - **The reference cycles** are the median of nine runs in separate processes, each from seven lengths of the loop, with clean
   upper halves of the vector registers before each call and at least 1,024 instructions in the shorter call. A value is dropped
   if fewer than seven of the nine lie within 5 % of the median (42 of 4,873). The rule was written before the full measurement
