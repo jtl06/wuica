@@ -233,7 +233,7 @@ test('11. a chain through memory (store to load) that sets the throughput is nam
   for (const archs of ['SKL,ZEN3', 'ZEN3,SKL']) {
     const t = run([fx('memchain.s'), '-arch', archs]).out;
     assert.match(t, /^SKL +Skylake +2015 +6\.00 +- \(memory chain \[rsp\+0x8\] 6\.00\)$/m);
-    assert.match(t, /^ZEN3 +AMD Zen 3 +2020 +1\.00 +Dependencies, Ports +\[prototype\]$/m);
+    assert.match(t, /^ZEN3 +AMD Zen 3 +2020 +1\.00 +Dependencies, Scheduling +\[prototype\]$/m);
     const rows = JSON.parse(run([fx('memchain.s'), '-arch', archs, '-json']).out).results;
     assert.deepEqual(rows.map((x) => [x.arch, x.memoryChains?.[0].address]), archs === 'SKL,ZEN3' ? [['SKL', '[rsp+0x8]'], ['ZEN3', undefined]] : [['ZEN3', undefined], ['SKL', '[rsp+0x8]']]);
   }

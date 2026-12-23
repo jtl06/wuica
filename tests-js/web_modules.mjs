@@ -26,7 +26,8 @@ function checkShape(r, what) {
   check(typeof r.arch === 'string' && typeof r.tp === 'number' && ['loop', 'unroll'].includes(r.mode) && Number.isInteger(r.decodeErrors), `${what}: head`);
   check(Array.isArray(r.bottlenecks) && r.bottlenecks.every((b) => typeof b === 'string'), `${what}: bottlenecks`);
   check(Array.isArray(r.limits) && r.limits.length > 0 && r.limits.every((l) => typeof l.name === 'string' && typeof l.tp === 'number'), `${what}: limits`);
-  check(r.bottlenecks.every((b) => r.limits.some((l) => l.name === b)), `${what}: bottlenecks are limits`);
+  // (Divider and Scheduling have no limit of their own: docs/WASM-API.md)
+  check(r.bottlenecks.every((b) => b === 'Divider' || b === 'Scheduling' || r.limits.some((l) => l.name === b)), `${what}: bottlenecks are limits`);
   check(Array.isArray(r.columns) && new Set(r.columns).size === r.columns.length && r.columns.slice(0, 6).join() === 'MITE,MS,DSB,LSD,Issued,Exec.', `${what}: columns`);
   for (const x of r.rows) {
     check(kinds.includes(x.kind) && typeof x.label === 'string' && ['', 'M', 'J', 'X'].includes(x.notes), `${what}: row ${x.label}`);
