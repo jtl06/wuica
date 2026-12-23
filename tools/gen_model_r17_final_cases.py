@@ -460,8 +460,8 @@ rule('joined', 'ZEN3 ADL-P ICX', {}, {
    'no_width_banks': ('mov al, [rdi]; rep stosb', None), 'no_width_bank2': 'mov al, [rdi]; stosb; add rbx, rax; sub rdi, 1', 'xsave_blocked': ('xsave [rdi]; vmaskmovdqu xmm0, xmm1; vmaskmovpd [rdi], ymm0, ymm0', None),
    'movbe_folded': 'lea rax, [rdx-1]; movbe [rsi], rax; xor edx, edx; nop; xor rdx, [rsi]', 'movbe_div': ('div qword ptr [rsi]; lea rax, [rdx-1]; movbe [rsi], rax', None),
    'sync_fast_add': ('push 1; vaddps ymm3, ymm0, [rsp+0x40]; xchg rsp, rsp', None), 'sync_fast_add2': 'add rsp, [rdi+0x130]; push 4; vaddps ymm3, ymm0, [rsp+0x40]',
-   'odd_two_entries': 'movabs r8, 0x123456789a; movzx eax, bl; add rax, rbx; add rsi, 8; vmovdqu ymm0, [rsi]; pand xmm0, xmm1; rcl byte ptr [rbx], 1',
-   'odd_one_entry': 'mov r8d, 0x1234; movzx eax, bl; add rax, rbx; add rsi, 8; vmovdqu ymm0, [rsi]; pand xmm0, xmm1; rcl byte ptr [rbx], 1',
+   'odd_two_entries': 'movabs r9, 0x77665544332211; movzx eax, bl; nop; sha1msg2 xmm0, xmm1; rcl byte ptr [rbx], 1', 'odd_two_entries2': 'movabs r9, 0x77665544332211; movzx eax, bl; mov rax, [rsi]; sha256msg1 xmm0, xmm1; rcl byte ptr [rbx], 1',
+   'odd_one_entry': 'mov r9d, 0x1234; movzx eax, bl; nop; sha1msg2 xmm0, xmm1; rcl byte ptr [rbx], 1',
    'xchg_address': 'mov [rsi], cl; xchg rsi, rsi; mov eax, [rsi]; mov [rsi-8], rdx; mov ecx, [rsi-2]', 'xchg_two': 'mov [rsi], cl; xchg rsi, rdi; mov [rdi+4], eax; mov rdx, [rdi]; add rdi, 1',
    'mmx_moves': 'movq mm1, rax; movq mm2, rbx; movd mm3, ecx; pinsrw mm4, edx, 1; movq xmm1, r8', 'mmx_regs': 'sqrtpd xmm0, xmm0; ' + seq(24, lambda i: 'paddd mm%d, mm%d' % (i % 8, (i + 1) % 8)),
 }, near={'ZEN3': [{'vecRegFileSize': 40}]})
