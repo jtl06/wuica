@@ -1079,7 +1079,7 @@ fn moves_gpr_to_vec(list: &InstrList, instr: &Instr) -> bool {
     starts_with_one_of(&instr.instr_str, &["MOVD ", "MOVQ ", "PINSR", "CVTSI2S"])
         && any_gpr(list, &instr.input_reg_operands)
         && !any_gpr(list, &instr.output_reg_operands)
-        && !instr.instr_str.contains("(M")
+        && instr.input_mem_operands.is_empty()
 }
 
 /// [`InstrInfo::has_unqueued_uops`]
