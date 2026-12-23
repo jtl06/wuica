@@ -461,6 +461,10 @@ rule('joined', 'ZEN3 ADL-P ICX', {}, {
    'xchg_address': 'mov [rsi], cl; xchg rsi, rsi; mov eax, [rsi]; mov [rsi-8], rdx; mov ecx, [rsi-2]', 'xchg_two': 'mov [rsi], cl; xchg rsi, rdi; mov [rdi+4], eax; mov rdx, [rdi]; add rdi, 1',
    'mmx_moves': 'movq mm1, rax; movq mm2, rbx; movd mm3, ecx; pinsrw mm4, edx, 1; movq xmm1, r8', 'mmx_regs': 'sqrtpd xmm0, xmm0; ' + seq(24, lambda i: 'paddd mm%d, mm%d' % (i % 8, (i + 1) % 8)),
 }, near={'ZEN3': [{'vecRegFileSize': 40}]})
+# (both comparisons find the same store, with other distances: for F33-same-store of tools/r16_breaks)
+rule('same_store', 'ADL-E', {}, {
+   'push_between': 'mov [rsp+r8*8+64], rax; push dx; add [rsp+r8*8+66], ecx; mov eax, [rsp+r8*8+66]; add rsp, 2', 'push_rmw': 'mov [rsp+r8*8+64], rax; push dx; add [rsp+r8*8+66], ecx; add rsp, 2; add rax, rcx',
+})
 rule('scatter', 'ICX', {}, {n: 'kxnorw k1, k1, k1; ' + s + '; ' + seq(k, lambda i: 'vmovdqu64 zmm%d, [rdi+%d]' % (i % 8 + 16, 64 * i)) for k in (8, 14) for n, s in (
    ('dd_%d' % k, 'vpscatterdd [rsi+zmm1*4]{k1}, zmm2'), ('dq_%d' % k, 'vpscatterdq [rsi+ymm1*4]{k1}, zmm2'), ('qps_%d' % k, 'vscatterqps [rsi+ymm1*4]{k1}, xmm2'))}, near=[{'accessBudget': [900, 5000]}])
 
