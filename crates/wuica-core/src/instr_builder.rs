@@ -510,7 +510,9 @@ fn split_load_patterns(instructions: &mut [Instr], operands: &[Operand], before:
         for &op in &instr.input_mem_operands {
             let m = mem_addr_of(operands, op);
             let size = mem_width(&instr.instr_str).unwrap_or(0).div_euclid(8);
-            if size < 2 || ["PUSH", "POP", "LEA", "PREFETCH", "NOP"].iter().any(|p| instr.instr_str.starts_with(p)) {
+            if size < 2
+                || (["PUSH", "POP", "LEA", "PREFETCH", "NOP"].iter().any(|p| instr.instr_str.starts_with(p)) && !instr.instr_str.starts_with("POPCNT"))
+            {
                 continue;
             }
             let mut regs: Vec<(String, i64)> = Vec::new();
