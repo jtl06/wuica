@@ -109,7 +109,10 @@ try {
     // extension it lacks) shows only its reason: no bottleneck, no limits
     const struck = !!cannotRun(want, { arch: c.arch });
     check(struck ? r.bn === '' && /not a result/.test(r.caveat) : r.bn === want.bottlenecks.join(', ') || (want.bottlenecks.length === 0 && r.bn === ''), `${where}: the bottlenecks`, JSON.stringify([struck, want.bottlenecks, r.bn]));
-    check(JSON.stringify(r.limits) === JSON.stringify(struck ? [] : want.limits.map((l) => `${l.name}=${Number(l.tp).toFixed(2)}`)), `${where}: the limits`, JSON.stringify([struck, want.limits, r.limits]));
+    // uiCA's limits as they are, in order; and the divider (which uiCA does not list) with the total of its column
+    const col = want.columns.indexOf('Div'), div = col < 0 ? 0 : want.rows.reduce((t, x) => t + (Number(x.values[col]) || 0), 0);
+    check(JSON.stringify(r.limits.filter((l) => !/^Divider=/.test(l))) === JSON.stringify(struck ? [] : want.limits.map((l) => `${l.name}=${Number(l.tp).toFixed(2)}`)), `${where}: the limits`, JSON.stringify([struck, want.limits, r.limits]));
+    check(r.limits.filter((l) => /^Divider=/.test(l)).join() === (struck || !(div > 0) ? '' : `Divider=${div.toFixed(2)}`), `${where}: the divider among the limits`, JSON.stringify([struck, div, r.limits]));
     check((want.decodeErrors > 0) === /undecodable position/.test(r.caveat), `${where}: the decode-error warning`, JSON.stringify([want.decodeErrors, r.caveat]));
   }
   console.log(`page: ${pcases.length} cases through the controls`);
