@@ -761,8 +761,8 @@ impl<'a> Sim<'a> {
         while i < stores.len() {
             let sb = &self.rn.sbes[stores[i].0 as usize];
             stores[i].2 = sb.width.unwrap_or(0) / 8;
-            // (a store that has left the buffer long ago is in the cache)
-            if self.rn.write_buffer.entry(sb.buffer_entry).is_some_and(|b| b.enters + 32 < self.regs.clock) {
+            // (a store that has left the buffer long ago is in the cache; `regs.clock` is the cycle before this one)
+            if self.rn.write_buffer.entry(sb.buffer_entry).is_some_and(|b| b.enters + 32 <= self.regs.clock) {
                 stores.swap_remove(i);
                 continue;
             }
