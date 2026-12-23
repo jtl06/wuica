@@ -385,6 +385,9 @@ fieldset.opt > label { clear: both; padding-left: 1.5ch; }
 .limits .name { color: var(--description); }
 .limits .val { font-variant-numeric: tabular-nums; }
 .limits .gauge { display: block; width: 3.5rem; height: 0.55em; background: var(--border); }
+.limits.many { column-gap: 1.25ch; } /* (six or seven: still one line at 1440 px) */
+.limits.many .lim { gap: 0.5ch; }
+.limits.many .gauge { width: 1.25rem; }
 .limits .gauge > span { display: block; height: 100%; background: rgb(var(--accent-rgb) / 0.45); }
 .limits .is-bottleneck .name, .limits .is-bottleneck .val { color: var(--heading); }
 .limits .is-bottleneck .gauge > span { background: var(--accent); }
@@ -564,8 +567,8 @@ th .cmp-copy { float: right; margin: 0; padding: 0 0 0 1rem; font-weight: normal
 #more > .row > .label,
 #more > .row > .field > details[open] > summary { display: none; }
 
-/* the chain: one line (the whole chain is in the row's tooltip; its length is the Dependencies limit) */
-.ins-chain-row > .field { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the reason: one line (a chain is shortened to fit, the whole one is in its tooltip) */
+.ins-reason-row > .field { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ic-ins { overflow-wrap: anywhere; } /* (the instruction card: the whole instruction, also where the table cuts it) */
 
 /* ---- the limitations: one paragraph ------------------------------------------------------------------------- */

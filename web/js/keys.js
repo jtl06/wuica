@@ -2,7 +2,7 @@
 // footer); everything else is done through the page as a click would do it: a row is selected by a click on it
 // (trace-link.js and the instruction card, icard.js, react as to a click: the trace opens too), a tab of the result is
 // picked by a click on it (the digits, in the tabs' order: workspace.js), A–B by its radio button. j/k: the next/previous row; n/p: the rows the bound view shades for its resource,
-// hottest first (else the critical chain's rows).
+// hottest first (else the rows behind the line under the limits: insight-view.js).
 // The table (KEYS) and the decision (actionFor, typing) are plain data and functions, testable without a DOM
 // (tests-js/web_keys.mjs); the browser side is tests-js/web_keys_browser.mjs.
 //
@@ -100,10 +100,10 @@ export function createKeys(env = {}) {
     const cur = current();
     select(cur < 0 ? (dir > 0 ? 0 : n - 1) : Math.max(0, Math.min(n - 1, cur + dir)));
   }
-  // the rows the bound view shades (its selected resource; the shade's --bd is the share), hottest first; else the
-  // critical chain's, in table order
+  // the rows the bound view shades (its selected resource; the shade's --bd is the share), hottest first; else those
+  // behind the reason line (insight-view.js): its chain's, in table order, or the ports', the divider's, hottest first
   function hot(dir) {
-    const items = vr()?.data.hot ?? [], chain = vr()?.data.chain ?? [];
+    const data = vr()?.data ?? {}, items = data.hot?.length ? data.hot : data.reason ?? [], chain = data.chain ?? [];
     const row = stepIn(items.length ? hotOrder(items) : chain, current(), dir);
     if (row >= 0) select(row);
   }

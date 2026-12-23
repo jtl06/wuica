@@ -1,4 +1,5 @@
-// The insight views on the result: the critical dependency chain (a line under the limits, a marker on its rows) and
+// The insight views on the result: the reason line under the limits (reason.js: the ports, the divider, the critical
+// dependency chain, ... by the limit that is named; the chain also marks its rows) and
 // the cost column (the cycles/iteration each instruction adds: with it minus without it). They decorate the result after render.js has drawn
 // it (app.js calls decorate() after renderResult): the table's rows are the response's rows, by index (vrows.js: a long
 // table draws the rows near the view); the chain's marks and the cost column are a decorator of its rows.
@@ -10,14 +11,15 @@ import { h } from './render.js';
 import { makeRequest } from './engine.js';
 import { summarize, ResultCache, latestWins } from './compare.js';
 import { chainInfo, chainTitle, costUnits, costJobs, costCells, costKey, VARIANTS } from './insight.js';
+import { reasonKinds, reasonParts, needsDetails, fitChain } from './reason.js';
 
 const DELAY = 100;        // ms after a result before the cost column starts
 const BUDGET_MS = 2000;   // more (estimated) waits for a click
-const MAX_STEPS = 8;      // instructions shown in the chain line
+const DETAILS_MS = 1000;  // an analysis longer than this is not run again for the reason line's details
 const isCancel = (e) => e?.name === 'CancelledError';
 const yieldToPage = () => new Promise((r) => setTimeout(r, 0));
 
-// env: { engine(), pool() (the worker pool or null), onToggle() (the cost toggle or variant changed: the URL keeps them) }
+// env: { engine(), details() (details.js), config(arch), work(view), pool() (the worker pool or null), onToggle() (the cost toggle or variant changed: the URL keeps them) }
 export function createInsight(env) {
   const cache = new ResultCache();
   const open = { cost: false, nop: false };
@@ -43,29 +45,103 @@ export function createInsight(env) {
   };
   const setState = (s) => { if (root) root.dataset.cost = s; };
 
-  // ---- chain ----------------------------------------------------------------------------------------------------------
+  // ---- the reason line ------------------------------------------------------------------------------------------------
 
-  function chainRow(r, info) {
-    const shown = info.steps.slice(0, MAX_STEPS);
-    const parts = [];
-    for (const s of shown) {
-      parts.push(h('span', { class: 'ins-step', text: s.label }), ' ',
-        h('span', { class: 'ins-arrow', title: `${s.operand}, ${s.latency} cycle${s.latency === 1 ? '' : 's'}${s.iterations > 1 ? `, ${s.iterations} iterations later` : s.iterations ? ', into the next iteration' : ''}`, text: s.arrow }), ' ');
+  let reason = null;            // the line of the shown result: {field, kinds, chain (its part, fitted to the width), width}
+  let detailsTimer = 0, listening = false;
+  const fits = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (reason?.chain && reason.field.clientWidth !== reason.width) fitReason(); }) : null;
+
+  const arrowTitle = (s) => `${s.operand}, ${s.latency} cycle${s.latency === 1 ? '' : 's'}${s.iterations > 1 ? `, ${s.iterations} iterations later` : s.iterations ? ', into the next iteration' : ''}`;
+  function chainNodes({ items, total }) {
+    const out = [];
+    for (const x of items) {
+      if (x.gap) { out.push(h('span', { class: 'hint', text: '…' }), ' ', h('span', { class: 'ins-arrow', text: '→' }), ' '); continue; }
+      out.push(h('span', { class: 'ins-step', title: x.text === x.step.label ? null : x.step.label, text: x.text }),
+        x.latency === undefined ? null : h('span', { class: x.slow ? 'ins-lat slow' : 'ins-lat', text: ` ${x.latency}` }), ' ',
+        h('span', { class: 'ins-arrow', title: arrowTitle(x.step), text: x.step.arrow }), ' ');
     }
-    if (info.steps.length > shown.length) parts.push(h('span', { class: 'hint', text: `… +${info.steps.length - shown.length} ` }));
-    // (one line: its length is the Dependencies limit; the whole chain and its length are in the tooltip)
-    const length = `${info.ratio.toFixed(2)} cycles/iteration${info.iterations > 1 ? ` (over ${info.iterations} iterations)` : ''}`;
-    return h('div', { class: 'row ins ins-chain-row', title: `${length}; → same iteration · ↻ a later iteration\n\n${info.text}` },
-      h('div', { class: 'label', text: 'chain' }),
-      h('div', { class: 'field' }, h('span', { class: 'ins-chain' }, parts)));
+    // (the last step left out: the arrow back to the first one is the line's end)
+    if (items.at(-1)?.gap) out.splice(-2, 1, h('span', { class: 'ins-arrow', text: '↻' }));
+    if (total) out.push(total.trim());
+    return out;
+  }
+  // the chain in the width the line has: in characters first, then as measured (a glyph can be wider than the font's)
+  function fitReason() {
+    const { field, chain, before } = reason;
+    reason.width = field.clientWidth;
+    const probe = h('span', { text: '0'.repeat(20) });
+    field.append(probe);
+    const ch = probe.getBoundingClientRect().width / 20;
+    probe.remove();
+    let cols = reason.width > 0 && ch > 0 ? Math.floor(reason.width / ch) - before : Infinity;
+    for (let i = 0; i < 6; i++, cols -= 3) {
+      chain.box.replaceChildren(...chainNodes(fitChain(chain.part.chain, cols)).filter(Boolean));
+      if (!(field.scrollWidth > field.clientWidth) || cols < 12) break;
+    }
   }
 
-  function markChain(t, r, info) {
+  // fills the line (its place is kept while the details are on their way); null: nothing to say
+  function paintReason() {
+    if (!reason) return;
+    const v = view, r = v.response;
+    const d = env.details?.();
+    const had = d?.peek(v);
+    const waits = needsDetails(reason.kinds) && had === undefined && !reason.gaveUp;
+    const parts = reasonParts(r, { details: had ?? null, pending: waits, config: env.config?.(v.archKey) ?? null, work: env.work?.(v) ?? 1, kinds: reason.kinds });
+    if (!parts.length) { reason.row.remove(); reason = null; return; }
+    const { row, label, field } = reason;
+    label.textContent = parts[0].label;
+    row.dataset.reason = parts.map((p) => p.kind).join(',');
+    row.classList.toggle('ins-chain-row', parts.some((p) => p.chain));
+    reason.chain = null;
+    let before = 0; // the characters before the chain
+    field.replaceChildren(...parts.map((p, k) => {
+      const lead = k ? [' · ', h('span', { class: 'k', text: p.label }), ' '] : [];
+      before += k ? p.label.length + 4 : 0;
+      const box = h('span', { class: p.chain ? 'ins-chain' : `ins-why${p.warn ? ' caveat' : ''}${p.pending ? ' hint' : ''}`, title: p.title },
+        p.code ? h('span', { class: 'ins-step', text: p.code }) : null, p.code ? ' ' : null, p.text ?? null);
+      if (p.chain) reason.chain = { part: p, box }; else before += box.textContent.length;
+      return h('span', { class: 'ins-part' }, lead, box);
+    }));
+    reason.before = before;
+    if (reason.chain) fitReason();
+    // n and p (keys.js): the chain's rows, else those behind the first part
+    if (table?.vr) {
+      const steps = reason.chain && [...new Set(reason.chain.part.chain.steps.map((s) => s.row))].sort((a, b) => a - b);
+      table.vr.data.chain = steps ?? [];
+      table.vr.data.reason = steps ? [] : parts.find((p) => p.rows.length)?.rows ?? [];
+    }
+    if (waits) fetchDetails(v, d);
+  }
+
+  // (after the pause of the cost column: while results follow each other, no analysis is added to each)
+  function fetchDetails(v, d) {
+    clearTimeout(detailsTimer);
+    const current = () => view === v && reason?.view === v;
+    const giveUp = () => { if (current()) { reason.gaveUp = true; paintReason(); } };
+    if (!d || v.response.mock || (v.elapsedMs ?? 0) > DETAILS_MS) { reason.gaveUp = true; paintReason(); return; }
+    if (!listening) { listening = true; d.onLoad((x) => { if (reason?.view === x && view === x) paintReason(); }); }
+    detailsTimer = setTimeout(() => { if (current()) d.get(v).then((x) => { if (!x) giveUp(); }); }, DELAY);
+  }
+
+  function addReason(r) {
+    const field = h('div', { class: 'field' }), label = h('div', { class: 'label' });
+    const row = h('div', { class: 'row ins ins-reason-row' }, label, field);
+    const after = root.querySelector('.limits')?.closest('.row');
+    if (after) after.after(row); else table.closest('.row')?.before(row);
+    reason = { view, row, label, field, kinds: reasonKinds(r), chain: null, before: 0, width: 0, gaveUp: false };
+    fits?.disconnect();
+    fits?.observe(field);
+    paintReason();
+  }
+
+  // ---- the chain's marks ----------------------------------------------------------------------------------------------
+
+  function markChain(info) {
     chainRows = new Map();
     chainOf = info;
     // (a title has every line of the chain: made for the rows drawn, not for each row of a chain of thousands)
     for (const [row, list] of info.onChain) chainRows.set(row, { text: `← ${[...new Set(list.map((m) => m.operand))].join(', ')}`, title: null });
-    if (t.vr) t.vr.data.chain = [...chainRows.keys()].sort((a, b) => a - b); // (keys.js: n and p)
   }
 
   // the decorator of the table's rows: the chain's marks and the cost column's cell
@@ -226,7 +302,8 @@ export function createInsight(env) {
     for (const e of root.querySelectorAll('.ins')) e.remove(); // (the chain line, the header's and footer's cells, the tools)
     chainRows = null;
     costCol = null;
-    if (table?.vr) { table.vr.data.chain = []; table.vr.repaint('ins'); }
+    reason = null;
+    if (table?.vr) { table.vr.data.chain = []; table.vr.data.reason = []; table.vr.repaint('ins'); }
     tools = null;
   }
 
@@ -237,17 +314,15 @@ export function createInsight(env) {
     const t = root.querySelector('table.uops');
     if (t !== table) { chainRows = null; costCol = null; }
     table = t;
-    if (!r || r.error || !Array.isArray(r.rows) || !table) { job = null; setState('off'); return; }
+    if (!r || r.error || !Array.isArray(r.rows) || !table) { job = null; reason = null; setState('off'); return; }
     clean();
     table.vr?.decorate('ins', paintRow);
 
-    // (no chain for a result its CPU cannot run: v.invalid, caveats.js cannotRun: its rows are not that code)
-    const info = v.invalid ? null : chainInfo(r);
-    if (info) {
-      const after = root.querySelector('.limits')?.closest('.row');
-      const row = chainRow(r, info);
-      if (after) after.after(row); else table.closest('.row')?.before(row);
-      if (r.bottlenecks.includes('Dependencies')) { markChain(table, r, info); table.vr?.repaint('ins'); }
+    // (no reason for a result its CPU cannot run: v.invalid, caveats.js cannotRun: its rows are not that code)
+    if (!v.invalid) {
+      addReason(r);
+      const info = reason?.kinds.includes('Dependencies') ? chainInfo(r) : null;
+      if (info) { markChain(info); table.vr?.repaint('ins'); }
     }
 
     const cu = r.mock ? { ok: false, reason: 'not with mock data' } : costUnits(r, v.hex);

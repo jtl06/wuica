@@ -29,6 +29,7 @@ export function createViews(env) {
   const parts = [bound, srcmap, whatif, codemap, deps, mca, createExport({ work: env.work }), icard];
   let last = null; // [root, view] of the last decoration
   return {
+    details,
     decorate(root, view) { last = [root, view]; for (const p of parts) p.decorate(root, view); },
     // the source of an import arrived after the result was drawn
     refreshSource() { if (last) srcmap.decorate(...last); },

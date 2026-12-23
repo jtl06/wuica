@@ -168,6 +168,9 @@ let abSide = state.abSide === 'b' ? 'b' : 'a'; // (state.abSide: in the URL)
 const insight = createInsight({
   engine: () => engine,
   pool: () => getPool(),
+  details: () => views?.details ?? null, // (shared with the bound view: one more analysis per result at most)
+  config: (arch) => uarch?.configs?.[arch] ?? null,
+  work: () => state.aWork,
   onToggle: () => { const o = insight.open(); state.cost = o.cost; state.costNop = o.cost && o.nop; syncUrl(true); },
 });
 let pastedSource = null; // the .loc lines of pasted assembly (asm-regions.js), bound to its bytes

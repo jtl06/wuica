@@ -1,6 +1,6 @@
 // Builds the result view. All text goes in through textContent: responses, fragments and diagnostics are data.
 
-import { columnKind, limitsOf, largestLimit, memoryChains, memoryChainName, memoryChainText, failedForwards, failedForwardName } from './bound-core.js';
+import { boundModel, columnKind, limitsOf, largestLimit, memoryChains, memoryChainName, memoryChainText, failedForwards, failedForwardName } from './bound-core.js';
 import { caveats, noDataText, NO_DATA_TITLE } from './caveats.js';
 import { formatListing } from './listing.js';
 import { accuracyNote } from './archs.js';
@@ -110,13 +110,15 @@ export const cyc = (v) => { const a = Math.abs(v); return a !== 0 && a < 0.1 ? v
 function limitsView(r, w = 1) {
   const lims = limitsOf(r); // (uiCA's, and the divider)
   const max = Math.max(r.tp || 0, ...lims.map((l) => l.tp || 0), 1e-9);
-  const box = h('ul', { class: 'limits' });
+  const next = r.bottlenecks.length ? boundModel(r)?.next ?? null : null; // (after the named one; with none, there is no "next")
+  const box = h('ul', { class: lims.length + (next ? 1 : 0) > 5 ? 'limits many' : 'limits' });
   for (const l of lims) {
     const hot = r.bottlenecks.includes(l.name) ? ' is-bottleneck' : '';
     const gauge = h('span', { class: 'gauge', 'aria-hidden': 'true' }, h('span'));
     gauge.firstChild.style.width = `${Math.min(100, (100 * l.tp) / max).toFixed(1)}%`;
     box.append(h('li', { class: 'lim' + hot, title: `${Number(l.tp).toFixed(2)} cycles/iteration${w > 1 ? ` (${cyc(l.tp / w)} per element)` : ''} ${l.name === 'Divider' ? 'the divider is busy (the Div column)' : `if ${l.name} were the only bottleneck`}` },
-      h('span', { class: 'name', text: l.name }), ' ', h('span', { class: 'val', text: cyc(Number(l.tp) / w) }), gauge));
+      h('span', { class: 'name', text: l.name }), ' ', h('span', { class: 'val', text: cyc(Number(l.tp) / w) }), gauge,
+      l.name === next?.name ? h('span', { class: 'hint next', title: `without ${r.bottlenecks.join(', ')}, at best ${next.tp.toFixed(2)} cycles/iteration (the next limit): up to ${next.speedup.toFixed(2)}× faster`, text: `next, ≤×${next.speedup.toFixed(1)}` }) : null));
   }
   return box;
 }

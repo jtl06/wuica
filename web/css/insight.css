@@ -1,7 +1,11 @@
 /* The insight views on the result (js/insight-view.js): the critical dependency chain and the cost column. */
 
-/* the chain: a line under the limits, and a marker on its rows in the uop table */
-.ins-chain-row .field { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.5ch; }
+/* the reason: a line under the limits (reason.js); the chain also marks its rows in the uop table */
+.ins-why { color: var(--description); }
+.ins-why.caveat { color: var(--caveat); }
+.ins-why > .ins-step { color: var(--code); }
+.ins-part > .k { color: var(--accent); }
+.ins-lat.slow { color: var(--heading); }
 .ins-chain { color: var(--description); }
 .ins-chain .ins-step { color: var(--code); }
 .ins-chain .ins-arrow { color: var(--date); cursor: help; }
