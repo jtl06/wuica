@@ -9,16 +9,17 @@ import { parseRange, rangeName } from './web/loop-find.js';
 import { whatIfPerElement, whatIfText } from './web/whatif-core.js';
 import { diffAnalyses, diffMarkdown, diffText } from './web/block-diff.js';
 import { largestLimit, memoryChainName, memoryChainText } from './web/bound-core.js';
-import { inductionSteps } from './web/steps.js';
+import { inductionSteps, ratioText, stepText } from './web/steps.js';
+import { diffAll, diffAllText, diffAllMarkdown, checkAll, checkPair } from './diff-all.js';
 
 export const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 export const USAGE = `Usage: wuica [options] [FILE | - | HEX]
        wuica diff [options] A B     two blocks (files, - or hex) on one CPU: throughput, bottlenecks, ports, instructions
-                                    changed; -per N or -per A,B (per element), -md, -json, -arch NAME, -loop, the options
+                                    changed; -per N or -per A,B (per element), -md, -json, -arch NAME, -loop (all: a row
+                                    per function), -max-slowdown 5% (exit status 4 if B is slower by more), the options
        wuica [options] FILE FILE...   several inputs in one run: one table (-files LIST reads the names from a file)
        wuica mcp                start the MCP server (stdio)
-
 Predicts the throughput of an x86-64 basic block with uiCA's pipeline model (this is wuica ${VERSION}, a WebAssembly
 port of uiCA). Input: assembly from FILE (gcc -S, clang -S, objdump -d or -dS, perf annotate --stdio, a hand-written
 loop), or stdin if FILE is - or missing; several FILEs: one table. A HEX argument that is not a file is machine code.
@@ -93,8 +94,8 @@ Other:
   -v, --version          the version (with -json: also the uiCA commit of the data and model)
 
 Exit status: 0 ok, 1 bad request or usage, 2 assembler error, 3 the analysis failed for this input; with several
-microarchitectures, the largest of their codes (also the JSON's "code"). A reader that closes the output early
-(| head) does not change it.
+microarchitectures, the largest of their codes (also the JSON's "code"); 4: diff -max-slowdown. A reader that closes
+the output early (| head) does not change it.
 
 Throughput is in cycles per iteration of the loop as written (a compiler's unrolled loop does several elements per
 iteration: -per N). A block that ends with a branch is analyzed as a loop, otherwise as if repeated back to back.
@@ -585,7 +586,11 @@ export async function main(argv, io = { stdin: process.stdin, stdout: process.st
 // ---- wuica diff A B ---------------------------------------------------------------------------------------------------
 // Two blocks (each a file, - for stdin, or hex; object files as for one input) on one microarchitecture (-arch, default
 // SKL): web/js/block-diff.js. -per N (both) or -per A,B: also per element. -md: the Markdown of the page's A–B view;
-// -json: the result object. The other options as for one input (applied to both). Exit status: 0, or the failing side's.
+// -json: the result object. The other options as for one input (applied to both). -loop all: every function with a loop
+// (diff-all.js). Exit status: 0, or the failing side's; with -max-slowdown P: SLOWER when B is slower by more than P %.
+const SLOWER = 4;
+// "A: old.o  loop 0x30 in dot": what of an input was compared
+const sideLine = (k, name, r) => `${k}: ${name}${r.loop ? `  ${r.loop.name}${r.loop.function ? ` in ${r.loop.function}` : ''}` : ''}\n`;
 async function diffMain(argv, io) {
   const { stdout: out, stderr: err } = io;
   /** @type {CliOptions} */
@@ -594,8 +599,18 @@ async function diffMain(argv, io) {
     // -per N or -per A,B (parseArgs takes one number)
     /** @type {number[] | null} */
     let per = null;
+    /** @type {number | null} */
+    let maxSlowdown = null;
     const rest = [];
     for (let i = 0; i < argv.length; i++) {
+      const ms = /^--?max-?slowdown(?:=(.*))?$/i.exec(argv[i]);
+      if (ms) {
+        const v = ms[1] ?? argv[++i];
+        if (v === undefined) throw new UsageError('-max-slowdown needs a value');
+        if (!/^\d+(?:\.\d+)?%?$/.test(v)) throw new UsageError(`-max-slowdown: a percentage, e.g. 5%: ${v}`);
+        maxSlowdown = parseFloat(v);
+        continue;
+      }
       const m = /^--?per(?:=(.*))?$/i.exec(argv[i]);
       if (!m) { rest.push(argv[i]); continue; }
       const v = m[1] ?? argv[++i];
@@ -612,13 +627,35 @@ async function diffMain(argv, io) {
     const NOT = { whatif: '-whatif', variants: '-variants', loops: '-loops', funcs: '-funcs', example: '-example', files: '-files', raw: '-raw', range: '-range', tpOnly: '-TPonly', report: '-report' };
     for (const [f, flag] of Object.entries(NOT)) if (o[f] !== undefined && o[f] !== false) throw new UsageError(`${flag} is not available here`);
     if (o.inputs.filter((n) => n === '-').length > 1) throw new UsageError('stdin (-) can be read only once');
-    const w = await createWuica({ ...(o.data ? { dataDir: o.data } : {}) });
+    const all = typeof o.loop === 'string' && o.loop.toLowerCase() === 'all';
+    if (all && per) throw new UsageError('-per: one loop at a time (not with -loop all)');
+    if (all && o.func) throw new UsageError('-func: not with -loop all, which compares every function with a loop');
+    const w = await createWuica({ ...(o.data ? { dataDir: o.data } : {}), ...(o.threads ? { threads: o.threads } : {}) });
     if (!w.resolveArch(o.arch)) return failWith(CODES.REQUEST, `unknown microarchitecture: ${o.arch} (known: ${w.archs('id').map((a) => a.id).join(', ')})`);
     const sides = [];
     for (const name of o.inputs) {
-      const input = await readInput({ ...o, input: name }, io, w);
+      const input = await readInput({ ...o, input: name, ...(all ? { loop: undefined } : {}) }, io, w);
       for (const n of input.notes) err.write(`${name}: ${n}\n`);
       sides.push(input);
+    }
+    // -max-slowdown: said on stderr (and in the JSON as `maxSlowdown`)
+    const report = (c) => {
+      const names = (xs) => `${xs.slice(0, 10).join(', ')}${xs.length > 10 ? `, and ${xs.length - 10} more` : ''}`;
+      if (c.workRatio) err.write(`-max-slowdown: for the same work (steps ${ratioText(c.workRatio)}: A ${stepText(c.steps.a)}, B ${stepText(c.steps.b)}): ${c.change > 0 ? '+' : ''}${c.change.toFixed(1)}%; -per A,B says it exactly\n`);
+      if (c.exceeded) err.write(`B is slower by more than ${c.percent}%: ${names(c.slower.map((x) => `${x.function ?? 'the loop'} +${x.percent.toFixed(1)}%`))}\n`);
+      if (c.notJudged.length) err.write(`-max-slowdown: not judged: ${names(c.notJudged.map((x) => x ?? 'the loop'))}\n`);
+    };
+    if (all) {
+      const k = sides.findIndex((s) => typeof s.request.source !== 'string');
+      if (k >= 0) throw new UsageError(`-loop all: needs assembly or an object file (${o.inputs[k]} is machine code)`);
+      const r = await diffAll(w, o.arch, [sides[0].request, sides[1].request], o.options);
+      if (r.error) return failWith(r.code, `wuica diff: ${r.error}`);
+      const c = maxSlowdown === null ? null : checkAll(r, maxSlowdown);
+      const code = c?.exceeded ? SLOWER : r.code;
+      if (o.json) out.write(JSON.stringify({ ...r, code, ...(c ? { maxSlowdown: c } : {}) }) + '\n');
+      else out.write(o.md ? diffAllMarkdown(r, { archTitle: archTitle(w, r.arch) }) : `A: ${o.inputs[0]}\nB: ${o.inputs[1]}\n${diffAllText(r)}`);
+      if (c) report(c);
+      return code;
     }
     const x = await diffAnalyses(w, o.arch, { a: sides[0].request, b: sides[1].request, options: o.options, ...(per ? { per } : {}) });
     if (x.failure) {
@@ -632,9 +669,12 @@ async function diffMain(argv, io) {
       return x.failure.code;
     }
     for (const [k, r] of [x.a, x.b].entries()) printStderr(prefixed(r, o.inputs[k]), err, o.inputs[k]);
-    if (o.json) { out.write(JSON.stringify(x.result) + '\n'); return 0; }
-    out.write(o.md ? diffMarkdown(x, { archTitle: archTitle(w, x.result.arch) }) : `A: ${o.inputs[0]}\nB: ${o.inputs[1]}\n${diffText(x.result)}`);
-    return 0;
+    const c = maxSlowdown === null ? null : checkPair(x, maxSlowdown);
+    const code = c?.exceeded ? SLOWER : 0;
+    if (o.json) out.write(JSON.stringify({ ...x.result, code, ...(c ? { maxSlowdown: c } : {}) }) + '\n');
+    else out.write(o.md ? diffMarkdown(x, { archTitle: archTitle(w, x.result.arch) }) : `${sideLine('A', o.inputs[0], x.a)}${sideLine('B', o.inputs[1], x.b)}${diffText(x.result, { cli: true })}`);
+    if (c) report(c);
+    return code;
   } catch (e) {
     if (e instanceof UsageError) return failWith(1, `wuica diff: ${e.message}`);
     return failWith(1, `wuica diff: ${e?.message ?? e}`);

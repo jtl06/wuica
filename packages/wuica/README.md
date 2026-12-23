@@ -102,6 +102,7 @@ wuica -examples                      # the built-in examples (the web page's set
 wuica -example dot1 -whatif          # one of them, as if it were the input file (every option applies)
 wuica -example dot1 -show > dot.s    # its assembly, to save and edit
 wuica diff a.s b.s -per 8 [-md|-json]  # two blocks (files, - or hex): before and after
+wuica diff old.o new.o -loop all     # every function with a loop: a row each, the largest slowdown first
 wuica --version
 ```
 
@@ -215,6 +216,13 @@ Diagnostics go to stderr.
 
   </details>
 
+- **Diff.** `wuica diff A B` says which loop of which function it took from each file, warns when the function names
+  differ, and names the functions it did not compare. When one iteration of B does more work than one of A (an unrolled
+  or vectorized loop), it says so where the loops' steps show it, with the `-per` to use: `steps differ ×16: A rax += 4, B
+  rax += 64 per iteration; per element: -per 1,16`. The numbers and the verdict stay per iteration until you give `-per`.
+  `-loop all` compares one loop of every function (the one `-func NAME` picks), matched by name: changed ones first, then
+  those only in A or only in B. Its delta is for the same work: B's cycles are divided by the work ratio, and a row whose
+  steps do not say the ratio is marked `?`.
 - **Tables.** `-arch A,B,C` prints one row per CPU. `-` means unknown (uiCA names no single bottleneck; in parentheses
   the chain through memory that sets the throughput, else the nearest limit), and `5.00*` means that the CPU could not decode some instructions, which are left out. The notes
   column gives the caveats (what the model does not simulate, such as store forwarding through an indexed address).
@@ -271,6 +279,24 @@ Diagnostics go to stderr.
 
 0 ok, 1 bad request or usage, 2 assembler error, 3 the analysis failed; with several CPUs, the largest of their codes,
 which is also the JSON's `code`. A reader that closes the pipe (`| head`) does not change it.
+`wuica diff` with `-max-slowdown P%`, and only with it: 4 when B is slower than A by more than P percent.
+
+### A check in CI
+
+Build the old and the new version in one job, with the same flags, and compare them with one pinned version of wuica
+(another version can predict other numbers):
+
+```sh
+git worktree add ../base "$BASE_SHA"
+make -C ../base kernels.o && make kernels.o
+npx -y wuica-cli@VERSION diff ../base/kernels.o kernels.o -arch ZEN3 -loop all -max-slowdown 5%
+```
+
+Exit status 4 fails the job; stderr names the functions. With `-loop all` a function counts as slower only for the same
+work. What cannot be judged (`?`, only in one file, not comparable) does not fail; stderr lists it. For one pair of loops,
+`-func NAME -per A,B` settles what an iteration is. The numbers are predictions with their own errors, and a loop can
+change only because its address did (the row then says `the same code, aligned at 32 and 48`), so use the result to
+look at a function, or let a person override it, rather than as the last word on a merge.
 
 ## Library
 

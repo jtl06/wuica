@@ -141,7 +141,7 @@ test('wuica diff A B: text, -json, -md (golden), exit codes', () => {
   const r = JSON.parse(j.stdout);
   assert.equal(r.speedup, 4);
   const t = run('dot1.s', 'dot4.s', '-per', '32');
-  assert.equal(t.stdout, `A: dot1.s\nB: dot4.s\n${diffText(r)}`);
+  assert.equal(t.stdout, `A: dot1.s\nB: dot4.s\n${diffText(r, { cli: true })}`);
   assert.match(t.stdout, /^SKL: A 16\.00 {2}B 4\.00 cycles per iteration {2}\(-12\.00, -75\.0%; speedup 4\.00x\)$/m);
   const md = run('dot1.s', 'dot4.s', '-per', '32', '-md');
   assert.equal(md.status, 0);
@@ -227,4 +227,66 @@ test('diff: the functions compared and not compared', async () => {
   // Mach-O's "_" is no other name; with func, nothing else is said
   assert.equal((await w.diff('ZEN3', { a: block(loopOf('_g', SCALAR, 4)), b: block(loopOf('g', SCALAR, 4)) })).caveats, undefined);
   assert.equal((await w.diff('ZEN3', { a: { source: OLD, func: 'same' }, b: { source: NEW, func: 'same' } })).caveats, undefined);
+});
+
+test('wuica diff: what was compared, -loop all, -max-slowdown', () => {
+  const dir = tmpDir('wuica-diffall-');
+  fs.writeFileSync(path.join(dir, 'old.s'), OLD);
+  fs.writeFileSync(path.join(dir, 'new.s'), NEW);
+  const run = (...args) => spawnSync(process.execPath, [BIN, 'diff', ...args, '-arch', 'ZEN3'], { cwd: dir, encoding: 'utf8' });
+  const one = run('old.s', 'new.s');
+  assert.equal(one.status, 0, one.stderr);
+  assert.match(one.stdout, /^A: old\.s {2}loop \.Ldot in dot\nB: new\.s {2}loop \.Ldot in dot\n/);
+  assert.match(one.stdout, /\n5 other functions not compared: hist, same, gone, body, fresh \(-loop all compares them\)\n$/);
+
+  const all = run('old.s', 'new.s', '-loop', 'all');
+  assert.equal(all.status, 0, all.stderr);
+  const rows = all.stdout.split('\n').slice(3).filter((l) => /^\w+ +[\d-]/.test(l));
+  assert.deepEqual(rows.map((l) => l.split(/ +/)[0]), ['hist', 'dot', 'same', 'gone', 'body', 'fresh']);
+  assert.match(rows[1], /^dot +3\.00 +4\.00 +-2\.75 +-91\.7% .*B does ×16 the work per iteration$/); // the unrolled one: faster
+  assert.match(rows[4], /no loop in B$/);
+  const j = JSON.parse(run('old.s', 'new.s', '-loop=all', '-json').stdout);
+  assert.deepEqual(j.functions.map((x) => [x.function, x.status]), [['hist', 'changed'], ['dot', 'changed'], ['same', 'same'], ['gone', 'only in A'], ['body', 'only in A'], ['fresh', 'only in B']]);
+  assert.deepEqual([j.functions[1].verdict, j.functions[1].workRatio, j.functions[1].sameWork.verdict], ['worse', 16, 'better']);
+  assert.match(run('old.s', 'new.s', '-loop', 'all', '-md').stdout, /^\| hist +\|/m);
+
+  // the exit status: 4 only with the flag, only over the limit; the unrolled function does not count as slower
+  const slow = run('old.s', 'new.s', '-loop', 'all', '-max-slowdown', '5%');
+  assert.equal(slow.status, 4);
+  assert.match(slow.stderr, /^B is slower by more than 5%: hist \+\d+\.\d%$/m);
+  assert.match(slow.stderr, /not judged: gone, body, fresh$/m);
+  assert.equal(run('old.s', 'new.s', '-loop', 'all', '-max-slowdown', '100000%').status, 0);
+  assert.equal(run('old.s', 'new.s', '-func', 'hist').status, 0);
+  const pair = run('old.s', 'new.s', '-func', 'hist', '-max-slowdown=5', '-json');
+  assert.equal(pair.status, 4);
+  const p = JSON.parse(pair.stdout);
+  assert.deepEqual([p.code, p.maxSlowdown.exceeded, p.maxSlowdown.slower[0].function], [4, true, 'hist']);
+  assert.equal(run('old.s', 'new.s', '-func', 'dot', '-max-slowdown', '5%').status, 0); // for the same work
+  assert.equal(run('old.s', 'new.s', '-func', 'dot', '-max-slowdown', '5%', '-per', '1').status, 4); // as told
+
+  // steps that do not say how much work: marked, not judged
+  fs.writeFileSync(path.join(dir, 'odd.s'), loopOf('hist', `${WIDE}\n movss [r8], xmm0\n add r8, 4`, 64).replace(/rax/g, 'rcx').replace(/eax/g, 'ecx'));
+  const odd = run('old.s', 'odd.s', '-loop', 'all', '-max-slowdown', '0');
+  assert.match(odd.stdout, /^hist .* \? +\? .*the work per iteration may differ$/m);
+  assert.equal(odd.status, 0);
+  assert.match(odd.stderr, /not judged: hist, /);
+
+  for (const [args, re] of [[['old.s', 'new.s', '-max-slowdown', 'x'], /-max-slowdown: a percentage/], [['old.s', '4801d8', '-loop', 'all'], /4801d8 is machine code/],
+    [['old.s', 'new.s', '-loop', 'all', '-per', '4'], /-per: one loop at a time/], [['old.s', 'new.s', '-loop', 'all', '-func', 'dot'], /-func: not with -loop all/]]) {
+    const e = run(...args);
+    assert.equal(e.status, 1, args.join(' '));
+    assert.match(e.stderr, re);
+  }
+  const single = spawnSync(process.execPath, [BIN, 'old.s', '-max-slowdown', '5%'], { cwd: dir, encoding: 'utf8' });
+  assert.match(single.stderr, /unknown option -max-slowdown/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('wuica diff -loop all: object files, each function as -func gives it; Mach-O against ELF', () => {
+  const OBJ = path.resolve(HERE, '../../../tests-js/fixtures/obj');
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { cwd: OBJ, encoding: 'utf8' });
+  const r = JSON.parse(run('diff', 'kernels.elf.o', 'kernels.macho.o', '-loop', 'all', '-json').stdout);
+  assert.deepEqual(r.functions.map((x) => x.function).sort(), ['dot', 'hist', 'psum', 'sum_mod', 'walk']);
+  assert.ok(r.functions.every((x) => x.a && x.b), 'all of them on both sides');
+  for (const x of r.functions) assert.equal(x.a.tp.toFixed(2), run('kernels.elf.o', '-func', x.function, '-TPonly').stdout.trim(), x.function);
 });
