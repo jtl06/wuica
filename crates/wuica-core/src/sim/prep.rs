@@ -357,12 +357,13 @@ fn activity_cost(cfg: &UArchConfig, instr_str: &str, access_width: impl Fn() -> 
     if access && !cfg.access_budget.is_empty() {
         if let Some(w) = cfg.access_weights.get(wide_code as usize) {
             // (a load counts by the widest vector register of its instruction, also when it reads fewer bytes, as a broadcast, VPMOVZX
-            // or VINSERTI128 does; a store by what it writes; a prefetch, which brings nothing to a register, has the smallest weight)
+            // or VINSERTI128 does; a store by what it writes, one element for a store of a scatter; a prefetch, which brings nothing to a register, has the smallest weight)
             let reg = [("ZMM", 512), ("YMM", 256), ("XMM", 128)].iter().find(|r| has(instr_str, r.0)).map_or(0, |r| r.1);
             let mem = if instr_str.starts_with("PREFETCH") { Some(8) } else { access_width() };
             let bits = match mem {
                 Some(m) if p.is_load_uop => reg.max(m),
                 Some(m) => m,
+                None if p.is_store_data_uop && instr_str.contains("SCATTER") => scatter_element_width(instr_str),
                 None if reg == 0 => 64,
                 None => reg,
             };
@@ -376,6 +377,12 @@ fn activity_cost(cfg: &UArchConfig, instr_str: &str, access_width: impl Fn() -> 
         }
     }
     cost
+}
+
+/// the width of the elements that a scatter (VPSCATTERDD, VSCATTERQPD, ...) writes
+fn scatter_element_width(instr_str: &str) -> i64 {
+    let m = bare_mnemonic(instr_str);
+    if m.ends_with("PS") || m.ends_with("DD") || m.ends_with("QD") { 32 } else { 64 }
 }
 
 /// `fmaUnitBudget`: a uop of the multiply-add unit (FP arithmetic, minimum, maximum, compare, conversion, integer multiply, VPLZCNT,
