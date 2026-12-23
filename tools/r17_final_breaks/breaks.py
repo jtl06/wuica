@@ -48,7 +48,7 @@ BREAKS = {
  'F4-leave-two': (SCHED, 'n[q] < 2 && s.sched.fp_sched_count[q]', 'n[q] < 1 && s.sched.fp_sched_count[q]', 'one uop per scheduler leaves the non-scheduling queue'),
  'F5-leave-other': (SCHED, 'q = self.fp_eligible(u, q ^ 1);', 'q = self.fp_eligible(u, q);', 'no uop goes to the other scheduler when one is full'),
  'F6-entry': (PREP, 'config.gpr_to_vec_no_fp_entry && on_fp2', 'false && on_fp2', 'gprToVecNoFpEntry does nothing'),
- 'F8-map-move': (FRONT, 'let new = if eliminated && v.src < 32 {', 'let new = if false && eliminated && v.src < 32 {', 'vecRegMap: an eliminated move takes a register'),
+ 'F8-map-move': (FRONT, 'let new = if eliminated && v.src != NO_VREG {', 'let new = if false && eliminated {', 'vecRegMap: an eliminated move takes a register'),
  'F9-map-zero': (FRONT, '} else if v.zero {', '} else if false && v.zero {', 'vecRegMap: a zero idiom takes a register'),
  'F10-map-internal': (FRONT, 'for _ in 0..v.internal {', 'for _ in 0..0 * v.internal {', 'vecRegMap: an internal result takes no register'),
  'F11-map-group': (FRONT, '(!self.cfg.vec_reg_map || self.group_takes_vec())', 'true', 'vecRegMap: a group without vector results waits too'),
@@ -71,7 +71,7 @@ BREAKS = {
  'P5-merged': (SEARCH, 'wider(s) && merged[store.instr]', 'wider(s)', 'the stored value need not contain the loaded one'),
  'P6-overlap': (SEARCH, 'if flow.can_overlap(store.instr, store.mem_addr.scale, bytes[s]) {', 'if true {', 'stores that cannot overlap'),
  'P7-wider': (SEARCH, 'after && bytes[l] != 0 && bytes[s] > bytes[l]', 'after && bytes[l] != 0 && bytes[s] >= bytes[l]', 'a store as wide as the load'),
- 'P8-position': (SEARCH, 'reach[r][r] && start_loaded[r]', 'reach[r][r]', 'a counter is a position too'),
+ 'P8-position': (SEARCH, 'reach[r] & start_loaded & 1 << r', 'reach[r] & 1 << r', 'a counter is a position too'),
  'P9-again': (SEARCH, '                *latest = None;\n', '', 'a load is completed by several stores'),
  'P10-early': (REN, 'early && !appended', 'early', 'storeForwardEarly for an appending load'),
  # storeCommitBlocksLoads
@@ -168,7 +168,7 @@ BREAKS = {
  'S12-partial-offset': (REN, '                            && overlap_offset == 0\n', '', 'storeForwardPartialDelay: a load that begins inside of the store'),
  'S13-cross': (REN, '} else if cfg.store_forward_wide_cross\n', '} else if false\n', 'storeForwardWideCross does nothing'),
  'S14-cross-block': (REN, 'let block = (load_width / 8).max(8);', 'let block = 8;', 'storeForwardWideCross: blocks of 8 bytes for all loads'),
- 'S15-hidden': (REN, 'if cfg.store_forward_hidden_stores && cfg.store_forward_fail_commit.is_some() {', 'if false {', 'storeForwardHiddenStores does nothing'),
+ 'S15-hidden': (REN, 'if cfg.store_forward_hidden_stores && cfg.store_forward_fail_commit.is_some() || ', 'if ', 'storeForwardHiddenStores does nothing'),
  # storeForwardEarly, foldedStoreDataDelay, foldedDelayInstrs, foldedFlagDelay, memRenamingNotFromVector, memRenamingFoldedOnlyMov
  'T1-early': (MOD, 'if self.uops[u].early_forward {', 'if false {', 'storeForwardEarly does nothing'),
  'T2-early-rmw': (PREP, 'config.store_forward_early && p.is_load_uop && instr.output_mem_operands.is_empty()', 'config.store_forward_early && p.is_load_uop', 'storeForwardEarly: a read-modify-write too'),
@@ -199,14 +199,14 @@ BREAKS = {
  'I2-divider': (SCHED, 'if clock >= s.int_div_free {', 'if true {', 'the divider takes the next division at once'),
  'I3-small': (PREP, '["R8", "M8", "R16", "M16"].iter().any(|p| divisor.starts_with(p)) {\n        1\n', '["R8", "M8", "R16", "M16"].iter().any(|p| divisor.starts_with(p)) {\n        cfg.int_divider_port_cycles.max(1)\n', 'narrow divisions block the port as long'),
  'I4-size': (PREP, '{ r32 } else { r64 }) + 1', '{ r64 } else { r64 }) + 1', 'intDividerPortCyclesBySize: 32 bits as 64'),
- 'I5-first': (BUILD, 'non_mem_pcs.swap(0, i);', '', 'intDividerPortCyclesBySize: the divider uop does not come first'),
+ 'I5-first': (BUILD, 'non_mem_pcs[..=i].rotate_right(1);', '', 'intDividerPortCyclesBySize: the divider uop does not come first'),
  'I6-high': (BUILD, 'if config.mul_high_second_uop\n', 'if false\n', 'mulHighSecondUop does nothing'),
  'I7-high-low': (BUILD, 'let high = if reg_lat(&a) > reg_lat(&b) { a } else { b };', 'let high = if reg_lat(&a) < reg_lat(&b) { a } else { b };', 'mulHighSecondUop: the low half comes from the second uop'),
  'I8-adc': (BUILD, 'if config.adc_mem_late_carry\n', 'if false\n', 'adcMemLateCarry does nothing'),
  'I9-adc-r8h': (BUILD, '1 + i64::from(instr.instr_str.contains("R8h"))', '1', 'adcMemLateCarry: a high byte is read as early'),
  'I10-zmm': (BUILD, 'if config.zmm_ports_keep_order {', 'if false {', 'zmmPortsKeepOrder does nothing'),
  # vecStoreBudget, fmaUnitBudget, accessBudget, accessWeights
- 'K1-store-gain': (SCHED, 'self.sched.budget128 + cfg.vec_store_budget[0])', 'self.sched.budget128 + cfg.vec_store_budget[0] + 40)', 'vecStoreBudget: more per cycle'),
+ 'K1-store-gain': (SCHED, '(s.budget128 + cycles * gain)', '(s.budget128 + cycles * (gain + 40))', 'vecStoreBudget: more per cycle'),
  'K2-store-only': (PREP, 'if has_store { budget128(config, instr, p) } else { (0, false) }', 'budget128(config, instr, p)', 'vecStoreBudget: code without stores too'),
  'K3-store-wait': (SCHED, '&& !(b128 && prop.budget128.1 && budget128 <= 0)', '', 'vecStoreBudget: nothing waits'),
  'K4-store-floor': (SCHED, '.max(-cfg.vec_store_budget[7])', '.max(0)', 'vecStoreBudget: no debt'),
@@ -243,7 +243,18 @@ BREAKS = {
  'Z2-fused': (PREP, 'config.two_slot_fused_mem && instr', 'false && instr', 'twoSlotFusedMem does nothing'),
  'Z3-op-cache': (FRONT, 'if cfg.two_slot_op_cache {', 'if false {', 'twoSlotOpCache does nothing'),
  'Z4-pairs': (REN, '.max(if l.counts.pair { 2 } else { 0 })', '.max(0)', 'unsplitPairs does nothing'),
+ # found by the comparison with the joined reference
+ 'J1-xchg-self': (PREP, 'instr.uops == 0 && out_regs.len() == 2,', 'instr.uops == 0 && out_regs.len() == 2 && out_regs[0].0 != out_regs[1].0,', 'XCHG of a register with itself drops its dependency'),
+ 'J2-mmx-map': (PREP, '(Some(n), _) => number(n).map(|n: u8| FIRST_MMX + n),', '(Some(_), _) => None::<u8>,', 'vecRegMap: the MMX registers take no register'),
+ 'J3-gpr-to-mmx': (PREP, '&& instr.input_mem_operands.is_empty()\n}', '&& !instr.instr_str.contains("(M")\n}', 'a move from a general-purpose to an MMX register is no such move'),
+ 'J4-distance': (REN, '(sbe, overlap_offset) = (store, distance);', 'if canonical_only {\n                (sbe, overlap_offset) = (store, distance);\n            }', 'the distance between equal operands is 0, although RSP moved'),
+ 'J5-hidden-zen': (REN, '.is_some() || cfg.store_write_buffer.is_some() {\n                    let bytes', '.is_some() {\n                    let bytes', 'ZEN3: no store is found behind a younger one to its address'),
+ 'J7-scatter': (PREP, 'None if p.is_store_data_uop && instr_str.contains("SCATTER") => scatter_element_width(instr_str),', '', 'accessWeights: a store of a scatter counts as its register'),
+ 'J8-divide-order': (BUILD, 'non_mem_pcs[..=i].rotate_right(1);', 'non_mem_pcs.swap(0, i);', 'intDividerPortCyclesBySize: the first uop goes to the place of the divider uop'),
+ 'J9-serial': (REN, 'if flags & pf::FIRST_SERIALIZING != 0 && !self.rob_is_executed(self.regs.clock) {', 'if flags & pf::FIRST_SERIALIZING != 0 && !self.rob_is_executed(self.regs.clock) {\n                (self.rn.microcode_inst, self.rn.microcode_cycles) = match self.prep.info[ii].microcode_dispatch.0 {\n                    c if c > 0 && self.rn.microcode_inst != self.uops[first_unfused_uop as usize].instr_instance => (self.uops[first_unfused_uop as usize].instr_instance, c),\n                    _ => (self.rn.microcode_inst, self.rn.microcode_cycles - (self.rn.microcode_cycles > 0) as i64),\n                };', 'the cycles of CPUID run while it waits'),
+ 'J10-popcnt-line': (BUILD, ' && !instr.instr_str.starts_with("POPCNT"))\n            {', ')\n            {', 'splitLoadCycles: POPCNT counts as a POP'),
 }
+
 
 if __name__ == '__main__':
     import sys, os

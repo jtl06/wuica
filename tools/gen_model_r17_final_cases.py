@@ -180,7 +180,7 @@ rule('sameregs', 'ZEN3', {'gmZeroIdiomNoPort': []}, {
    **{n: join(l, 'vpaddd ymm1, ymm1, ymm4; vpaddd ymm5, ymm5, ymm4; vpaddd ymm6, ymm6, ymm4') for n, l in {
       'other_dest': 'vpxor ymm1, ymm2, ymm2', 'same': 'vpxor ymm1, ymm1, ymm1', 'dest_first': 'vpxor ymm1, ymm1, ymm2', 'andn': 'vpandn ymm1, ymm3, ymm3', 'sub': 'vpsubq xmm1, xmm3, xmm3', 'gt': 'vpcmpgtd ymm1, ymm3, ymm3', 'eq': 'vpcmpeqd ymm1, ymm3, ymm3',
       'mem': 'vpxor ymm1, ymm1, [rsi]', 'legacy': 'pxor xmm1, xmm1', 'legacy_gt': 'pcmpgtq xmm1, xmm1', 'xorps': 'vxorps ymm1, ymm3, ymm3', 'subs': 'vpsubsb ymm1, ymm3, ymm3', 'por': 'vpor ymm1, ymm3, ymm3', 'different': 'vpxor ymm1, ymm2, ymm3'}.items()},
-}, ['other_dest', 'andn', 'sub', 'gt', 'xorps'], each('vecRegMap', False))
+}, ['other_dest', 'andn', 'sub', 'gt', 'xorps'])  # (not without vecRegMap: wuica then has the idioms of the models before it, which the reference no longer has)
 rule('queues', 'ZEN3', {'queueBinding': []}, {
    'cmp_add': 'cmp rax, [rsi+rdi]; add rdi, 1', 'alu4': alu(4), 'alu5': alu(5), 'alu7': alu(7), 'shifts': 'shl rax, 3; shr rbx, 5; ror rcx, 7; lea rdx, [rax+rbx]; add r8, r9', 'chains': 'imul rax, rax; add rax, rbx; imul rcx, rcx; add rcx, rbx; add r8, rcx; add r9, rax',
    'slow': join('imul rax, rax; imul rax, rax; imul rax, rax', seq(7, lambda i: 'lea %s, [rax+%d]' % (DEST[i % 4], i))), 'stores': join(store(2), alu(4)), 'load_ops': 'add rax, [rsi]; add rbx, [rsi+8]; sub rcx, [rsi+16]; xor rdx, rdx; add r8, r9', 'muls': 'imul rax, rbx; imul rcx, rbx; imul rdx, rbx; popcnt r8, r9',
@@ -292,7 +292,7 @@ rule('writeback1', 'ADL-P', {'wbFirstResult': False}, {k: RESULTS[k] for k in ('
 rule('divider', 'ADL-P', {'intDividerPort': ''}, {
    'idiv_div': 'idiv r10; bsr r8, r9; divsd xmm3, xmm1; divsd xmm3, xmm1', 'div64': 'xor edx, edx; mov rax, rbx; div r10; imul rcx, rcx', 'div32': 'xor edx, edx; mov eax, ebx; div r10d; imul rcx, r11; popcnt r8, r9', 'div16': 'xor edx, edx; mov eax, ebx; div r10w; imul rcx, r11', 'div8': 'movzx eax, bl; div r10b; imul rcx, r11',
    'two': 'xor edx, edx; mov eax, ebx; div r10d; mov r8d, eax; xor edx, edx; mov eax, ecx; div r10d; imul r8, r9', 'mem': 'xor edx, edx; div dword ptr [rsi]; imul rcx, r11; lzcnt r8, r9', 'imuls': join('xor edx, edx; mov eax, ebx; div r10d', *['imul rcx, r11'] * 6), 'fp': 'cdq; idiv r10d; divss xmm1, xmm2; vsqrtps ymm3, ymm3; imul rcx, r11',
-}, ['idiv_div', 'imuls'], each('intDividerPortCycles', 1, 3, 6) + each('intDividerPort', '0'))
+}, ['idiv_div', 'imuls'], each('intDividerPortCycles', 1, 3, 6))  # (not another intDividerPort: the tables have the divider uop on port 1)
 rule('dividersize', 'ICX', {'intDividerPortCyclesBySize': []}, {
    'mulld': 'vpmulld xmm1, xmm0, xmm1; idiv r10; vpmulld xmm1, xmm0, xmm1', **{'%s_%s' % (n, k): join(l, u) for n, l in (('64', 'xor edx, edx; div r10'), ('32', 'xor edx, edx; div r10d'), ('16', 'xor edx, edx; div r10w'), ('8', 'movzx eax, bl; div r10b'), ('m64', 'xor edx, edx; div qword ptr [rsi]')) for k, u in (('imul', 'imul rcx, r11; imul r8, r11; popcnt r9, r11'), ('vector', yop(5)))},
 }, ['mulld'], each('intDividerPortCyclesBySize', [1, 1, 1], [0, 1, 2], [0, 0, 4], [3, 0, 0]))
@@ -378,8 +378,8 @@ FAILS = {**NARROW,
    'fence': 'mov [rsi], al; sfence; mov rax, [rsi]', 'fence_before': 'mov [rdi], rbx; sfence; mov [rsi], al; mov rax, [rsi]', 'fence_line': 'mov rcx, [rcx]; mov [rsi+8], rbx; sfence; mov [rsi], al; mov rax, [rsi]; add rcx, rax', 'waiting': join('mov rcx, [rcx]; mov [rsi], al; mov [rdi], rbx; mov [rdi+8], rbx; mov [rdi+128], rbx; mov rax, [rsi]'), 'pairs': 'mov [rdi], rbx; mov [rdi+8], rbx; mov [rdi+16], rbx; mov [rsi], al; mov rax, [rsi]', 'pairs_moving': 'mov [rdi], rbx; mov [rdi+rcx*8], rbx; add rcx, 1; mov [rsi], al; mov rax, [rsi]'}
 COMMIT = {'ADL-P': [7, 14, 7], 'ICX': [7, 16, 7]}
 near = {c: [{'storeForwardFailCommit': v[:i] + [v[i] + d] + v[i + 1:]} for i in range(3) for d in (-1, 1)] + [{'storeForwardFailDelay': 14}] for c, v in COMMIT.items()}
-near['ADL-P'] += [{'firstStoreWrittenAlone': False}, {'storeForwardFailLoads': 1}, {'storeForwardFailLoads': None}, {'storeForwardPartialDelay': None}, {'storeForwardWideCross': False}, {'storeForwardHiddenStores': False}, {'storePairFoldedOffsets': False}]
-near['ICX'] += [{'storeForwardHiddenStores': False}]
+near['ADL-P'] += [{'firstStoreWrittenAlone': False}, {'storeForwardFailLoads': 1}, {'storeForwardFailLoads': None}, {'storeForwardPartialDelay': None}, {'storeForwardWideCross': False}, {'storePairFoldedOffsets': False}]
+# (not storeForwardHiddenStores False: the reference then finds a hidden store whatever its age, wuica finds none; both CPUs have the rule)
 rule('failcommit', 'ADL-P ICX', {'storeForwardFailCommit': None}, FAILS, ['dwords_dep', 'five_loads', 'other_store', 'moving_back', 'ICX:byte_qword_dep', 'many_stores'], near, options=1)
 CASES += [('fail-' + v, c, {}, off, 'failcommit_' + b, {}) for v, c, off, bs in (
    ('alone', 'ADL-P', {'firstStoreWrittenAlone': False}, ['dwords_dep', 'line', 'fill']), ('loads', 'ADL-P', {'storeForwardFailLoads': None}, ['three_xmm']),
@@ -443,6 +443,18 @@ rule('without', 'ZEN3 ADL-P ICX', {}, {
    'gpr_reads': 'mov [rsi+rbx], rax; mov [rdi+rcx], rdx; add r8, r9; add r10, r11; lea r12, [r13+r14*2]', 'gpr_reads2': 'imul rax, rbx; add rcx, rax; mov [rdi+r12], rax; lea r9, [rax+rcx]; mov [rdi+rax], rcx; add r10, r11; add r13, r14', 'gather_address': 'vpcmpeqd ymm3, ymm3, ymm3; vpgatherdd ymm1, [rsi+ymm2*4], ymm3; vpaddd ymm2, ymm2, ymm1', 'kmov': 'movd xmm1, eax; vpbroadcastd ymm2, xmm1; pmovmskb eax, xmm1',
    'queue_vector': 'vpaddd ymm1, ymm1, [rsi]; vpaddd ymm2, ymm2, [rsi+32]; add rax, [rsi+64]; vsqrtpd ymm3, ymm3; mov [rdi], rax', 'folded_vector': 'add rax, 1; vpaddd xmm1, xmm1, [rsi+rax]; vmovq rbx, xmm1; add rax, rbx',
 }, near={'ZEN3': [{'noStackSyncUops': False}], 'ICX': [{'gprReadPorts': 6}, {'gprReadPorts': 7}], 'ADL-P': [{'gprReadPorts': 7}]})
+
+# the rules that the comparison of the joined reference with wuica repaired on one side or on both
+rule('joined', 'ZEN3 ADL-P ICX', {}, {
+   'hidden_part': 'mov [rsi], rax; mov [rsi], cl; mov rax, [rsi+4]', 'hidden_all': 'mov [rsi], rax; mov [rsi], cl; mov eax, [rsi+4]; add rax, rdx', 'hidden_two': 'mov [rsi], rax; mov [rsi], cl; mov [rsi], dl; mov rax, [rsi+4]',
+   'hidden_xmm': 'movdqu [rsi], xmm1; mov [rsi], rbx; movq xmm1, qword ptr [rsi+8]; paddd xmm1, xmm2', 'hidden_cmpxchg': 'movdqu [rsi], xmm1; cmpxchg [rsi], rbx; movups xmm6, [rsi+8]', 'hidden_ymm': 'vmovdqu [rsi], ymm1; movdqu [rsi], xmm2; vmovdqu ymm6, [rsi+16]',
+   'rsp_moved': 'pop bx; pop rdx; push r9; nop', 'rsp_inside': 'pop bx; mov eax, [rsp]; pop dx; pop dx; pop dx; push rax', 'rsp_store': 'mov [rsp], rax; pop bx; mov rax, [rsp]; add rsp, -2',
+   'loop': ('add rax, 1; imul rbx, rax; adc rdx, r8', 'loop l'), 'loop_alone': ('lea rax, [rax+rbx*2+1]; mulx r8, r9, rax; add r10, r8', 'loop l'), 'popcnt_lines': 'popcnt rax, [rsi]; add rbx, rax; add rsi, 12', 'popcnt_lines2': 'popcnt eax, [rsi]; popcnt ecx, [rsi+5]; add rsi, 11',
+   'idiv16_mem': 'cqo; idiv word ptr [rsi+r8*2+0xe8]; cqo; xor r8d, r8d', 'div16_mem': 'xor edx, edx; div word ptr [rsi]; add r8, r9; add r10, r11; xor eax, eax', 'serial': 'imul rax, rbx; cpuid; add rax, 1', 'serial_slow': 'rdseed eax; cpuid',
+   'mmx_moves': 'movq mm1, rax; movq mm2, rbx; movd mm3, ecx; pinsrw mm4, edx, 1; movq xmm1, r8', 'mmx_regs': 'sqrtpd xmm0, xmm0; ' + seq(24, lambda i: 'paddd mm%d, mm%d' % (i % 8, (i + 1) % 8)),
+}, near={'ZEN3': [{'vecRegFileSize': 40}]})
+rule('scatter', 'ICX', {}, {n: 'kxnorw k1, k1, k1; ' + s + '; ' + seq(k, lambda i: 'vmovdqu64 zmm%d, [rdi+%d]' % (i % 8 + 16, 64 * i)) for k in (8, 14) for n, s in (
+   ('dd_%d' % k, 'vpscatterdd [rsi+zmm1*4]{k1}, zmm2'), ('dq_%d' % k, 'vpscatterdq [rsi+ymm1*4]{k1}, zmm2'), ('qps_%d' % k, 'vscatterqps [rsi+ymm1*4]{k1}, xmm2'))}, near=[{'accessBudget': [900, 5000]}])
 
 # parameters for which a rule matters in a block (the breaks that no other case shows)
 BOUNDARY += [('loadqueue', 'ZEN3', {'loadQueueSize': n}, 'loadqueue_' + b, {}) for b in ('fence', 'fence2') for n in (7, 8, 10)]

@@ -39,7 +39,7 @@ BREAKS_ADLP = {
  'B11-narrow-store': (PREP, 'cost(w.3, 0, None)', 'cost(w.2, 0, None)', 'narrow stores cost as much as wide ones'),
  'B12-weight': (PREP, 'cost(100, 0, Some(0))', 'cost(99, 0, Some(0))', 'an operation costs 99'),
  # the accounts
- 'B13-cap': (SCHED, '(*b + cfg.vec_mem_budget).min(cfg.vec_mem_budget_cap)', '*b + cfg.vec_mem_budget', 'no cap'),
+ 'B13-cap': (SCHED, '(*b + cycles * cfg.vec_mem_budget).min(cfg.vec_mem_budget_cap)', '*b + cycles * cfg.vec_mem_budget', 'no cap'),
  'B14-zero': (SCHED, 'budgets[a as usize] > 0)', 'budgets[a as usize] >= 0)', 'an account of 0 is enough'),
  'B15-first': (SCHED, 'filter(|&u| may(u)).min()', 'filter(|&u| may(u)).max()', 'the youngest uop that does not wait'),
  'B16-block': (SCHED, 'let Some(u) = queue.iter().map(|&Reverse(u)| u).filter(|&u| may(u)).min() else { continue };', 'let Some(u) = None::<u32> else { continue };', 'the port waits with its oldest uop'),

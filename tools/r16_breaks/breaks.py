@@ -54,7 +54,7 @@ BREAKS = {
  'F30-oldest': (SEARCH, 'sbe > found.0', 'sbe < found.0', 'the oldest overlapping store counts'),
  'F31-reach': (SEARCH, 'distance < width(sbe) / 8', 'distance <= width(sbe) / 8', 'a store reaches one byte too far'),
  'F32-lines': (LINES, 'for k in 0..(first + n).div_ceil(64) {', 'for k in 0..1 {', 'a range of addresses is only looked up in its first line'),
- 'F33-same-store': (RENAMER, 'found.filter(|f| f.0 != sbe) {', 'found.filter(|f| *f != (sbe, overlap_offset)) {',
+ 'F33-same-store': (RENAMER, 'canonical_only = store != sbe;', 'canonical_only = (store, distance) != (sbe, overlap_offset);',
                     'the distance of the canonical address counts for a store that both comparisons find'),
  # memory renaming
  'F34-latest': (COND, '(is_latest_store || !self.latest_store)', 'true', 'memRenamingLatestStore is ignored'),
