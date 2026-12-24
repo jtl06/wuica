@@ -251,7 +251,10 @@ async function prep(srv, ctx, label, build, { saveData = false } = {}) {
   await p.waitFor(saveData ? `/^ready/.test(document.getElementById('status').textContent) && document.getElementById('results').dataset.run` : `/works offline/.test(document.getElementById('status').textContent)`, `${label}: prefetch`, 90000);
   await p.reload();
   await p.waitFor(READY, `${label}: ready again`, 60000);
-  // the browser's update check after the navigation, while the host still serves this build: no later one of its own
+  // the browser's update check after the navigation, while the host still serves this build: no later one of its own. Chrome makes
+  // it about a second after the load. Later, with the host on B, it brings B's worker in the middle of a scenario; and if that
+  // worker is installed while A's is answering a request, Chrome lets it take over only 30 s later (its idle timer).
+  await p.waitFor(`performance.now() > 3000`, `${label}: the browser's own update check`);
   await p.eval(`await (await navigator.serviceWorker.getRegistration()).update(); return 1;`);
   await sleep(300);
   return p;
