@@ -377,13 +377,13 @@ Before a release, on the reference machine: `tools/fuzz/run.sh --cases 100000 --
 - The times below were measured at the default window of their time, 500 cycles. The default is 1,000 cycles now
   (`docs/ACCURACY.md`, "The simulation window"): an analysis at the default simulates about twice as many cycles; give
   `minCycles` 500 to compare with them.
+- Where the time goes, function by function and line by line: `docs/PROFILING.md`.
 - `cargo run --release -p wuica --example phases -- ARCH N HEXFILE...`: the time and the allocations of each phase (native).
 - `cargo run --release -p wuica --example load -- [N] [TABLE...]`: the time of `load_uarch` and of `load_arch` for each table.
-- The WebAssembly module: `node --cpu-prof` on a script that calls `wuica_analyze` in a loop, with
-  `target/wasm32-unknown-unknown/release/wuica_wasm.debug.wasm`: the profile names the module's functions from its name section,
-  which the shipped `wuica_wasm.wasm` does not have (`build-wasm.sh`). The code is the same, so a `wasm-function[N]` frame of the
-  shipped module is function N of the named one. A function that is inlined into its caller does not appear on its own.
-- Report numbers from aethia under an exclusive perfq lease; the Mac varies by a factor of two when other work runs there.
+- The WebAssembly module: `node tools/profile-wasm.mjs [ARCH]` profiles `wuica_wasm.debug.wasm`, whose name section names the
+  functions; the shipped `wuica_wasm.wasm` does not have one (`build-wasm.sh`). The code is the same, so a `wasm-function[N]`
+  frame of the shipped module is function N of the named one. A function that is inlined into its caller does not appear on its own.
+- Report numbers from aethia, when nothing else runs there (`uptime`); the Mac varies by a factor of two when other work runs there.
 - An optimization must leave every response the same, including the trace and the fields that `analyze_fixtures.mjs` does not
   compare: `examples/golden.rs` writes every fixture response; compare its output before and after the change.
 - Known costs (aethia, node 22, round 3): V8 compiles a function when it is first called, with its baseline compiler first. The
@@ -480,12 +480,27 @@ Before a release, on the reference machine: `tools/fuzz/run.sh --cases 100000 --
   grows by a quarter: a block with RDRAND, 8,800 cycles and thousands of uops per instance in the data of SKL (KBL and CFL are alike), took 33 s
   on SKL and takes 0.6 s, with a peak of 0.87 instead of 1.33 GB. Four new files in `fixtures/extra-src` had moved such a block (`y_misc.s`) to SKL in
   the server's test, which showed it. On KBL it still needs more than the server's 2 GB.
+- An arena for the blocks of an analysis (after 0.3.0; `tools/compare-wasm.mjs`, Node 22, 909 real loops, each analyzed once, 8 to 10
+  processes per build, medians). ms per loop, against the free lists of 0.3.0, every response the same:
+
+  | Allocator | Zen 3 (7735U) | Ice Lake (6314U) |
+  |---|---:|---:|
+  | the same module twice (the noise) | +0.2 % | -0.6 % |
+  | arena in front of the free lists (kept) | -8.5 to -10.3 % | -3.7 to -3.9 % |
+  | the same with bumpalo 3.20 as the arena | -8.9 % | -5.7 % (the arena in the same run: -6.2 %) |
+  | arena in front of dlmalloc, no free lists | -9.8 % | not clear; a table loads in 2.6 instead of 1.6 ms |
+
+  An earlier version of the benchmark, which repeated loops, gave talc 5.2 -2 to -7 %, dlmalloc alone -2 to -3 % and rlsf 0.2 -4 to +1 %;
+  mimalloc does not build for wasm32-unknown-unknown (no C library). Not better either: 4 instead of 16 MB for the arena, taking back
+  its last block, blocks up to 1 or 64 kB. The first analysis of an instance takes 24 instead of 26 ms (Mac) and 49 instead of 54 ms.
+  The macro-fusion lists of the table are shared with the instructions instead of copied: another 1 %.
 
 ## Size of the modules
 
 Measured on 0.1.8 (sizes in bytes; brotli with the command-line tool, window 24 unless said otherwise). Model round 16 took the analyzer
 (without the name section) from 3,206,166 to 3,280,046 bytes (+2.3 %; brotli -q 11 606,893 to 626,113, -q 4 790,282 to 813,873, gzip
-854,985 to 879,467), round 17 to 3,637,277 (+10.9 %; -q 11 701,820). An analysis takes 14 to 18 % longer on ZEN3, ADL-P and ICX with
+854,985 to 879,467), round 17 to 3,637,277 (+10.9 %; -q 11 701,820). With the allocator out of line (after 0.3.0) it is 3,410,433 bytes (-6.2 %;
+-q 11 679,500). An analysis takes 14 to 18 % longer on ZEN3, ADL-P and ICX with
 round 17 and 7 % on SKL (WebAssembly on the development Mac, 328 blocks of the corpus, 0.70 to 0.86 ms -> 0.75 to 1.00 ms).
 
 - The analyzer, `wuica_wasm.wasm`: 4,307,652 with the name section, 3,093,000 without (shipped without it after 0.1.8, `build-wasm.sh`):

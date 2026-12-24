@@ -383,6 +383,7 @@ Check this table before suggesting an optimization. "Identical results" means ru
 | Change | Effect | Source |
 |---|---|---|
 | Own allocator in the module: segregated free lists for blocks ≤ 1 KB, dlmalloc for the rest (dlmalloc took ~15 % of the time) | ~15 % faster in the browser | `crates/wuica-wasm/src/alloc.rs`; commit `a5c1e19` |
+| An arena for the blocks of an analysis, in front of the free lists; the allocator is not inlined | 8-10 % faster on Zen 3, 3-4 % on Ice Lake and Apple silicon; the module 6 % smaller | `crates/wuica-wasm/src/alloc.rs`; `docs/PORTING.md`, "Speed" |
 | Release build with 1 codegen unit for the module | ~1.5 % faster, ~20 kB smaller gzipped | `build-wasm.sh` comment |
 | Simulator: no per-cycle allocations, ring buffers and arena lists in the scheduler, flat front-end queues, uop templates, flat port/key arrays, Fx hashing for never-iterated maps | Simulation ~2× faster; allocations per small block 12,400 → 580 | Commit `2643986` |
 | Scheduler/renamer: arena linked lists with reused nodes, skip idle resources, move-elimination rings | Allocations 669 → 434 per small block | Commit `397a4fe` |
@@ -528,6 +529,7 @@ Single pieces: `./build-wasm.sh`; `web/build.sh && python3 -m http.server -d web
 | Served sizes | `curl -s -o /dev/null -w '%{size_download}\n' -H 'Accept-Encoding: br, gzip' https://wuica.jacen.li/PATH`, PATH from the site's `manifest.json` (`engine`; before 0.1.11 `wuica_wasm.wasm`) |
 | Package size | `cd packages/wuica && npm pack --dry-run` |
 | CLI time and memory | after `packages/wuica/build.sh`: `/usr/bin/time -l node packages/wuica/bin/wuica.js -example sha256 -arch all` (macOS; `-v` on Linux); the registry's 0.1.7 has no `-example` |
+| Hot functions and lines, cache and branch misses, allocations | `tools/profile.py MODE` on Linux, `node tools/profile-wasm.mjs` (`docs/PROFILING.md`) |
 | Per-phase time and allocations (native) | `cargo run --release -p wuica --example phases -- ARCH N HEXFILE...` |
 | Table load times | `cargo run --release -p wuica --example load -- [N] [TABLE...]` |
 | WebAssembly per-case time | `node tests-js/analyze_fixtures.mjs 5` (prints ms per case) |

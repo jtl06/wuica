@@ -266,7 +266,7 @@ impl ArchData {
                 let flags_r = if mask & 1 != 0 { Some(r.strs()?) } else { None };
                 let flags_w = if mask & 2 != 0 { Some(r.strs()?) } else { None };
                 let locked = if mask & 4 != 0 { Some(r.ivar()?) } else { None };
-                let macro_fusible = if mask & 8 != 0 { Some(r.strs()?) } else { None };
+                let macro_fusible = if mask & 8 != 0 { Some(r.strs()?.into()) } else { None };
                 if attr >= attr_data.len() || perf >= perf_data.len() {
                     return Err(format!("{string}: index out of range"));
                 }

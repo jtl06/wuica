@@ -63,7 +63,7 @@ pub struct InstrEntry {
     pub locked: Option<i64>,
     /// the instruction strings this instruction can macro-fuse with (sorted); `None` if the key is absent
     #[serde(rename = "macroFusible", default)]
-    pub macro_fusible: Option<Vec<String>>,
+    pub macro_fusible: Option<std::sync::Arc<Vec<String>>>,
 }
 
 impl InstrEntry {

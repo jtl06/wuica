@@ -669,7 +669,7 @@ fn unknown_instr(d: &DecodedInstr) -> Instr {
         is_serializing_instr: false,
         is_load_serializing: false,
         is_store_serializing: false,
-        macro_fusible_with: Vec::new(),
+        macro_fusible_with: Default::default(),
         macro_fused_with_prev_instr: false,
         macro_fused_with_next_instr: false,
         cannot_be_in_dsb_due_to_jcc_erratum: false,
@@ -1599,7 +1599,7 @@ fn known_instr(
         }
     }
 
-    let macro_fusible_with: Vec<String> = if no_macro_fusion { Vec::new() } else { entry.macro_fusible.clone().unwrap_or_default() };
+    let macro_fusible_with = if no_macro_fusion { Default::default() } else { entry.macro_fusible.clone().unwrap_or_default() };
 
     let mut instruction = Instr {
         is_unknown: false,

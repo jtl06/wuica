@@ -118,8 +118,17 @@ pub unsafe extern "C" fn wuica_load_arch_bin(name: *const u8, name_len: usize, b
 /// The pointer must be valid for `len` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn wuica_analyze(request: *const u8, len: usize) -> usize {
-    set_result(match text(request, len) {
+    let analyze = || match text(request, len) {
         Ok(request) => ENGINE.with(|e| e.borrow().analyze_json(request)),
         Err(e) => error_json(&e),
-    })
+    };
+    #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
+    let result = {
+        let result = ALLOC.with_arena(analyze);
+        // the result stays until the next call: a short one moves out of the arena, which could not start over otherwise
+        if result.capacity() <= alloc::MAX_ARENA { result.as_str().to_string() } else { result }
+    };
+    #[cfg(not(all(target_arch = "wasm32", not(target_feature = "atomics"))))]
+    let result = analyze();
+    set_result(result)
 }

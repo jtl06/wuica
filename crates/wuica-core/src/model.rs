@@ -178,9 +178,9 @@ pub struct Instr {
     pub is_load_serializing: bool,
     #[serde(rename = "isStoreSerializing")]
     pub is_store_serializing: bool,
-    /// instruction strings (sorted)
+    /// instruction strings (sorted), shared with the table: a copy of them was 56 kB per loop
     #[serde(rename = "macroFusibleWith")]
-    pub macro_fusible_with: Vec<String>,
+    pub macro_fusible_with: std::sync::Arc<Vec<String>>,
     #[serde(rename = "macroFusedWithPrevInstr")]
     pub macro_fused_with_prev_instr: bool,
     #[serde(rename = "macroFusedWithNextInstr")]
