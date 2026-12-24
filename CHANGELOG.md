@@ -3,6 +3,17 @@
 What changed for a user of the page, the npm package and the API. The model's history is in
 [docs/ACCURACY.md](docs/ACCURACY.md); the commits have the rest.
 
+## 0.3.1
+
+No prediction changes: this version is only faster.
+
+- **The page shows its first result sooner on a first visit.** It requests the analyzer at once instead of after all its scripts,
+  and starts the worker and loads the CPU's table meanwhile. In a local test the default example's result appears after 1.4
+  instead of 1.8 seconds at 10 Mbit/s, 3.4 instead of 4.0 at 4 Mbit/s, and 120 instead of 133 ms without a limit. On a slow line
+  the page's controls start to work a little later (0.2 s at 10 Mbit/s), because the analyzer shares the line with the scripts.
+- **Analyses are faster** in the page, the npm package and the API: about 10 % on a Zen 3 machine, 4 % on an Ice Lake server and
+  an Apple M-series Mac. The analyzer is 6 % smaller (3 % as the package ships it).
+
 ## 0.3.0
 
 - **`ZEN3`, `ADL-P` and `ICX` are much closer to the hardware.** Most predictions on these three CPUs change a little, and loops
