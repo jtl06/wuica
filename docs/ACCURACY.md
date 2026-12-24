@@ -47,7 +47,7 @@ window of 500 cycles, the development rows of wuica at wuica's default of 1,000 
 The development rows of wuica are of round 17; ADL-E's is of round 16, which round 17 changes in a few instructions only.
 
 **The third set** has 1,895 loops of 149 other libraries, measured on the same machines in December 2026 and split in the same way
-([PORTING.md](PORTING.md#the-third-set-of-real-loops)). Its held-out half was scored once, on December 23, 2026, after the models of
+([PORTING.md](PORTING.md#the-third-set-of-real-loops)). Its held-out half was scored on December 23, 2026, after the models of
 round 17 were frozen; nothing in them was changed afterwards. All at the default window of 1,000 cycles.
 
 | Model | Development loops | Within 10 % | Held-out loops | Within 10 % |
@@ -63,6 +63,26 @@ Counting every held-out loop once instead of every library:
 | ADL-P | 85.7% | 95.2% | 98.0% | 2.8% |
 | ICX | 79.9% | 94.2% | 98.6% | 3.1% |
 | ZEN3 | 70.0% | 85.3% | 95.0% | 5.0% |
+
+The held-out loops with llvm-mca 22 (`-mcpu=alderlake`, `icelake-server`, `znver3`) next to wuica, averaged per library. Both
+tools give a prediction for every loop:
+
+| Model | Tool | Within 1 % | Within 5 % | Within 10 % | Within 20 % |
+|---|---|---:|---:|---:|---:|
+| ADL-P | wuica | 53.1% | 86.4% | 95.4% | 98.2% |
+| | llvm-mca | 17.5% | 36.0% | 50.3% | 70.0% |
+| ICX | wuica | 43.3% | 80.4% | 94.5% | 98.6% |
+| | llvm-mca | 20.3% | 41.8% | 61.1% | 83.0% |
+| ZEN3 | wuica | 39.5% | 70.1% | 85.7% | 95.2% |
+| | llvm-mca | 20.0% | 32.7% | 45.9% | 72.2% |
+
+This table comes from a second run over the held-out loops, later on the same day, with the same models: the first had not
+recorded the shares within 1 %, and llvm-mca had not been run. It gave the same shares within 10 % and, like the first, showed
+shares only. No model was changed after either run.
+
+How exact the measurements are, from the development loops: the medians of two halves of a loop's nine runs differ by more than
+1 % for about 2 % of the loops, and by more than 2 % for less than 1 %. Measuring with an `LFENCE` between the calls, a choice
+that should not matter, moves 5 to 7 % of the loops by more than 1 %, about 2 % by more than 2 %, and under 1 % by more than 5 %.
 
 The accuracy gate checks the development column (`real_loops_expected.json`).
 

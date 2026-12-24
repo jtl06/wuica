@@ -85,17 +85,16 @@ two. wuica predicts this from the assembly alone; llvm-mca misses the slowdown o
 | AMD Zen 3 (`ZEN3`), Ice Lake server (`ICX`), Alder Lake P-core (`ADL-P`) and E-core (`ADL-E`) | the fork [jtl06/uiCA](https://github.com/jtl06/uiCA), marked `prototype` | on one machine each, below |
 
 The prototype models are tested on hot loops from open-source libraries, each measured with performance counters. This is the
-share of loops predicted within 10 % of the measurement, averaged per library, on 986 loops from 77 libraries that the models
-were not developed with. They were scored once, after the current models (round 17) were finished:
+share of loops predicted within 1 % and within 10 % of the measurement, averaged per library, on 986 loops from 77 libraries
+that the models were not developed with, scored after the current models (round 17) were finished:
 
-| Model | Measured on | Loops | Within 10 % |
-|---|---|---:|---:|
-| `ADL-P` | Core i7-12650H, P-core | 768 | 95.4 % |
-| `ICX` | Xeon Gold 6314U | 912 | 94.5 % |
-| `ZEN3` | Ryzen 7 7735U, a Zen 3+ laptop chip | 816 | 85.7 % |
+| Model | Measured on | Loops | wuica, 1 % | wuica, 10 % | llvm-mca 22, 1 % | llvm-mca 22, 10 % |
+|---|---|---:|---:|---:|---:|---:|
+| `ADL-P` | Core i7-12650H, P-core | 768 | 53.1 % | **95.4 %** | 17.5 % | 50.3 % |
+| `ICX` | Xeon Gold 6314U | 912 | 43.3 % | **94.5 %** | 20.3 % | 61.1 % |
+| `ZEN3` | Ryzen 7 7735U, a Zen 3+ laptop chip | 816 | 39.5 % | **85.7 %** | 20.0 % | 45.9 % |
 
-On an earlier set of such loops, llvm-mca 22 had 41 % (`alderlake`), 54 % (`icelake-server`) and 45 % (`znver3`) within 10 %.
-`ADL-E` has no such result: it has 76 % of the loops it was developed with.
+`ADL-E` has no such result: it has 76 % of the loops it was developed with within 10 %.
 
 Treat a prediction as an estimate to reason with, not as a measurement, and check the changes that matter with `perf`. The model
 assumes data in the L1 cache and perfectly predicted branches. Pointers are taken to be different unless the code in the loop

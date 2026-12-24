@@ -1010,7 +1010,8 @@ licenses.
   gathered. The split is by library, from a hash of the names: 72 development, 77 held out.
 - **Two halves in one file.** `crates/wuica/tests/accuracy_gate.rs` reads only the development half (909 loops: 791 ZEN3, 719
   ADL-P, 825 ICX). The held-out half (986: 816, 768, 912) is predicted only with `WUICA_HELDOUT=1`, once for a finished model
-  and on the owner's word: so far for round 17, on 2026-12-23 (docs/ACCURACY.md). No tool, test or person looks at its loops otherwise, not even at single predictions.
+  and on the owner's word: so far for round 17, on 2026-12-23, and again that day with the same models for the shares within 1 %
+  and llvm-mca's (docs/ACCURACY.md). No tool, test or person looks at its loops otherwise, not even at single predictions.
 - **The reference cycles** are the median of nine runs in separate processes, each from seven lengths of the loop, with clean
   upper halves of the vector registers before each call and at least 1,024 instructions in the shorter call. A value is dropped
   if fewer than seven of the nine lie within 5 % of the median (42 of 4,873). The rule was written before the full measurement
