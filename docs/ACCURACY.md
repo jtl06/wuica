@@ -281,4 +281,9 @@ The results, changes and method of each earlier round are in [ACCURACY-HISTORY.m
   Other CPUs of the same microarchitecture can differ (clock domains, microcode, memory).
 - The loops are small, run from the caches, and have no branches inside the loop body. Throughput under cache misses, branch
   mispredictions or frequency changes is not modeled.
+- The front end of ZEN3 is the op cache and, for loops that do not fit in it, a simple model of the decoders. Branch prediction
+  and instruction fetch are not modeled.
+- On these four models a load finds the store it reads from also when the two write the address differently, so chains through
+  memory with a moving pointer or stack frame are predicted: `a[i+1] = a[i] + 1` takes 6.0 cycles on ICX, measured 6.6. uiCA's
+  Intel models do not do this.
 - Random loops do not represent typical code; the real-code blocks are closer to it but come from one benchmark collection.
