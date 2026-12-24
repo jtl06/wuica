@@ -34,6 +34,14 @@ for (const name of ['wuica_wasm.wasm', 'data/uarch.json', ...tables.map((f) => `
   engine[name] = { path: hashed, size: bytes.length, sha256: hash };
 }
 
+// The analyzer and the configurations: every visit needs them, but the page asks for them only once all its scripts have run and
+// the manifest has answered. js/early.js makes these links preloads (at low priority: the scripts and
+// styles come first), except in mock mode. Not manifest.json: during an update the page must see the one of the worker that serves it.
+const index = path.join(out, 'index.html'), html = fs.readFileSync(index, 'utf8'), at = html.indexOf('<script async src="js/early.js">');
+if (at < 0) die('index.html has no js/early.js');
+const early = [engine['data/uarch.json'].path, engine['wuica_wasm.wasm'].path];
+fs.writeFileSync(index, html.slice(0, at) + early.map((p) => `<link rel="wuica-early" href="${p}" as="fetch" crossorigin fetchpriority="low">\n`).join('') + html.slice(at));
+
 // what the page can request (not _headers and 404.html, which are for the host, nor robots.txt and sitemap.xml, which are
 // for crawlers), in a stable order (bytewise, as LC_ALL=C sort)
 const walk = (d) => fs.readdirSync(path.join(out, d), { withFileTypes: true })

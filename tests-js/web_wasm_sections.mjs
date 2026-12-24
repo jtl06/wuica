@@ -58,6 +58,9 @@ if (fs.existsSync(file(dist + 'manifest.json'))) {
   // (the analyzer's name holds a hash of its content: the manifest's, dist-files.mjs)
   const analyzer = engineRel(fileURLToPath(file(dist)), 'wuica_wasm.wasm');
   check(Buffer.compare(fs.readFileSync(file(dist + analyzer)), shipped) === 0, `${dist}${analyzer} is ${WASM}`);
+  // the page requests this build's files early (js/early.js), and not manifest.json (web/tools/manifest.mjs says why)
+  const early = [...fs.readFileSync(file(dist + 'index.html'), 'utf8').matchAll(/<link rel="wuica-early" href="([^"]+)"/g)].map((m) => m[1]);
+  check(early.join() === [engineRel(fileURLToPath(file(dist)), 'data/uarch.json'), analyzer].join(), `${dist}index.html: the early requests are this build's configurations and analyzer`, early.join());
   for (const m of [analyzer, 'wuica_asm.wasm', 'wuica_mca.wasm']) {
     if (!fs.existsSync(file(dist + m))) continue;
     const c = sections(fs.readFileSync(file(dist + m))).filter((x) => x.id === 0).map((x) => x.name);

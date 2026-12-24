@@ -1655,8 +1655,15 @@ async function start() {
   try {
     // a manifest of another build (the update path takes over) or none (offline, without the service worker)
     if (!engineFile) throw manifest.version === 'dev' ? new Error('the list of files (manifest.json) could not be loaded') : engineFailed(new EngineFileError('foreign', 'manifest'));
-    const wasmBytes = MOCK ? null : downloadEngine('analyzer', PATHS.wasm);
-    wasmBytes?.catch(() => {}); // reported below
+    // the module, the worker (its scripts) and, once the CPUs are known, the table load at the same time
+    const module = MOCK ? null : (async () => {
+      let bytes;
+      try { bytes = await downloadEngine('analyzer', PATHS.wasm); } catch (e) { throw e instanceof EngineFileError ? e : new Error(`the analyzer could not be loaded (${e?.message ?? e})`); }
+      if (!isWasm(bytes)) throw new Error('the analyzer could not be loaded (wuica_wasm.wasm is not a WebAssembly module)');
+      return WebAssembly.compile(bytes);
+    })();
+    module?.catch(() => {}); // reported below
+    const started = module && WorkerEngine.create(module, spawnWorker).catch(() => null);
     uarchBytes = await downloadEngine('configurations', PATHS.uarch);
     uarch = JSON.parse(new TextDecoder().decode(uarchBytes));
     fillArchs();
@@ -1668,15 +1675,9 @@ async function start() {
       showNotice('Mock mode: recorded results, no analyzer.');
       fillExamples();
     } else {
-      let bytes;
-      try { bytes = await wasmBytes; } catch (e) { throw e instanceof EngineFileError ? e : new Error(`the analyzer could not be loaded (${e?.message ?? e})`); }
-      if (!isWasm(bytes)) throw new Error('the analyzer could not be loaded (wuica_wasm.wasm is not a WebAssembly module)');
-      wasmModule = await WebAssembly.compile(bytes);
-      try {
-        engine = await WorkerEngine.create(wasmModule, spawnWorker);
-      } catch {
-        engine = await WasmEngine.create(wasmModule); // no module workers here: run it on the page's own thread
-      }
+      tableBytes(archItems.get(state.arch).table).catch(() => {}); // (ensureTable reports it)
+      wasmModule = await module;
+      engine = await started ?? await WasmEngine.create(wasmModule); // no module workers here: run it on the page's own thread
       if (!engine.capabilities.analyze) throw new Error('this build of the analyzer has no simulator (wuica_analyze is missing)');
     }
     await engine.loadUarch(uarchBytes);
@@ -1692,6 +1693,7 @@ async function start() {
   ready = true;
   setIdle('ready');
   if (state.mode === 'asm' && assemblerPromise) {
+    engine.warmUpFirst?.(state.arch);
     const a = await ensureAssembler();
     if (!a) showAssemblerMissing();
   }

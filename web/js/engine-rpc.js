@@ -17,6 +17,9 @@ const WARM_MIX = '4883c001' + '488906' + '8b06' + 'c4e2d5aaf4' + '4c03d1' + '4d0
   + '4883c708' + '4c8d0c49' + '48c1e005' + '4421c0' + 'c5f857c0' + '488d0c0a';
 export const WARM_HEX = WARM_MIX.repeat(20) + '49ffcf' + '0f853bf8ffff';
 
+// add rax, rbx; add rax, 8; mov rcx, [rsi]; mov [rdi], rcx; vaddps ymm0, ymm1, ymm2; dec r15; jne: ~1 ms once compiled
+const WARM_FIRST_HEX = '4801d8' + '4883c008' + '488b0e' + '48890f' + 'c5f458c2' + '49ffcf' + '75ea';
+
 export class CancelledError extends Error {
   constructor() { super('cancelled'); this.name = 'CancelledError'; }
 }
@@ -78,6 +81,9 @@ export function createHandler() {
     // worker's import of trace.js (and the modules it imports) took 13-18 ms of the 60-80 ms the view took to appear. The page
     // sends warmUp after its first result, so neither the first analysis nor the first paint waits for it.
     warmUp: async ({ arch }) => { await engine.analyze(makeRequest(WARM_HEX, arch)); import('./trace.js').catch(() => {}); },
+    // before the first result, while the page waits for the assembler: one short block, after which the first analysis takes
+    // 2 ms instead of 15 (V8 compiles a function when it is first called)
+    warmUpFirst: async ({ arch }) => { await engine.analyze(makeRequest(WARM_FIRST_HEX, arch)); },
   };
   /** @type {Promise<unknown>} */
   let queue = Promise.resolve(); // one message at a time, in order
@@ -106,12 +112,12 @@ export class WorkerEngine {
   #uarch = null;        // what has been loaded, to load it again into a new worker after cancel()
   #tables = new Map();
 
-  // source: the bytes of wuica_wasm.wasm or a WebAssembly.Module (it is compiled once and shared with every
-  // worker); spawn: () => Worker (anything with postMessage, terminate, onmessage, onerror).
+  // source: the bytes of wuica_wasm.wasm, a WebAssembly.Module (it is compiled once and shared with every worker) or a
+  // promise of one (the worker then starts, and loads its scripts, while the module is downloaded); spawn: () => Worker (anything with postMessage, terminate, onmessage, onerror).
   // Rejects if the worker cannot be started; the caller can then use WasmEngine directly.
   static async create(source, spawn) {
     // (tests pass a function that makes fake exports; a real worker could not receive that)
-    const module = source instanceof WebAssembly.Module || typeof source === 'function' ? source : await WebAssembly.compile(source);
+    const module = source instanceof WebAssembly.Module || source instanceof Promise || typeof source === 'function' ? source : await WebAssembly.compile(source);
     const e = new WorkerEngine(module, spawn);
     const caps = await e.#live();
     e.capabilities = Object.freeze({ ...caps, cancel: true });
@@ -172,7 +178,9 @@ export class WorkerEngine {
         ev?.preventDefault?.();
         if (worker === this.#worker) this.#fail(new Error(`the analyzer's worker failed${ev?.message ? ': ' + ev.message : ''}`));
       };
-      const caps = await this.#send('init', { module: this.#module });
+      const module = await this.#module;
+      if (worker !== this.#worker) throw new CancelledError(); // stopped, or failed, while the module was on its way
+      const caps = await this.#send('init', { module });
       if (this.#uarch) await this.#send('loadUarch', { bytes: this.#uarch });
       for (const [name, bytes] of this.#tables) await this.#send('loadArch', { name, bytes });
       return caps;
@@ -251,5 +259,11 @@ export class WorkerEngine {
   async warmUp(arch) {
     if (!this.#worker || this.#starting) return;
     await this.#send('warmUp', { arch }).catch(() => {});
+  }
+
+  // The same with a short block, before the first analysis (createHandler: warmUpFirst).
+  async warmUpFirst(arch) {
+    if (!this.#worker || this.#starting) return;
+    await this.#send('warmUpFirst', { arch }).catch(() => {});
   }
 }

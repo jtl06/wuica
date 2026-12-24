@@ -386,12 +386,19 @@ Before a release, on the reference machine: `tools/fuzz/run.sh --cases 100000 --
 - Report numbers from aethia, when nothing else runs there (`uptime`); the Mac varies by a factor of two when other work runs there.
 - An optimization must leave every response the same, including the trace and the fields that `analyze_fixtures.mjs` does not
   compare: `examples/golden.rs` writes every fixture response; compare its output before and after the change.
+- Start-up work done at build time, measured after 0.3.0 and not kept. From the compiled module to the first result Chrome 159 needs
+  27 ms on the Mac: compile 4, `uarch.json` 5, the table 2, the first analysis 15, of which 13 are V8 compiling functions when they
+  are first called. (1) A snapshot of the module's memory after `uarch.json` and XED's tables are loaded (as Wizer does): 4.5 ms
+  less, but 30 kB more with brotli -q 4, 5 ms at 50 Mbit/s. (2) A reader for the configurations without serde's derived code: 0.5 ms
+  and 8 kB less for 110 lines of macros. (3) V8's compilation hints (the section `metadata.code.compilation_priority`): Chrome 159
+  ignores it without a flag. Compiling everything up front takes 34 ms on the Mac. (4) Profile-guided optimization (a native
+  profile used for the wasm build): 1.5 % on ZEN3 and ADL-P predictions on aethia, nothing on diomedea.
 - Known costs (aethia, node 22, round 3): V8 compiles a function when it is first called, with its baseline compiler first. The
   first analysis in a new instance therefore takes 17.5 ms for a small block, where later analyses take 1.9 ms, and 107 ms for
   the SHA-256 showcase, where later ones take 40 ms. Node has no code cache for WebAssembly modules (`v8.serialize` of a
   module gives an empty result in node 22 and 26). In headless Chrome (Mac) the first analysis of the showcase takes 60-66 ms
   and later ones 25 ms, also on a second visit and with `WebAssembly.compileStreaming` (whose code cache made the compilation
-  faster, not the first analysis). Loading a table takes 2 to 15 ms in a new instance (80 ms for all 15 tables), nearly all of
+  faster, not the first analysis). Before the binary tables, loading a table took 2 to 15 ms in a new instance (80 ms for all 15 tables), nearly all of
   it `serde_json`; the first table also compiles the parser (8 to 11 ms for SKL). In the npm package (aethia), `createWuica`
   takes 45 ms (14 ms of it the brotli decompression of the module), the first analysis of a 1-byte block with the SKL table
   51 ms, the first showcase analysis after it 92 ms, and the next 47 ms. The scheduler re-checks no uop: every uop in
@@ -555,6 +562,22 @@ round 17 and 7 % on SKL (WebAssembly on the development Mac, 328 blocks of the c
   saved): 10 Mbit/s, 40 ms: 2,505 -> 2,444 ms; 4 Mbit/s, 80 ms: 5,561 -> 5,474 ms. A `<link rel="preload" as="fetch">` for
   the two modules as well: 2,330 ms at 10 Mbit/s (median of 3; not done: the mock page and visits that never need the assembler would
   download a module they do not use, and Chrome warns about an unused preload).
+- After 0.3.0 the page's downloads overlap. The analyzer used to be requested only when all the page's scripts had run and the
+  manifest had answered, and the worker's scripts and the CPU's table only when the analyzer was there. Now `web/tools/manifest.mjs`
+  writes the hashed names of the analyzer and `uarch.json` into the page's head and `js/early.js` preloads them (not in mock mode,
+  which has no analyzer; not `manifest.json`, because during an update the page must see the one of the worker that serves it), and
+  `app.js` starts the worker and the table's download while the analyzer arrives. While a link with its own code waits for the
+  assembler, the worker analyzes one short block (`warmUpFirst`), so V8 has compiled the simulator when the code is there: 15 ms.
+  `tools/first-result.mjs`, median of 5, before -> after (Mac, HTTP/1.1; the site's HTTP/2 will differ, measure it there):
+
+  | | unthrottled | 10 Mbit/s, 40 ms | 4 Mbit/s, 80 ms |
+  |---|---:|---:|---:|
+  | first result, default example | 133 -> 120 ms | 1,806 -> 1,424 ms | 3,956 -> 3,367 ms |
+  | first result, a link with other code | 148 -> 117 ms | 2,564 -> 2,191 ms | 5,886 -> 5,307 ms |
+  | first paint | 60 -> 56 ms | 308 -> 324 ms | 588 -> 636 ms |
+  | the page's scripts have run | 50 -> 55 ms | 898 -> 1,098 ms | 1,846 -> 2,330 ms |
+
+  The last row is the price on a slow link: the analyzer shares the line with the scripts.
 - The default example without the assembler (a visit with the same example as machine code, the proxy for shipping the
   example's bytes): 1,171,367 instead of 2,153,091 bytes before the first result, 10 Mbit/s: 2,553 -> 1,728 ms, 4 Mbit/s:
   5,503 -> 3,685 ms.

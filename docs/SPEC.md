@@ -409,6 +409,7 @@ Check this table before suggesting an optimization. "Identical results" means ru
 | `wasm-opt -Oz` on the assembler | Raw −7.0 %, but gzip +1.5 % and brotli +3.1 %; files are served compressed | `assembler/README.md`, "Size" |
 | More threads for `-arch all` | 12 or 15 threads slower than 4–8; on a small block 15 threads 12 % slower than none | `docs/PORTING.md`, "Speed" |
 | A V8 code cache for the module in Node | Not available: `v8.serialize` of a module is empty in Node 22 and 26; in Chrome `compileStreaming`'s cache sped up compilation, not the first analysis | `docs/PORTING.md`, "Speed" |
+| Start-up work at build time: a memory snapshot of the module, a hand-made reader for `uarch.json`, V8's compilation hints, profile-guided optimization | 4.5 ms for 30 kB more download; 0.5 ms and 8 kB for 110 lines; ignored by Chrome 159; 1.5 % on aethia and nothing on diomedea | `docs/PORTING.md`, "Speed" |
 | Early stop of the simulation once it is periodic | The owner reports it was measured and not kept; **no numbers are recorded in the repository** | — |
 | Model changes (each round): e.g. ZEN3 fused CMP/TEST+Jcc on branch ports, ALU uops dispatched to any free ALU, steering to the producer's port, a `vpermd` throughput limit; others per round | Each fixed its target and made held-out or hand-written sets worse; in round 10 eight port-assignment policies and the reviewer's hypotheses were ruled out by measurement | `docs/ACCURACY.md`, "Known errors and what was ruled out"; `docs/ACCURACY-HISTORY.md`, "Tried and not kept" (rounds 7 and 8) |
 

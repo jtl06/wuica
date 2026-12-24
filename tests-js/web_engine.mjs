@@ -216,6 +216,24 @@ class FakeWorker {
   const h = await e.analyze(makeRequest('90', 'HSW'));
   check(h.arch === 'HSW' && FakeWorker.made.length === 4 && FakeWorker.made[3].posted.join() === 'init,loadUarch,loadArch,analyze', 'worker: the new worker gets only the kept table', FakeWorker.made[3].posted.join());
   check((await e.analyze(makeRequest('90', 'SKL'))).error !== undefined, 'worker: a forgotten table is not loaded');
+  // a module that is still on its way: the worker starts at once and gets it when it is there (app.js start)
+  {
+    const n = FakeWorker.made.length, spawn = () => new FakeWorker();
+    let arrive; const later = WorkerEngine.create(new Promise((r) => { arrive = r; }), spawn);
+    await new Promise((r) => setTimeout(r, 5));
+    check(FakeWorker.made.length === n + 1 && FakeWorker.made[n].posted.length === 0, 'worker: started before the module is there, with nothing sent');
+    arrive(source);
+    const l = await later;
+    await l.loadUarch(JSON.stringify({ configs: { SKL: { name: 'SKL' } } })); await l.loadArch('SKL', '{"skl": 1}');
+    await l.warmUpFirst('SKL');
+    check(l.capabilities.analyze && (await l.analyze(makeRequest('90', 'SKL'))).tp === 1.25 && FakeWorker.made.length === n + 1
+      && FakeWorker.made[n].posted.join() === 'init,loadUarch,loadArch,warmUpFirst,analyze', 'worker: works once the module has arrived; the short warm-up is one message', FakeWorker.made[n].posted.join());
+    await throws(() => WorkerEngine.create(Promise.reject(new Error('offline')), spawn), 'worker: create rejects if the module does not arrive');
+    let bad, go; const failing = WorkerEngine.create(new Promise((r) => { go = r; }), () => (bad = { posted: 0, postMessage() { this.posted++; }, terminate() {} }));
+    await new Promise((r) => setTimeout(r, 0)); bad.onerror({ message: 'script error' }); go(source);
+    await throws(() => failing, 'worker: create rejects if the worker fails while the module is on its way');
+    check(bad.posted === 0, 'worker: and the failed worker gets nothing');
+  }
   // a worker that cannot start
   await throws(() => WorkerEngine.create(source, () => { throw new Error('no workers'); }), 'worker: create rejects if the worker cannot be made');
   await throws(() => WorkerEngine.create(source, () => { const w = { postMessage() { setTimeout(() => w.onerror({ message: 'script error' }), 0); }, terminate() {} }; return w; }), 'worker: create rejects if the worker fails to load');
