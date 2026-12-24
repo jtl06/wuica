@@ -78,8 +78,8 @@ What each round did to the shares of "Real hot loops" in [ACCURACY.md](ACCURACY.
   error per library from 9.8 to 8.7 %. A paired bootstrap over the 63 held-out libraries gives +7.6 points, with a 95 % interval of
   +2.9 to +13.0. The development share went from 70.9 to 76.1 %. No prediction of ADL-P or ICX changed, so their rows are those of
   round 11.
-- **Round 13** corrected three things in ZEN3 that probe loops showed to be wrong ("Round 13" below), and no other model. The held-out part was not scored a third time, so the
-  held-out ZEN3 row is that of round 12's model. On the development part, 89 of the 961 predictions changed: the share within 10
+- **Round 13** corrected three things in ZEN3 that probe loops showed to be wrong ("Round 13" below), and no other model. The held-out ZEN3 row is that of round 12's model: a first candidate of this
+  round was scored on the held-out part (70.1 %, round 12's model 71.7 %) and dropped, and the model that was kept was not scored on it. On the development part, 89 of the 961 predictions changed: the share within 10
   % stayed at 76.1 % (76.09 to 76.05; 10 loops in, 8 out), the loops within 5 % went from 538 to 552 and the mean absolute error
   per loop from 7.6 to 7.4 %.
 - **Round 14** changed only ICX, with three mechanisms that probe loops on the Xeon Gold 6314U measured ("Round 14" below). The held-out part was not scored again, so the held-out ICX row is that of round
