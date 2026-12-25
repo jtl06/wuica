@@ -70,7 +70,7 @@ const root = new URL('../', import.meta.url);
   ]);
   const rows = compareRows(items, res, { code: 'vaddps (%rdi,%rcx,4), %zmm0, %zmm0' });
   const by = Object.fromEntries(rows.map((r) => [r.key, r]));
-  check(by.ICL.fastest && !by.ZEN3.fastest && !by.SKL.fastest && !by['ADL-P'].fastest, 'the fastest: ICL, not ZEN3 (3.00, no AVX-512 data)', j(rows.map((r) => [r.key, r.fastest])));
+  check(by.ICL.fastest && !by.ZEN3.fastest && !by.SKL.fastest && !by['ADL-P'].fastest, 'the fastest: ICL, not ZEN3 (2.34, no AVX-512 data)', j(rows.map((r) => [r.key, r.fastest])));
   check(by.ICL.bar === 1 && by['ADL-P'].bar === 0 && by.SKL.bar === 0 && by.ZEN3.bar === 0, 'the bars: scaled to the valid rows; none for the others (ADL-P\'s 11725 does not squash them)', j(rows.map((r) => [r.key, r.bar])));
   check(by.ZEN3.invalid?.reason === 'needs AVX-512' && by.SKL.invalid?.reason === 'needs AVX-512' && by.ICL.invalid === null, 'ZEN3 is marked as the Intel rows are', j(rows.map((r) => [r.key, r.invalid?.reason ?? null])));
   check(compareRows(items, res, { sort: 'tp' }).map((r) => r.key).join() === 'ICL,ZEN3,SKL,ADL-P', 'sorted by cycles: the rows with a result first', compareRows(items, res, { sort: 'tp' }).map((r) => r.key).join());
@@ -106,7 +106,7 @@ if (!fs.existsSync(asmPath) || !fs.existsSync(wasmPath)) {
   for (const arch of ['SKL', 'ZEN3', 'ICL', 'ADL-P']) out[arch] = await run(hex, arch);
   const skl = cannotRun(out.SKL, { arch: 'SKL', code }), zen = cannotRun(out.ZEN3, { arch: 'ZEN3', code }), icl = cannotRun(out.ICL, { arch: 'ICL', code });
   // the numbers the report saw, unchanged
-  check(out.SKL.tp === 38 && out.ZEN3.tp === 3 && out.ICL.tp === 4 && out['ADL-P'].tp === 11725, 'the engine\'s numbers are the reference\'s (38, 3, 4, 11725)', j(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.tp]))));
+  check(out.SKL.tp === 38 && out.ZEN3.tp === 2.34 && out.ICL.tp === 4 && out['ADL-P'].tp === 11725, 'the engine\'s numbers are the reference\'s (38, 2.34, 4, 11725)', j(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.tp]))));
   check(skl?.reason === 'needs AVX-512' && skl.decodeErrors === 12, 'SKL: needs AVX-512 (12 undecodable)', j(skl));
   check(zen?.reason === 'needs AVX-512' && zen.unsupported === 12 && zen.decodeErrors === 0, 'ZEN3: needs AVX-512 (12 instructions without data), as the Intel rows', j(zen));
   check(icl === null, 'ICL: runs it', j(icl));
@@ -119,7 +119,7 @@ if (!fs.existsSync(asmPath) || !fs.existsSync(wasmPath)) {
   check(/not a result: needs AVX-512/.test(mdSkl) && !/bottleneck|limits:|next limit|not modelled|critical chain/.test(mdSkl), 'Markdown report of a struck result: the reason only, no diagnosis', mdSkl.split('\n').slice(0, 6).join(' / '));
   const tbl = cpuTable([{ arch: 'SKL', name: 'Skylake', year: 2015, tp: 38, bottlenecks: [], decodeErrors: 12, unsupported: 'needs AVX-512', caveats: [{ text: 'store forwarding' }], limits: [{ name: 'Issue', tp: 34 }] }]);
   check(/\| SKL .*~~38\.00~~\* \| - +\| not a result: needs AVX-512; 12 undecodable \(left out\) +\|/.test(tbl), 'Markdown table: a struck row has no bottleneck and no caveats', tbl);
-  check(/^\*\*~~3\.00~~ cycles\/iteration\*\* \(not a result: needs AVX-512\)/m.test(md), 'Markdown report: the number struck, the reason', md.split('\n')[0]);
+  check(/^\*\*~~2\.34~~ cycles\/iteration\*\* \(not a result: needs AVX-512\)/m.test(md), 'Markdown report: the number struck, the reason', md.split('\n')[0]);
   const cmd = compare(out.SKL, out.ICL, { archA: 'SKL', archB: 'ICL', invalidA: skl, invalidB: null });
   check(/^\*\*A ~~38\.00~~ · B 4\.00 cycles per iteration\*\* \(not comparable: A needs AVX-512 on SKL\)/.test(cmd), 'Markdown A–B: not comparable', cmd.split('\n')[0]);
   // the package's diff text (block-diff.js): no verdict

@@ -156,10 +156,14 @@ pub struct UArchConfig {
     pub store_commit_blocks_loads: bool,
     #[serde(rename = "opCacheEntryOps")]
     pub op_cache_entry_ops: i64,
-    #[serde(rename = "opCacheMaxFields")]
-    pub op_cache_max_fields: i64,
+    /// the 32-bit fields (immediates, displacements, branch targets) that fit in an op-cache entry without taking slots; each two
+    /// more take one slot (`opCacheEntryFields`)
     #[serde(rename = "opCacheEntryFields")]
     pub op_cache_entry_fields: i64,
+    /// if != 0: the address of one 64-byte line of code is generated per cycle, up to this many ahead, and an op-cache entry waits
+    /// for the lines of its instructions (`opCacheLinesAhead`)
+    #[serde(rename = "opCacheLinesAhead", default)]
+    pub op_cache_lines_ahead: i64,
     /// AMD: the number of sets of the op cache (None or 0: every loop fits; `opCacheSets`, see [`crate::sim`]'s `op_cache`)
     #[serde(rename = "opCacheSets", default)]
     pub op_cache_sets: Option<i64>,
@@ -447,6 +451,13 @@ pub struct UArchConfig {
     /// ports (loads and store addresses; a read-modify-write is one; `memOpsPerGroup`)
     #[serde(rename = "memOpsPerGroup", default)]
     pub mem_ops_per_group: i64,
+    /// if != 0: the instructions of an issue group are in at most this many 64-byte lines of code (the lines of two iterations count
+    /// separately, and an instruction or fused pair that crosses a boundary is in both; `linesPerGroup`)
+    #[serde(rename = "linesPerGroup", default)]
+    pub lines_per_group: i64,
+    /// if != 0: an issue group has at most this many branches (a fused pair is one; `branchesPerGroup`)
+    #[serde(rename = "branchesPerGroup", default)]
+    pub branches_per_group: i64,
     /// if true: some instructions of one fused micro-op without vector registers take two issue slots, both in the same cycle: those
     /// whose memory operand has a base and an index register, except loads by MOVZX and by 32- or 64-bit MOV, prefetches and NOP;
     /// read-modify-writes; and CMOVcc from memory (`twoSlotIndexedMem`)
@@ -574,13 +585,6 @@ pub struct UArchConfig {
     /// with `wbGprOnly`: the uop of the taken branch that closes the loop does not take part (`wbNoLoopBranch`)
     #[serde(rename = "wbNoLoopBranch", default)]
     pub wb_no_loop_branch: bool,
-    /// if not empty: [budget, cap, load, store, operation with latency 1, with latency 2 or 3, with a higher latency, largest debt,
-    /// 256-bit operation with latency 2 or 3, with a higher latency]. In a loop with a store, vector operations share a budget with
-    /// loads and stores: each cycle adds `budget` to an account (at most `cap`); a load, store-data or operation uop subtracts its
-    /// weight when it is dispatched, and an operation is only dispatched while the account is above 0. 256-bit operations with
-    /// latency 1 use `vecMemBudget` instead (`vecStoreBudget`)
-    #[serde(rename = "vecStoreBudget", default)]
-    pub vec_store_budget: Vec<i64>,
     /// cycles by which the result of a uop is late if an input crosses between the multipliers (FP operations except additions, and vector
     /// integer multiplications) and the 1-cycle vector units: (1) a 1-cycle operation on port 0 or 1 that reads a result of a
     /// multiplier; (2) an FP operation of the multipliers that reads the result of a 1-cycle integer operation, or of a 1-cycle FP operation
@@ -643,33 +647,33 @@ pub struct UArchConfig {
     /// queue that are issued in a cycle; otherwise it starts the next issue group (`unlaminatedStartEntries`)
     #[serde(rename = "unlaminatedStartEntries", default)]
     pub unlaminated_start_entries: i64,
-    /// loads, stores and the uops of the multiply-add unit share a budget: what each cycle adds to the account, the most that it holds,
-    /// and what each of these uops takes. A uop of the multiply-add unit is only dispatched if the account holds its weight; loads and
-    /// store-data uops take theirs without waiting. Empty: off (`fmaUnitBudget`)
-    #[serde(rename = "fmaUnitBudget", default)]
-    pub fma_unit_budget: Vec<i64>,
-    /// loads and stores share a budget by their width: what each cycle adds to the account, and the most that it holds. A load or
-    /// store-data uop is only dispatched while the account is above 0, and takes its weight. Empty: off (`accessBudget`)
-    #[serde(rename = "accessBudget", default)]
-    pub access_budget: Vec<i64>,
-    /// the weights for `accessBudget` of accesses of up to 4, 8, 16, 32 and 64 bytes (a load counts by the vector register that its
-    /// instruction uses); in code with 512-bit registers the second list (`accessWeights`)
+    /// `activityWindow`: replaces `activityWeights` and `activityPerCycle`: the activity of loads and stores of up to 4, 8, 16, 32 and 64
+    /// bytes (a load counts by the vector register that its instruction uses) and of a cycle in which the core is not stopped; in code with
+    /// 512-bit registers the second list (`accessWeights`)
     #[serde(rename = "accessWeights", default)]
-    pub access_weights: Vec<[i64; 5]>,
-    /// if > 0: 256-bit operations share a budget with loads and stores. Each cycle adds this to each of two accounts, which hold at
-    /// most `vecMemBudgetCap`; a uop that waits for an account is only dispatched while it is above 0, and takes its weight (the
-    /// account may become negative; see `Prep`'s `budget_cost`; `vecMemBudget`)
-    #[serde(rename = "vecMemBudget", default)]
-    pub vec_mem_budget: i64,
-    #[serde(rename = "vecMemBudgetCap", default)]
-    pub vec_mem_budget_cap: i64,
-    /// what a uop takes from the first account without waiting for it: a 256-bit load, a narrower load, a 256-bit store, a narrower
-    /// store (their store-data uops; `vecMemWeights`)
-    #[serde(rename = "vecMemWeights", default)]
-    pub vec_mem_weights: (i64, i64, i64, i64),
-    /// what a 256-bit load and a 256-bit store take from the second account, for which they wait (`memBudgetWeights`)
-    #[serde(rename = "memBudgetWeights", default)]
-    pub mem_budget_weights: (i64, i64),
+    pub access_weights: Vec<[i64; 6]>,
+    /// if > 0: the power limiter of the core. In a window of so many cycles, the thread runs until its activity reaches `activityTrigger`;
+    /// then it stops (nothing is issued or dispatched) until the average since the start of the window is down to `activityRates`. (`activityWindow`)
+    #[serde(rename = "activityWindow", default)]
+    pub activity_window: i64,
+    /// `activityWindow`: the activity per cycle that the core sustains, for code with 256-bit operations, without them, and with operations that
+    /// raise the power license (`activityRates`)
+    #[serde(rename = "activityRates", default)]
+    pub activity_rates: [i64; 3],
+    /// `activityWindow`: the activity that stops the core, in thousandths of the sustained one (`activityTrigger`)
+    #[serde(rename = "activityTrigger", default)]
+    pub activity_trigger: i64,
+    /// `activityWindow`: the activity of a load, a store (its data), and another uop, each for 256 bits, 128 bits, and general-purpose registers
+    /// (`activityWeights`)
+    #[serde(rename = "activityWeights", default)]
+    pub activity_weights: [[i64; 3]; 3],
+    /// `activityWindow`: the activity of a cycle in which the core is not stopped (`activityPerCycle`)
+    #[serde(rename = "activityPerCycle", default)]
+    pub activity_per_cycle: i64,
+    /// `activityWindow`: a second limit: the loads, stores and uops of the multiply-add unit that the core sustains in 1000 cycles; 0: none
+    /// (`activityUnits`)
+    #[serde(rename = "activityUnits", default)]
+    pub activity_units: i64,
     /// if set (with `takenBranchPort`): of the loop branches issued in one cycle, the 2nd, 4th, ... use this port if fewer uops wait for
     /// it than for their own (`secondTakenBranchPort`)
     #[serde(rename = "secondTakenBranchPort", default)]
@@ -763,7 +767,7 @@ pub(crate) mod tests {
         "memRenamingExcluded": [], "memRenamingFoldedCheck": false, "storeForwardFailDelay": 0, "loadValueNumbering": false,
         "loadLineSlots": null, "rmwForwardDelayOverride": null, "simpleRMWForwardDelay": 0, "storeForwardDelay": 4,
         "storeLineRestrictedPorts": "", "vectorStoreDataPorts": "", "narrowStorePenalty": 0, "opCacheEntryOps": 0,
-        "opCacheMaxFields": 0, "opCacheEntryFields": 0, "dataFrom": null, "sameRegMoveEliminated": false, "rmwForwardDelay": 4
+        "opCacheEntryFields": 0, "dataFrom": null, "sameRegMoveEliminated": false, "rmwForwardDelay": 4
     }"#;
 
     /// a configuration with the parameters `set` besides those that all exported data have
@@ -785,7 +789,7 @@ pub(crate) mod tests {
             "movzxLow4NotEliminated": false, "foldedNarrowMoveExecutes": false, "fusedCompareNotUnlaminated": false,
             "renamerImmediateLimit": 0, "storeForwardFailCommit": null, "firstStoreWrittenAlone": false,
             "storeForwardFailLoads": null, "storeForwardPartialDelay": null, "intDividerPort": "", "intDividerPortCycles": 0,
-            "vecStoreBudget": [], "clusterBypassDelay": 0, "unlaminatedPerCycle": 0, "storeCommitBlocksLoads": false,
+            "clusterBypassDelay": 0, "unlaminatedPerCycle": 0, "storeCommitBlocksLoads": false,
             "fpSchedulers": [], "vecBypassCosts": null, "zeroLiveInOperands": []
         });
         let second = json!({
@@ -794,7 +798,8 @@ pub(crate) mod tests {
             "idiomWritesFlags": false, "storeForwardWideCross": false, "storeForwardHiddenStores": false, "dsbTakenBranchEndsCycle": false,
             "microcodeExtraCycles": [], "lsdStackAndHigh8": false, "memRenamingNotFromVector": false, "storeForwardEarly": false,
             "foldedDelayInstrs": [], "foldedFlagDelay": 0, "foldedStoreDataDelay": 0, "memRenamingFoldedOnlyMov": false,
-            "adcMemLateCarry": false, "fmaUnitBudget": [], "accessBudget": [], "accessWeights": [], "retireDelay": 0,
+            "adcMemLateCarry": false, "activityWindow": 0, "activityUnits": 0, "accessWeights": [], "retireDelay": 0,
+            "opCacheLinesAhead": 0, "linesPerGroup": 0, "branchesPerGroup": 0,
             "microcodeAfterOddCycles": false, "intDividerPortCyclesBySize": [], "mulHighSecondUop": false,
             "noStackSyncUops": false, "zmmPortsKeepOrder": false
         });
@@ -810,7 +815,7 @@ pub(crate) mod tests {
             "fpSchedulers": [["kmo", 32], ["lnp", 32]], "microcodeDispatch": [[["SHLD (R", "SHRD (R"], 1, 1]], "storeForwardFailCommit": [7, 14, 7],
             "divCarriedRemainder": [[["DIV (R64"], 9, 12]], "vecBypassCosts": costs, "zeroLiveInOperands": ["PSADBW"],
             "storeWriteBuffer": [32, 4, 5, 17, 7, 2, 7, 5], "microcodeExtraCycles": [["XCHG (M", 9, 1]], "queueBinding": [3, 3, 24],
-            "accessWeights": [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]],
+            "accessWeights": [[1, 2, 3, 4, 5, 0], [6, 7, 8, 9, 10, 11]],
         }));
         assert_eq!(config.fp_schedulers, [("kmo".to_string(), 32), ("lnp".to_string(), 32)]);
         assert_eq!(config.microcode_dispatch, [(vec!["SHLD (R".to_string(), "SHRD (R".to_string()], 1, 1)]);
@@ -821,6 +826,6 @@ pub(crate) mod tests {
         assert_eq!(config.store_write_buffer, Some((32, 4, 5, 17, 7, 2, 7, 5)));
         assert_eq!(config.microcode_extra_cycles, [("XCHG (M".to_string(), 9, 1)]);
         assert_eq!(config.queue_binding, [3, 3, 24]);
-        assert_eq!(config.access_weights, [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]]);
+        assert_eq!(config.access_weights, [[1, 2, 3, 4, 5, 0], [6, 7, 8, 9, 10, 11]]);
     }
 }

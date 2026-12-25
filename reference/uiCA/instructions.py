@@ -44,6 +44,7 @@ MERGE_MASKED_RE = re.compile(r'(?!VP?BLENDM)\S+ \([XYZ]MM, K, ')
 
 
 class Instr:
+   nFusedBranchBytes = 0 # length of the branch that is macro-fused with this instruction
    opCacheFields = 0 # number of immediate and displacement fields (see MicroArchConfig.opCacheEntryFields)
    extraUops = None # 'mul', 'move': AMD instructions with uops that only occupy ports; see AMD_WIDENING_MUL_ALU_UOPS and AMD_V2G_ALU_UOPS in convertXML.py
    endAddress = 0 # address of the next instruction, relative to an arbitrary origin
@@ -720,6 +721,7 @@ def getInstructions(disas, uArchConfig: MicroArchConfig, archData, alignmentOffs
          if instruction.instrStr in prevInstr.macroFusibleWith and (addr % 64) != 0 and fusibleMemForm(prevInstr, instruction, uArchConfig):
             instruction.macroFusedWithPrevInstr = True
             prevInstr.macroFusedWithNextInstr = True
+            prevInstr.nFusedBranchBytes = len(instruction.opcode) // 2
             if uArchConfig.fusedCompareNotUnlaminated and (not prevInstr.uopsMS):
                prevInstr.retireSlots = min(prevInstr.retireSlots, prevInstr.uopsMITE)
             instrPorts = list(instruction.portData.keys())[0]

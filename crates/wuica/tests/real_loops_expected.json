@@ -6,11 +6,11 @@
   "scores": {
     "realloops3-dev ADL-P": {
       "loops": 719,
-      "within5": 612,
-      "within10": 699,
-      "within20": 717,
-      "mape": 2.2364520271609254,
-      "within10PerLibrary": 97.50071524719411
+      "within5": 615,
+      "within10": 698,
+      "within20": 718,
+      "mape": 2.238966579637744,
+      "within10PerLibrary": 97.22791684059288
     },
     "realloops3-dev ICX": {
       "loops": 825,
@@ -22,11 +22,11 @@
     },
     "realloops3-dev ZEN3": {
       "loops": 791,
-      "within5": 546,
-      "within10": 689,
-      "within20": 766,
-      "mape": 4.782246868823233,
-      "within10PerLibrary": 86.77997667434286
+      "within5": 574,
+      "within10": 702,
+      "within20": 772,
+      "mape": 4.307089253045015,
+      "within10PerLibrary": 88.20928680083607
     }
   }
 }

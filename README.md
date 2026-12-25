@@ -86,7 +86,8 @@ two. wuica predicts this from the assembly alone; llvm-mca misses the slowdown o
 
 The prototype models are tested on hot loops from open-source libraries, each measured with performance counters. This is the
 share of loops predicted within 1 % and within 10 % of the measurement, averaged per library, on 986 loops from 77 libraries
-that the models were not developed with, scored after the current models (round 17) were finished:
+that the models were not developed with, scored once, after model round 17 was finished (round 18 changed
+these three models a little; it was not scored on these loops):
 
 | Model | Measured on | Loops | wuica, 1 % | wuica, 10 % | llvm-mca 22, 1 % | llvm-mca 22, 10 % |
 |---|---|---:|---:|---:|---:|---:|

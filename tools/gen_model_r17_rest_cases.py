@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cases for crates/wuica/tests/model_r17_rest.rs: the later ZEN3 changes of model round 17 (uops that only occupy ports) and the ICX
-changes (loops from the uop cache, ADC and SBB to memory, `gprReadPorts`, `zeroLatencyDestNotRead`), and `gprReadPorts` with ADL-P's `vecMemBudget`, each case in a new process.
+changes (loops from the uop cache, ADC and SBB to memory, `gprReadPorts`, `zeroLatencyDestNotRead`), and `gprReadPorts` with ADL-P's `activityWindow`, each case in a new process.
 
 Usage: gen_model_r17_rest_cases.py UICA_DIR OUT_DIR
 Writes OUT_DIR/model_r17_rest.jsonl.gz (CASES: each must give another result than with the parameters `against`, or without that
@@ -255,7 +255,7 @@ BOUNDARY += [('unread-options', 'ICX', UNREAD, b, o) for b in UNREAD_BLOCKS[::3]
 BOUNDARY += [('unread-reads', 'ICX', {**UNREAD, **READS(8)}, b, {}) for b in UNREAD_BLOCKS[1::3] + READ_BLOCKS[::2]]
 
 # ---------------------------------------------------------------------------------------------------------------------------
-# gprReadPorts and vecMemBudget (ADL-P) together: the ports in the order of the budget, also without a 256-bit operation or access
+# gprReadPorts and activityWindow (ADL-P) together
 
 yo = lambda n, k=0: '; '.join('vpaddd ymm%d, ymm%d, ymm13' % ((i + k) % 12, (i + k) % 12) for i in range(n))
 yl = lambda n, i='+r12': '; '.join('vmovdqu ymm%d, [rsi%s+%d]' % (k % 12, i, 32 * k) for k in range(n))
@@ -269,14 +269,14 @@ blocks({
    'g_div': 'vdivps ymm12, ymm12, ymm13; ' + yo(5) + '; ' + ld(3) + '; ' + al(2), 'g_wide_loadop': '; '.join('vpaddd ymm%d, ymm%d, [rsi+r12+%d]' % (i, i, 32 * i) for i in range(9)) + '; ' + al(5) + '; ' + st(1),
 })
 BOTH = [b for b in CODE if b.startswith('g_')]
-BUDGET = lambda b: {'vecMemBudget': b, 'vecMemBudgetCap': 500, 'vecMemWeights': [100, 50, 65, 40], 'memBudgetWeights': [100, 120]}
+LIMITER = lambda n: {'activityWindow': 72, 'activityRates': [n, n + 50, n + 300], 'activityTrigger': 1155, 'activityWeights': [[256, 173, 173], [159, 159, 159], [209, 117, 33]], 'activityPerCycle': 327}
 CASES += [('both', 'ADL-P', READS(6), READS(0), b, {}) for b in ('g_ops_alu', 'g_scalar', 'g_ymem')]
-CASES += [('both', 'ADL-P', READS(6), {**READS(6), 'vecMemBudget': 0}, b, {}) for b in ('g_ops_loads', 'g_ops_yloads', 'g_scalar', 'g_scalar_stores')]
+CASES += [('both', 'ADL-P', READS(6), {**READS(6), 'activityWindow': 0}, b, {}) for b in ('g_ops_yloads', 'g_ops_ystores')]
 BOUNDARY += [('both-%d' % n, 'ADL-P', READS(n), b, {}) for b in BOTH for n in (4, 5, 6, 7, 8, 10)]
 BOUNDARY += [('both-reads', 'ADL-P', READS(n), b, {}) for b in READ_BLOCKS for n in (5, 6, 7)]
 BOUNDARY += [('both-options', 'ADL-P', READS(6), b, o) for b in BOTH for o in R.sample(OPTIONS, 3)]
 BOUNDARY += [('both-writeback', 'ADL-P', {**READS(6), 'wbConflictPorts': p, 'wbMaxOvertakes': n}, b, {}) for b in BOTH for p, n in (('', None), ('1', 0), ('015', 3), ('015', None))]
-BOUNDARY += [('both-budget', c, {**READS(6), **BUDGET(n)}, b, {}) for b in BOTH for c, n in (('ADL-P', 150), ('ADL-P', 600), ('ICX', 327), ('ADL-E', 327), ('SKL', 250))]
+BOUNDARY += [('both-limiter', c, {**READS(6), **LIMITER(n)}, b, {}) for b in BOTH for c, n in (('ADL-P', 600), ('ADL-P', 900), ('ICX', 1000), ('ADL-E', 1000), ('SKL', 1000))]
 
 # each rule at 1,000 cycles too
 BOUNDARY += [(v + '-1000', c, p, b, {'minCycles': 1000}) for v, c, p, b, o in BOUNDARY

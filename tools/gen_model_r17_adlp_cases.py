@@ -211,9 +211,9 @@ BOUNDARY += [('unlaminated', c, U(n), b, {}) for c, n in (('ICX', 3), ('SKL', 2)
 BOUNDARY += [('unlaminated-options', 'ADL-P', {}, b, o) for b in UNLAM[::3] for o in ({'simpleFrontEnd': True}, {'noMicroFusion': True}, {'noMacroFusion': True}, {'alignmentOffset': 17})]
 
 # ---------------------------------------------------------------------------------------------------------------------------
-# vecMemBudget, vecMemBudgetCap, vecMemWeights, memBudgetWeights: 256-bit operations share a budget with loads and stores
+# activityWindow, activityRates, activityTrigger, activityWeights, activityPerCycle: the power limiter
 
-# operations (0: the destination): in the class, or left out for one reason each (width, latency, ports, divider, name)
+# operations (0: the destination) of all kinds: with and without the raised license, not only on ports 0, 1 and 5, without a register, with a divider
 OPS = {
    'paddd': 'vpaddd {0}, ymm13, ymm14', 'andps': 'vandps {0}, ymm13, ymm14', 'pshufb': 'vpshufb {0}, ymm13, ymm14', 'shufps': 'vshufps {0}, ymm13, ymm14, 1',
    'psllw': 'vpsllw {0}, ymm13, 3', 'pabsd': 'vpabsd {0}, ymm13', 'pshufd': 'vpshufd {0}, ymm13, 3', 'pshufhw': 'vpshufhw {0}, ymm13, 3', 'pshuflw': 'vpshuflw {0}, ymm13, 3',
@@ -257,15 +257,23 @@ d.update({
 })
 for k in range(24):
    d['b_random_%d' % k] = mix([R.choice(list(OPS)[:19] if R.random() < 0.7 else list(OPS)) for _ in range(R.randint(2, 16))], ''.join(R.choice('yyyyxqYYXQ') for _ in range(R.randint(1, 12))))
-BUDGET = blocks(d)
-B = lambda b, cap=500, w=(100, 50, 65, 40), m=(100, 120): {'vecMemBudget': b, 'vecMemBudgetCap': cap, 'vecMemWeights': list(w), 'memBudgetWeights': list(m)}
-CASES += [('budget', 'ADL-P', {}, B(0), b, [{}]) for b in ('b_n12_yyyyyyyy', 'b_n12_YYYYYYYY', 'b_n0_yYyyYyyYyyYyy', 'b_loadop_paddb', 'b_pabsd', 'b_loadop_imm', 'b_pmaskmov', 'b_n12_xxxxxxxx')]
-CASES += [('budget-cap', 'ADL-P', B(327, 330), {}, 'b_random_3', [{}]), ('budget-weights', 'ADL-P', B(327, w=(100, 100, 65, 40)), {}, 'b_n12_xxxxxxxx', [{}]),
-          ('budget-weights', 'ADL-P', B(327, w=(100, 50, 65, 100)), {}, 'b_n9_QQQQQQ', [{}]), ('budget-stores', 'ADL-P', B(327, m=(100, 300)), {}, 'b_n0_yYyyYyyYyyYyy', [{}])]
-BOUNDARY += [('budget', 'ADL-P', p, b, {}) for p in ({}, B(0), B(200), B(327, 327), B(150, 1000, (90, 10, 200, 0), (0, 300)), B(450, 450, m=(200, 200))) for b in BUDGET]
-BOUNDARY += [('budget', c, B(250), b, {}) for c in ('ICX', 'SKL', 'HSW') for b in BUDGET[::3]]
-BOUNDARY += [('budget-wb', 'ADL-P', dict(B(250), wbGprOnly=False, wbConflictPorts='015', wbMaxOvertakes=n), b, {}) for n in (None, 2) for b in BUDGET[::3]]
-BOUNDARY += [('budget-options', 'ADL-P', {}, b, o) for b in BUDGET[::3] for o in (M1000, {'simpleFrontEnd': True}, {'initPolicy': 'same'})]
+LIMITER = blocks(d)
+A = lambda window=72, rates=(1000, 1053, 1338), trigger=1155, weights=((256, 173, 173), (159, 159, 159), (209, 117, 33)), cycle=327: {
+   'activityWindow': window, 'activityRates': list(rates), 'activityTrigger': trigger, 'activityWeights': [list(w) for w in weights], 'activityPerCycle': cycle}
+OFF = {'activityWindow': 0}
+CASES += [('limiter', 'ADL-P', {}, OFF, b, [{}, M1000]) for b in ('b_n12_yyyyyyyy', 'b_n12_YYYYYYYY', 'b_n0_yYyyYyyYyyYyy', 'b_loadop_paddb', 'b_pabsd', 'b_loadop_imm', 'b_n12_xxxxxxxx', 'b_random_0', 'b_copy')]
+CASES += [('limiter-values', 'ADL-P', p, {}, b, [{}]) for p, b in (
+   (A(window=36), 'b_n12_yyyyyyyy'), (A(rates=(1200, 1053, 1338)), 'b_n12_yyyyyyyy'), (A(rates=(1000, 1053, 1100)), 'b_random_16'), (A(trigger=1000), 'b_n12_yyyyyyyy'), (A(trigger=1500), 'b_n12_yyyyyyyy'), (A(cycle=500), 'b_n12_yyyyyyyy'),
+   (A(weights=((400, 173, 173), (159, 159, 159), (209, 117, 33))), 'b_n12_yyyyyyyy'), (A(weights=((256, 400, 173), (159, 159, 159), (209, 117, 33))), 'b_n12_xxxxxxxx'), (A(weights=((256, 173, 400), (159, 159, 159), (209, 117, 33))), 'b_n12_qqqqqqqqqqqq'),
+   (A(weights=((256, 173, 173), (300, 159, 159), (209, 117, 33))), 'b_n12_YYYYYYYY'), (A(weights=((256, 173, 173), (159, 400, 159), (209, 117, 33))), 'b_n12_XXXXXX'), (A(weights=((256, 173, 173), (159, 159, 400), (209, 117, 33))), 'b_n9_QQQQQQ'),
+   (A(weights=((256, 173, 173), (159, 159, 159), (300, 117, 33))), 'b_n12_yyyyyyyy'), (A(weights=((256, 173, 173), (159, 159, 159), (209, 117, 150))), 'b_scalar'))]
+BOUNDARY += [('limiter', 'ADL-P', p, b, {}) for p in ({}, OFF, A(window=20), A(window=200, trigger=1050), A(rates=(600, 700, 800), trigger=1010), A(weights=((300, 100, 50), (250, 120, 60), (180, 90, 45)), cycle=200)) for b in LIMITER]
+BOUNDARY += [('limiter', c, A(), b, {}) for c in ('ICX', 'SKL', 'HSW') for b in LIMITER[::3]]
+# (an instruction that the P-core does not have blocks a resource for thousands of cycles: the simulator skips them, the window goes on)
+SKIPPED = blocks({'b_blocked_%d' % n: 'vpternlogd ymm1, ymm2, ymm3, 5; ' + '; '.join('vfmadd231ps ymm%d, ymm14, ymmword ptr [rsi+%d]' % (i % 12, 32 * (i % 8)) for i in range(n)) for n in (120, 130, 145, 170)})
+BOUNDARY += [('limiter-skipped', 'ADL-P', A(rates=(r, r, r), trigger=1000), b, {}) for r in (300, 335) for b in SKIPPED]
+BOUNDARY += [('limiter-wb', 'ADL-P', dict(wbGprOnly=False, wbConflictPorts='015', wbMaxOvertakes=n), b, {}) for n in (None, 2) for b in LIMITER[::3]]
+BOUNDARY += [('limiter-options', 'ADL-P', {}, b, o) for b in LIMITER[::3] for o in (M1000, {'simpleFrontEnd': True}, {'initPolicy': 'same'})]
 
 # ---------------------------------------------------------------------------------------------------------------------------
 # secondTakenBranchPort, and nine copies of a small loop in the loop buffer

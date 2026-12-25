@@ -18,7 +18,7 @@ These are the numbers to judge the models by. The web page quotes the held-out c
 prototype model. The first two sets are 1,844 hot loops from 175 open-source libraries (hashes, codecs, string functions, math
 kernels and more; hand-written intrinsics as well as auto-vectorized code), built in 11 configurations of gcc 15 and clang 22
 from the x86-64 baseline to x86-64-v4, and measured in place with performance counters on the three machines below. The
-libraries are split in two: a development part, which model rounds 11 to 17 worked from, and a held-out part. The held-out part
+libraries are split in two: a development part, which model rounds 11 to 18 worked from, and a held-out part. The held-out part
 was scored once for round 11, after that round was finished, and once again for round 12, under the same rule (tune on the
 development part, score the held-out part once after the model is frozen). The rows below are therefore those of older models:
 ZEN3 of round 12, ADL-P and ICX of round 11. For round 17 there is a third set of new libraries (below). Each share in the table
@@ -48,13 +48,14 @@ The development rows of wuica are of round 17; ADL-E's is of round 16, which rou
 
 **The third set** has 1,895 loops of 149 other libraries, measured on the same machines in December 2026 and split in the same way
 ([PORTING.md](PORTING.md#the-third-set-of-real-loops)). Its held-out half was scored on December 23, 2026, after the models of
-round 17 were frozen; nothing in them was changed afterwards. All at the default window of 1,000 cycles.
+round 17 were frozen. Round 18 changed the models afterwards, from probe loops only; it was not scored on these loops, so the
+held-out column is that of round 17, and the development column that of round 18. All at the default window of 1,000 cycles.
 
 | Model | Development loops | Within 10 % | Held-out loops | Within 10 % |
 |---|---:|---:|---:|---:|
-| ADL-P | 719 | 97.5% | 768 | 95.4% |
+| ADL-P | 719 | 97.2% | 768 | 95.4% |
 | ICX | 825 | 95.6% | 912 | 94.5% |
-| ZEN3 | 791 | 86.8% | 816 | 85.7% |
+| ZEN3 | 791 | 88.2% | 816 | 85.7% |
 
 Counting every held-out loop once instead of every library:
 
@@ -158,7 +159,28 @@ are printed loop by loop but not gated. A second test does the same for the deve
 1,000 cycles, with `real_loops_expected.json`. The gate takes about 2 s (22,905 predictions on all cores of the development
 Mac).
 
-## Round 17 (current model)
+## Round 18: rules seen in the hardware instead of fitted ones
+
+Round 17 had four accounts, in ADL-P and ICX, whose numbers were fitted to throughputs. Round 18 looked at the cycles instead (edge
+counters of empty cycles, branch records, the counters of the power licenses) and found one mechanism behind them on both CPUs:
+the core runs dense code at full speed and stops it once per window (72 cycles on ADL-P, 128 on ICX) until the average activity is
+down to a fixed rate. The rule replaces the accounts ([DESIGN.md](DESIGN.md#model-round-17) has the parameters).
+
+| Random loops that this rule slows | Count | Within 2 %: before | after | Within 5 %: before | after |
+|---|---:|---:|---:|---:|---:|
+| ICX, probes that the values come from | 135 | 71.9% | 93.3% | 95.6% | 99.3% |
+| ICX, made and measured afterwards | 39 | 51.3% | 97.4% | 76.9% | 100% |
+| ICX, a second set made afterwards | 20 | 75% | 95% | | |
+
+ZEN3 has no such limiter. Its missed probes led to a rule about the 64-byte lines of the code: the op cache's entries are filled
+across lines, but the front end takes one new line per cycle, and a dispatch group has instructions of at most two lines and at
+most two branches. On 444 random loops at different offsets, predicted before they were measured, the share within 5 % goes from
+63.5 to 84.9 %, and the mean error from 8.7 to 2.1 %; on the 791 development loops of the third set within 5 % from 69.0 to 72.6
+%, although 74 of them get worse and 116 better. The older sets of random loops and BHive blocks gain up to 0.7 points within 10
+%. Known to be incomplete: a dispatch group seems to take only four ALU uops, which the probes show and real loops contradict,
+so it is not in the model. No held-out loop was scored for this round.
+
+## Round 17
 
 ZEN3, ADL-P and ICX change in most parts of the pipeline ([DESIGN.md](DESIGN.md#model-round-17) has the parameters); ADL-E only in
 the inputs of a few instructions. The rules come from probe loops that isolate one mechanism, and most were then tested on fresh
@@ -184,12 +206,11 @@ decided: one rule of ICX (`portRankEliminated`) is in although it costs 0.7 poin
 - **ICX: the way between vector units costs cycles by pair.** One table of delays replaces the AES rule, and a value zeroed by
   an idiom costs up to four cycles. Eight general-purpose registers can be read per cycle, and results of one port cannot arrive
   together.
-- **ICX: loads and stores share a limit by their width**, and code with 512-bit registers has a lower one.
+- **ICX: loads and stores share a limit by their width**, and code with 512-bit registers has a lower one (round 18 has the cause).
 - **All CPUs, uiCA's included: two operands relative to RIP are the same variable if their addresses agree**, not their
   displacements.
 
-**What is a fit.** These numbers reproduce measurements, but no cause is known, so they can fail on code unlike the probes: the
-two budgets of ADL-P between vector operations, loads and stores; ICX's budget of the multiply-add units; ADL-P's limit of 16
+**What is a fit.** These numbers reproduce measurements, but no cause is known, so they can fail on code unlike the probes: ADL-P's limit of 16
 overtakes at a write-back conflict; ZEN3's register file (156 entries and a delay of 6, only as a pair), the rule by which
 waiting FP uops leave their queue, and the ALU slots lost to widening multiplies and vector-to-integer moves; ICX's delay of
 freed registers and its rule for the loop branch. One rule of ICX is a guess about the code in front of the loop: that a source
@@ -262,7 +283,7 @@ scalar chains (the prefix sum: measured 1.00, predicted 1.27 before and 1.00 now
 **ADL-P**
 
 - **Loops with two stable speeds.** Some mixes of vector operations with loads and stores start fast and settle at a slower speed
-  after about a millisecond. The budgets describe the settled state; a count of uops cannot give both.
+  after about a millisecond. The power limiter describes the settled state.
 - **Gathers** are treated as one load at their base address.
 - Read-modify-write and load-op chains through a forwarded value are up to one cycle per step off for some instructions (ADDPS,
   CMOVcc, SBB).

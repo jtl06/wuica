@@ -229,6 +229,27 @@ BOUNDARY += [('tables', 'ZEN3', {}, b, o) for b in CODE if b.startswith('t_') fo
 BOUNDARY += [('cache-microcode', 'ZEN3', dict(CACHE(1, 2, 127), microcodeDispatch=[], microcodeAlone=False), b, o) for b in ('microcode', 'microcode2')
              for o in ({}, {'alignmentOffset': 5})]
 
+# opCacheEntryFields, opCacheLinesAhead, linesPerGroup, branchesPerGroup: the 64-byte lines of the code (round 18)
+LINES = lambda fields=4, ahead=8, lines=2, branches=2: {'opCacheEntryFields': fields, 'opCacheLinesAhead': ahead, 'linesPerGroup': lines, 'branchesPerGroup': branches}
+blocks({
+   'l_long': '; '.join([NOP[9]] * 12),
+   'l_cross': '; '.join(['movabs rax, 0x123456789abcdef', 'add rbx, rcx', NOP[8], 'vpaddd ymm0, ymm1, ymmword ptr [rsi+0x1000]'] * 5),
+   'l_tiny': 'add rax, rbx',
+   'l_uops': '; '.join(['add r9, r10', 'mov r11, r12', 'add r9, r10', 'mov r11, r12', 'shld rax, rbx, cl', 'shld rax, rbx, cl', 'rcr rax, 3']),
+   'l_branches': '; '.join(['jc 1f', '1: inc rax', 'jc 1f', '1: jc 1f', '1: inc rbx'] * 3),
+   'l_pairs': '; '.join(['cmp rax, rbx', 'je 1f', '1: test rcx, rcx', 'je 1f', '1: ' + NOP[2]] * 3),
+})
+CASES += [('lines', 'ZEN3', {}, p, b, [o]) for p, b, o in (
+   (LINES(ahead=0), 'l_long', {'alignmentOffset': 40}), (LINES(lines=0), 'imm_mix', {'alignmentOffset': 40}), (LINES(lines=0), 'imm64', {}), (LINES(branches=0), 'l_branches', {}), (LINES(branches=0), 'jumps', {}),
+   (LINES(fields=2), 'imm_mix', {}), (LINES(fields=2), 'fused_imm', {}))]
+LINE_VALUES = [{}, LINES(ahead=0, lines=0, branches=0), LINES(ahead=1), LINES(ahead=2), LINES(lines=1), LINES(lines=3), LINES(lines=0), LINES(branches=1), LINES(branches=3), LINES(branches=0), LINES(fields=0), LINES(fields=3), LINES(fields=7)]
+BOUNDARY += [('lines-%d' % i, 'ZEN3', p, b, {'alignmentOffset': R.randrange(64)}) for b in SMALL + ['l_long', 'l_cross', 'l_tiny', 'l_branches', 'l_pairs'] for i, p in enumerate(LINE_VALUES)]
+BOUNDARY += [('lines-tiny', 'ZEN3', p, 'l_tiny', {'alignmentOffset': o}) for o in range(56, 64) for p in ({}, LINES(ahead=1), LINES(lines=1))]
+# (an instruction of more than two macro-ops takes two slots, which shows only without `microcodeDispatch` and `microcodeAlone`)
+BOUNDARY += [('lines-uops', 'ZEN3', dict(microcodeDispatch=[], microcodeAlone=False), 'l_uops', {'alignmentOffset': o}) for o in (0, 50)]
+BOUNDARY += [('lines-other-cpu', c, LINES(), b, {}) for c in ('SKL', 'ICX', 'ADL-P', 'ADL-E') for b in ('l_long', 'l_branches')]
+BOUNDARY += [('lines-options', 'ZEN3', {}, b, o) for b in ('l_long', 'l_cross', 'l_branches', 'l_pairs') for o in ({'simpleFrontEnd': True}, {'noMacroFusion': True}, {'noMicroFusion': True}, {'minCycles': 1000})]
+
 JSON_EVERY = 41      # the -json output for every 41st boundary case whose block is at most 80 bytes
 JSON_BYTES = 80
 

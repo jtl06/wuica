@@ -35,8 +35,8 @@ MAX_TRACE = 4 << 20
 DEFAULT_TIMEOUT = 120
 # the parameters of model rounds 11, 15, 16 and 17 with their defaults (run --reach). Only the one parameter is reset: one that depends on
 # another counts as reached only where the other is set too (portRankEliminated needs portRankWindow; firstStoreWrittenAlone,
-# storeForwardFailLoads, storeForwardPartialDelay, storeForwardWideCross and storeForwardHiddenStores need storeForwardFailCommit; accessWeights
-# needs accessBudget).
+# storeForwardFailLoads, storeForwardPartialDelay, storeForwardWideCross and storeForwardHiddenStores need storeForwardFailCommit; accessWeights,
+# activityUnits and activityPerCycle need activityWindow).
 REACH_PARAMS = [('vecRegFileSize', None), ('gprRegFileSize', None), ('vecRegFreeDelay', 0), ('gprRegFreeDelay', 0),
               ('storeForwardOverlap', False), ('vectorStoreForwardDelay', None),
               ('storeForwardFailInterval', 0), ('branchPorts', None), ('fusedALUBranchPorts', None), ('amdBranchFusionRules', False),
@@ -46,7 +46,7 @@ REACH_PARAMS = [('vecRegFileSize', None), ('gprRegFileSize', None), ('vecRegFree
               ('memRenamingLatestStore', False), ('memRenamingMaxStores', None), ('memRenamingRulesForAll', False),
               ('opCacheSets', None), ('opCacheFillEntries', 0), ('storeCommitRule', None),
               ('zeroLatencyDestNotRead', False), ('wbMaxOvertakes', None), ('aesBypassDelay', 0), ('fastAddDelaysAllInputs', False),
-              ('foldedShiftPortCycles', 0), ('unlaminatedStartEntries', 0), ('vecMemBudget', 0), ('secondTakenBranchPort', None),
+              ('foldedShiftPortCycles', 0), ('unlaminatedStartEntries', 0), ('secondTakenBranchPort', None),
               ('storePairFoldedOffsets', False), ('preDecodeBlockSize', 16), ('DSBSets', None),
               # round 17, waves 2 and 3
               ('memOpsPerGroup', 0), ('aguGroupPort', ''), ('twoSlotIndexedMem', False), ('loadQueueSize', 0), ('loadQueueHold', 0),
@@ -66,7 +66,8 @@ REACH_PARAMS = [('vecRegFileSize', None), ('gprRegFileSize', None), ('vecRegFree
               ('wbFirstResult', False), ('wbNoLoopBranch', False), ('mulHighSecondUop', False), ('adcMemLateCarry', False),
               ('fpSchedulers', []), ('queueBinding', []), ('gprToVecOnePerCycle', False), ('gprToVecNoFpEntry', False), ('vecBypassCosts', None),
               ('zeroLiveInOperands', []), ('clusterBypassDelay', 0), ('movssMergeLatency', 0), ('gmZeroIdiomNoPort', []),
-              ('sharedThroughputKeys', []), ('vecStoreBudget', []), ('fmaUnitBudget', []), ('accessBudget', []),
+              ('sharedThroughputKeys', []), ('activityWindow', 0), ('activityUnits', 0), ('accessWeights', []),
+              ('opCacheLinesAhead', 0), ('linesPerGroup', 0), ('branchesPerGroup', 0),
               ('noStackSyncUops', False), ('zmmPortsKeepOrder', False)]
 # a parameter that cannot stay when another one is reset (queueBinding binds to the queues of schedulerQueues)
 REACH_WITH = {'schedulerQueues': [('queueBinding', [])]}

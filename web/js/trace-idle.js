@@ -19,10 +19,7 @@ export const HOLDS = Object.freeze({
   D: 'the divider is busy',
   I: 'the divide before still occupies the port',
   B: 'ALU3 took a uop that needs both',
-  A: 'loads and stores share a limit',
-  M: 'the multiply-add units share a limit with loads and stores',
-  V: '256-bit operations share a limit with loads and stores',
-  U: 'vector operations share a limit with loads and stores',
+  V: 'the power limiter has stopped the core',
   G: 'the cycle has no register read left',
   W: 'its result would collide with another on this port',
 });

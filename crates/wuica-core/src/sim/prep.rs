@@ -223,8 +223,6 @@ pub(crate) struct PropInfo {
     /// the largest latency of the general-purpose register outputs in `prop.latencies`, or NO_WB if there is none (`wbGprOnly`)
     /// (`wbFlags`, `wbFirstResult` and `wbNoLoopBranch` change it)
     pub wb_gpr_lat: i64,
-    /// `vecStoreBudget`: the weight, and whether the uop waits
-    pub budget128: (i64, bool),
     /// the rows of the CPU's table of bypass delays that the uop matches
     pub bypass: Rows,
     /// whether an input can have a bypass delay, by that table or by `vecBypassCosts`
@@ -232,16 +230,14 @@ pub(crate) struct PropInfo {
     /// gets a value computed by the renamer `foldedShiftDelay` cycles later: the uops of shifts, rotates and `foldedDelayInstrs` that
     /// neither load nor store
     pub fold_delay: bool,
-    /// see `vecMemBudget`
-    pub budget: BudgetCost,
+    /// see `activityWindow`
+    pub window_cost: [i64; 2],
     /// its dispatch has a further effect (`Sim::dispatch_effects`)
     pub dispatch_effects: bool,
     /// `gprToVecNoFpEntry`: the uop on FP2 of a move from a general-purpose to a vector register
     pub no_fp_entry: bool,
     /// see `vecRegMap`
     pub vreg: VecRegUse,
-    /// what the uop takes from the accounts of `fmaUnitBudget` and `accessBudget`
-    pub activity: [i64; 2],
 }
 
 /// what a uop does to the map of the vector registers (`vecRegMap`); `NO_VREG`: no register
@@ -266,14 +262,6 @@ impl VecRegUse {
     fn changes_map(&self) -> bool {
         self.dest != NO_VREG || self.internal != 0
     }
-}
-
-/// `Scheduler.getBudgetCosts` (`vecMemBudget`): what a uop takes from the two accounts, and the account it waits for (None: it does
-/// not wait)
-#[derive(Clone, Copy, Default, PartialEq, Debug)]
-pub(crate) struct BudgetCost {
-    pub cost: [i64; 2],
-    pub waits_for: Option<u8>,
 }
 
 /// [`PropInfo::wb_lat`] for a uop without a result cycle (`wbCycle = None`)
@@ -338,6 +326,8 @@ pub(crate) struct InstrInfo {
     pub uops_mite: i64,
     pub uops_ms: i64,
     pub pos_nominal_opcode: i64,
+    /// op slots and 32-bit fields in an op-cache entry
+    pub op_cache_slots: i64,
     pub op_cache_fields: i64,
     /// issue slots besides those of the fused uops (`twoSlotIndexedMem`)
     pub extra_issue_slots: i64,
@@ -357,9 +347,6 @@ pub(crate) struct InstrInfo {
     pub has_unqueued_uops: bool,
     /// moves a general-purpose to a vector register (`gprToVecOnePerCycle`, `gprToVecNoFpEntry`)
     pub gpr_to_vec: bool,
-    /// takes two op slots in an op-cache entry whatever its number of macro-ops, and its 32-bit fields there (`opCacheSets`)
-    pub op_cache_two_slots: bool,
-    pub op_cache_miss_fields: i64,
     pub n_available_simple_decoders: Option<i64>,
     pub implicit_rsp_change: i64,
     pub first_prop: u32,
@@ -414,13 +401,10 @@ impl InstrInfo {
 }
 
 pub(crate) struct Prep {
-    /// the ports 0, 1 and 5, as a mask of port indices
-    pub p015: u32,
-    /// the order of the ports of `vecMemBudget` (the memory ports first) is needed: a uop waits for one of its accounts or for the one of
-    /// `vecStoreBudget`
-    pub uses_budget: bool,
-    /// `fmaUnitBudget` and `accessBudget`: a uop of the code takes something
-    pub uses_activity: bool,
+    /// `activityWindow`: what the uops of a window may cost, and the cost per cycle after that; None: no rationing
+    pub allowance: Option<[(i64, i64); 2]>,
+    /// `activityWindow`: the activity of a cycle in which the core is not stopped
+    pub activity_per_cycle: i64,
     /// `memOpsPerGroup`: the mask of the load ports (0 without that rule)
     pub mem_ops_mask: u32,
     /// `splitLoadAllocatesReg`, `internalUopAllocatesReg`

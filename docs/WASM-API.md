@@ -269,10 +269,7 @@ nothing is computed or recorded.
   | `D` | the divider is busy |
   | `I` | the divide before still occupies the port |
   | `B` | ALU3 took a uop that needs the branch unit too (`ZEN3`) |
-  | `A` | loads and stores share a limit |
-  | `M` | the multiply-add units share a limit with loads and stores |
-  | `V` | 256-bit operations share a limit with loads and stores |
-  | `U` | vector operations share a limit with loads and stores |
+  | `V` | the power limiter has stopped the core |
   | `G` | the register file has no read port left in the cycle |
   | `W` | the result would collide with another one on the port |
 

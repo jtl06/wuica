@@ -71,7 +71,7 @@ const is = (m, ports, c, want, what) => { const got = idleText(m, [].concat(port
   is(held('0', 'D'), 0, 7, '1 ready, not dispatched: the divider is busy', 'ready, the divider');
   is(held('0', 'D'), 0, 6, '1 ready, not dispatched', 'a cycle without a reason');
   is(held('0', 'D'), 0, 8, '1 ready, not dispatched', 'a cycle after the last reason');
-  is(held('1', 'V', [[0, 1, 1, 1, 6, 9, 13], [0, 0, 1, 1, 6, 10, 13]]), 1, 7, '2 ready, not dispatched: 256-bit operations share a limit with loads and stores', 'two ready: one reason');
+  is(held('1', 'V', [[0, 1, 1, 1, 6, 9, 13], [0, 0, 1, 1, 6, 10, 13]]), 1, 7, '2 ready, not dispatched: the power limiter has stopped the core', 'two ready: one reason');
   is(held('9', 'P', [[0, 2, 2, 1, 6, 7, 8], [0, 2, 3, 1, 6, 8, 9]]), 3, 7, '1 ready, not dispatched: the store on Port 4 is to another cache line', 'the pair of store ports');
   is(held('1', '?'), 1, 7, '1 ready, not dispatched', 'a letter that the page does not know');
 }
@@ -95,7 +95,7 @@ const is = (m, ports, c, want, what) => { const got = idleText(m, [].concat(port
   // every reason of the simulator has a text ('P': the pair of ports, above)
   const src = fs.readFileSync(new URL('../crates/wuica-core/src/sim/scheduler/holds.rs', import.meta.url), 'utf8');
   const letters = [...src.matchAll(/^pub const \w+: u8 = b'(\w)';$/gm)].map((x) => x[1]);
-  check(letters.length > 10 && sorted(letters.map((c) => c.charCodeAt(0))) === sorted(['P', ...Object.keys(HOLDS)].map((c) => c.charCodeAt(0))), 'the reasons of the simulator and their texts', letters.join(''));
+  check(letters.length >= 10 && sorted(letters.map((c) => c.charCodeAt(0))) === sorted(['P', ...Object.keys(HOLDS)].map((c) => c.charCodeAt(0))), 'the reasons of the simulator and their texts', letters.join(''));
 }
 
 // ---- 2: real traces -----------------------------------------------------------------------------------------------------
@@ -168,11 +168,11 @@ for (const [arch, hex, re, what] of /** @type {[string, string, RegExp, string][
   ['ICX', STORES, /^Port ([49]): the store on Port (?!\1)[49] is to another cache line$/, 'stores to other lines'],
   ['ZEN3', SPLIT, /^AGU\d: the load before crosses a cache line$/, 'loads across lines'], ['ICX', SPLIT, /^Port [23]: the load before crosses a cache line$/, 'loads across lines'],
   ['SNB', SPLIT, /^Port [23]: a 256-bit load takes both load ports$/, '256-bit loads'],
-  ['ADL-P', WIDE, /^Port \w+: (.*, or )?256-bit operations share a limit with loads and stores$/, '256-bit operations and loads'],
+  ['ADL-P', WIDE, /^Port \w+: the power limiter has stopped the core$/, '256-bit operations and loads'],
   ['ADL-P', FOLDED, /^Port [06]: the shift before takes 2 cycles$/, 'shifts of folded values'],
   ['ICX', 'c5fe6f0406c5fe6f4c0620c5fe7f0407c5fe7f4c07204883c0404839d072e1', /^Port \w+: the cycle has no register read left$/, 'a copy with indexed addresses'],
-  ['ICX', 'c5fd7f4e2062f1ff486f6c470148ffc975ee', /^Port \w+: loads and stores share a limit$/, 'a 256-bit store and a 512-bit load'],
-  ['ICX', 'c5eb587608c5eb587608420f131ccf48ffc975ec', /^Port [01]: the multiply-add units share a limit with loads and stores$/, 'additions with loads, and a store'],
+  ['ICX', 'c5fd7f4e2062f1ff486f6c470148ffc975ee', /^Port \w+: the power limiter has stopped the core$/, 'a 256-bit store and a 512-bit load'],
+  ['ICX', 'c5eb587608c5eb587608420f131ccf48ffc975ec', /^Port \w+: the power limiter has stopped the core$/, 'additions with loads, and a store'],
   ['ICX', '4883c7014883c701c44293f6e6c44293f6e648ffc975e9', /^Port [15]: its result would collide with another on this port$/, 'additions and MULX'],
   ['ADL-P', '41f7f348ffc975f8', /^Port 1: the (divide before still occupies the port|divider is busy)$/, 'DIV'],
   ['ZEN3', '410f92c04d39e37400410f92c14d39eb740048ffc975e9', /^BR: ALU3 took a uop that needs both$/, 'SETC and two branches'],

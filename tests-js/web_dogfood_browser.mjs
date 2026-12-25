@@ -104,12 +104,12 @@ try {
       return out;`, { timeout: 200000 });
     check(r.skl.struck && /not a result for SKL: needs AVX-512 · 12 undecodable positions skipped/.test(r.skl.head) && /38\.00 cycles\/iteration as computed/.test(r.skl.title),
       'B1: SKL headline: the number struck (in the tooltip), "needs AVX-512"', js(r.skl));
-    check(/3\.00 cycles\/iteration · ZEN3 \(not a result: needs AVX-512\)/.test(r.zen3.status), 'B1: the status line says so too', r.zen3.status);
+    check(/2\.34 cycles\/iteration · ZEN3 \(not a result: needs AVX-512\)/.test(r.zen3.status), 'B1: the status line says so too', r.zen3.status);
     const t = r.table;
     check(t.SKL.tp === '38.00' && t.SKL.invalid && /needs AVX-512 · 12 undecodable skipped/.test(t.SKL.bn), 'B1: table: SKL marked, its number kept', js(t.SKL));
-    check(t.ZEN3.tp === '3.00' && t.ZEN3.invalid && !t.ZEN3.fastest && /needs AVX-512 · 12 not supported/.test(t.ZEN3.bn), 'B1: table: ZEN3 marked as the Intel rows, not the fastest', js(t.ZEN3));
-    check(t['ADL-P'].invalid && t['ADL-P'].bar === '0%' && t.ICL.bar === '38.6%' && !t.ICL.invalid, 'B1: table: no bar for ADL-P\'s 11725, which does not set the scale', js([t['ADL-P'], t.ICL]));
-    check(r.fastest === 'ICL,TGL,RKL', 'B1: table: the fastest are CPUs that run the code (ICX: 10.35, its loads and stores share a limit)', r.fastest);
+    check(t.ZEN3.tp === '2.34' && t.ZEN3.invalid && !t.ZEN3.fastest && /needs AVX-512 · 12 not supported/.test(t.ZEN3.bn), 'B1: table: ZEN3 marked as the Intel rows, not the fastest', js(t.ZEN3));
+    check(t['ADL-P'].invalid && t['ADL-P'].bar === '0%' && t.ICL.bar === '38.5%' && !t.ICL.invalid, 'B1: table: no bar for ADL-P\'s 11725, which does not set the scale', js([t['ADL-P'], t.ICL]));
+    check(r.fastest === 'ICL,TGL,RKL', 'B1: table: the fastest are CPUs that run the code (ICX: 10.40, its power limiter stops it)', r.fastest);
     check(r.zen3.struck && /not a result for ZEN3: needs AVX-512 · 12 instructions not supported/.test(r.zen3.head), 'B1: ZEN3 headline: struck, why', js(r.zen3));
     check(r.tryTab.line === 'not a result for ZEN3: needs AVX-512: no variants' && !r.tryTab.table, 'B1: the try tab: once, no variants', js(r.tryTab));
     check(r.zen3.diag.length === 0 && !/nearest|bottleneck|not modelled/.test(r.zen3.head), 'B1: a struck result shows no bottleneck, nearest, caveat, limits or chain line', js(r.zen3));

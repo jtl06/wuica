@@ -1,73 +1,74 @@
-//! What a uop takes from the accounts of the scheduler (`vecMemBudget`, `vecStoreBudget`, `fmaUnitBudget`, `accessBudget`) and for how long it
-//! blocks the port of the integer divider.
+//! What a uop adds to the activity of the core (`activityWindow`), and for how long it blocks the port of the integer divider.
 
-use super::classes::{bare_mnemonic, is_budget_op, scatter_element_width, vc, vec_class};
-use super::{pf, BudgetCost, NO_WB};
+use super::classes::{bare_mnemonic, scatter_element_width, vc, vec_class};
+use super::pf;
 use crate::config::UArchConfig;
-use crate::model::{Instr, UopProperties};
+use crate::model::UopProperties;
 use crate::substr::has;
 
-/// [`BudgetCost`] of a uop with the [`pf`] bits `flags` and the largest latency `lat` (NO_WB: none); `only_p015`: it has ports, all of
-/// them among 0, 1 and 5
-pub(super) fn budget_cost(config: &UArchConfig, instr_str: &str, flags: u32, div_cycles: i64, lat: i64, only_p015: bool) -> BudgetCost {
-    if config.vec_mem_budget == 0 {
-        return BudgetCost::default();
+/// `activityWindow`: what the dispatch of a uop costs, for the first and the second limit (a store address counts with its store data);
+/// `wide_code`: the code uses 512-bit registers
+pub(super) fn window_cost(cfg: &UArchConfig, instr_str: &str, flags: u32, access_width: impl Fn() -> Option<i64>, p: Option<&UopProperties>, wide_code: bool) -> [i64; 2] {
+    if cfg.activity_window == 0 || flags & pf::STORE_ADDR != 0 && flags & pf::STORE_DATA == 0 {
+        return [0, 0];
     }
-    let (w, m) = (&config.vec_mem_weights, &config.mem_budget_weights);
-    let wide = flags & pf::M256 != 0;
-    let cost = |first: i64, second: i64, waits_for: Option<u8>| BudgetCost { cost: [first, second], waits_for };
-    if flags & pf::LOAD != 0 {
-        if wide { cost(w.0, m.0, Some(1)) } else { cost(w.1, 0, None) }
-    } else if flags & pf::STORE_DATA != 0 {
-        if wide { cost(w.2, m.1, Some(1)) } else { cost(w.3, 0, None) }
-    } else if flags & pf::STORE_ADDR == 0
-        && div_cycles == 0
-        && has(instr_str, "YMM")
-        && only_p015
-        && ((if lat == NO_WB { 1 } else { lat }) <= 1 || is_budget_op(instr_str))
-    {
-        // isBudgetVecOp
-        cost(100, 0, Some(0))
-    } else {
-        BudgetCost::default()
-    }
-}
-
-/// what a uop takes from the accounts of `fmaUnitBudget` and `accessBudget`; `wide_code`: the code uses 512-bit registers
-pub(super) fn activity_cost(cfg: &UArchConfig, instr_str: &str, access_width: impl Fn() -> Option<i64>, p: &UopProperties, wide_code: bool) -> [i64; 2] {
-    let mut cost = [0, 0];
-    let access = p.is_load_uop || p.is_store_data_uop;
-    if let &[_, _, w] = &cfg.fma_unit_budget[..] {
-        if access || (!p.is_store_address_uop && uses_fma_unit(instr_str, p)) {
-            cost[0] = w;
-        }
-    }
-    if access && !cfg.access_budget.is_empty() {
-        if let Some(w) = cfg.access_weights.get(wide_code as usize) {
-            // (a load counts by the widest vector register of its instruction, also when it reads fewer bytes, as a broadcast, VPMOVZX
-            // or VINSERTI128 does; a store by what it writes, one element for a store of a scatter; a prefetch, which brings nothing to a register, has the smallest weight)
-            let reg = [("ZMM", 512), ("YMM", 256), ("XMM", 128)].iter().find(|r| has(instr_str, r.0)).map_or(0, |r| r.1);
-            let mem = if instr_str.starts_with("PREFETCH") { Some(8) } else { access_width() };
-            let bits = match mem {
-                Some(m) if p.is_load_uop => reg.max(m),
-                Some(m) => m,
-                None if p.is_store_data_uop && instr_str.contains("SCATTER") => scatter_element_width(instr_str),
-                None if reg == 0 => 64,
-                None => reg,
+    let kind = if flags & pf::LOAD != 0 { 0 } else if flags & pf::STORE_DATA != 0 { 1 } else { 2 };
+    let unit = cfg.activity_units != 0 && (kind != 2 || p.is_some_and(|p| uses_fma_unit(instr_str, p)));
+    let first = match cfg.access_weights.get(wide_code as usize) {
+        Some(w) => p.map_or(0, |p| access_cost(w, instr_str, access_width, p)),
+        None => {
+            // (a load or store counts by its own width, as a broadcast reads less than it writes)
+            let width = match kind {
+                2 if has(instr_str, "YMM") => 0,
+                2 if has(instr_str, "XMM") => 1,
+                2 => 2,
+                _ if flags & pf::M256 != 0 => 0,
+                _ if has(instr_str, "XMM") || has(instr_str, "YMM") => 1,
+                _ => 2,
             };
-            cost[1] = w[match bits {
-                ..=32 => 0,
-                ..=64 => 1,
-                ..=128 => 2,
-                ..=256 => 3,
-                _ => 4,
-            }];
+            cfg.activity_weights[kind][width]
         }
-    }
-    cost
+    };
+    [first, unit as i64 * 1000]
 }
 
-/// `fmaUnitBudget`: a uop of the multiply-add unit (FP arithmetic, minimum, maximum, compare, conversion, integer multiply, VPLZCNT,
+/// whether an instruction raises the power license of the core: a 256-bit FP operation or integer multiplication. Not logic, shuffles, blends,
+/// shifts, integer additions, AES, PSADBW, and the estimates RCP and RSQRT (measured with the counters `CORE_POWER.LICENSE_*`)
+pub(super) fn raises_license(instr_str: &str) -> bool {
+    const OPS: [&str; 19] = [
+        "ADDP", "SUBP", "ADDSUBP", "HADDP", "HSUBP", "MULP", "DIVP", "SQRTP", "MAXP", "MINP", "CMPP", "DPP", "ROUNDP", "CVT", "FM", "FNM", "PMUL",
+        "PMADD", "PDP",
+    ];
+    has(instr_str, "YMM") && instr_str.strip_prefix('V').is_some_and(|m| OPS.iter().any(|o| m.starts_with(o)))
+}
+
+/// `accessWeights`: the activity of a load or store by its width
+fn access_cost(w: &[i64; 6], instr_str: &str, access_width: impl Fn() -> Option<i64>, p: &UopProperties) -> i64 {
+    if !p.is_load_uop && !p.is_store_data_uop {
+        return 0;
+    }
+    // (a load counts by the widest vector register of its instruction, also when it reads fewer bytes, as a broadcast, VPMOVZX
+    // or VINSERTI128 does; a store by what it writes, one element for a store of a scatter; a prefetch, which brings nothing to a register,
+    // as the narrowest one)
+    let reg = [("ZMM", 512), ("YMM", 256), ("XMM", 128)].iter().find(|r| has(instr_str, r.0)).map_or(0, |r| r.1);
+    let mem = if instr_str.starts_with("PREFETCH") { Some(8) } else { access_width() };
+    let bits = match mem {
+        Some(m) if p.is_load_uop => reg.max(m),
+        Some(m) => m,
+        None if p.is_store_data_uop && instr_str.contains("SCATTER") => scatter_element_width(instr_str),
+        None if reg == 0 => 64,
+        None => reg,
+    };
+    w[match bits {
+        ..=32 => 0,
+        ..=64 => 1,
+        ..=128 => 2,
+        ..=256 => 3,
+        _ => 4,
+    }]
+}
+
+/// `activityUnits`: a uop of the multiply-add unit (FP arithmetic, minimum, maximum, compare, conversion, integer multiply, VPLZCNT,
 /// PHMINPOSUW), an AES round, GF2P8 or PCLMULQDQ. Not UCOMIS and COMIS, not the shuffles of these instructions, and no divide
 fn uses_fma_unit(instr_str: &str, p: &UopProperties) -> bool {
     let m = bare_mnemonic(instr_str);
@@ -78,36 +79,6 @@ fn uses_fma_unit(instr_str: &str, p: &UopProperties) -> bool {
         return true;
     }
     matches!(vec_class(instr_str).0, vc::FMA | vc::AES) && p.possible_ports.as_deref().unwrap_or(&[]).iter().any(|q| q == "0")
-}
-
-/// `vecStoreBudget`: the weight of a uop, and whether it waits for the account
-pub(super) fn budget128(cfg: &UArchConfig, instr: &Instr, p: &UopProperties) -> (i64, bool) {
-    let &[_, _, load, store, op1, op3, op4, _, op3_256, op4_256] = &cfg.vec_store_budget[..] else { return (0, false) };
-    if p.is_load_uop {
-        return (load, false);
-    }
-    if p.is_store_data_uop {
-        return (store, false);
-    }
-    let s = &instr.instr_str;
-    let ports = p.possible_ports.as_deref().unwrap_or(&[]);
-    // (the 16-bit multipliers do not take part)
-    if p.is_store_address_uop || p.div_cycles != 0 || !(s.contains("XMM") || s.contains("YMM")) || ports.is_empty()
-        || ports.iter().any(|q| !["0", "1", "5"].contains(&&**q))
-        || ["PMULL", "PMULH", "PMADD"].iter().any(|m| s.strip_prefix('V').unwrap_or(s).starts_with(m))
-    {
-        return (0, false);
-    }
-    let lat = p.latencies.iter().map(|&(_, l)| l).max().unwrap_or(1);
-    // (256-bit operations with latency 1 use the accounts of vecMemBudget)
-    match (s.contains("YMM"), lat) {
-        (true, ..=1) => (0, false),
-        (true, 2..=3) => (op3_256, op3_256 != 0),
-        (true, _) => (op4_256, op4_256 != 0),
-        (false, ..=1) => (op1, true),
-        (false, 2..=3) => (op3, true),
-        (false, _) => (op4, true),
-    }
 }
 
 /// `intDividerPort`: the cycles for which a uop of the integer divider blocks its port (one for 8-bit and 16-bit divisors); 0 for all other uops
@@ -174,31 +145,62 @@ mod tests {
         }
     }
 
-    /// `fmaUnitBudget`, `accessBudget`
+    /// `accessWeights`, `activityUnits`
     #[test]
-    fn weights_of_uops_for_the_budgets() {
-        let on = config_with(serde_json::json!({
-            "fmaUnitBudget": [10, 100, 7], "accessBudget": [10, 100], "accessWeights": [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]]
-        }));
-        let off = config_with(serde_json::json!({}));
-        for (s, kind, wide_code, cost) in [
-            ("MOV (R64, M64)", "load", false, [7, 2]),
-            ("MOVZX (R32, M16)", "load", false, [7, 1]),
-            ("VMOVUPS (YMM, M256)", "load", false, [7, 4]),
-            ("VMOVUPS (YMM, M256)", "load", true, [7, 9]),
-            ("VPBROADCASTD (YMM, M32)", "load", false, [7, 4]), // (the register counts)
-            ("PREFETCHT0 (M8)", "load", false, [7, 1]),
-            ("MOVQ (M64, XMM)", "store", false, [7, 2]), // (the bytes count)
-            ("VMOVUPS (M512, ZMM)", "store", true, [7, 10]),
-            ("VFMADD231PS (YMM, YMM, YMM)", "", false, [7, 0]),
-            ("ADD (R64, R64)", "", false, [0, 0]),
+    fn activity_of_accesses_and_units() {
+        let weights = [[1, 2, 3, 4, 5, 0], [6, 7, 8, 9, 10, 0]];
+        let on = config_with(serde_json::json!({"activityWindow": 128, "activityUnits": 4460, "accessWeights": weights}));
+        let off = config_with(serde_json::json!({"activityUnits": 4460, "accessWeights": weights}));
+        for (s, flags, kind, wide_code, cost) in [
+            ("MOV (R64, M64)", pf::LOAD, "load", false, [2, 1000]),
+            ("MOVZX (R32, M16)", pf::LOAD, "load", false, [1, 1000]),
+            ("VMOVUPS (YMM, M256)", pf::LOAD, "load", false, [4, 1000]),
+            ("VMOVUPS (YMM, M256)", pf::LOAD, "load", true, [9, 1000]),
+            ("VPBROADCASTD (YMM, M32)", pf::LOAD, "load", false, [4, 1000]), // (the register counts)
+            ("PREFETCHT0 (M8)", pf::LOAD, "load", false, [1, 1000]),
+            ("MOVQ (M64, XMM)", pf::STORE_DATA, "store", false, [2, 1000]), // (the bytes count)
+            ("VMOVUPS (M512, ZMM)", pf::STORE_DATA, "store", true, [10, 1000]),
+            ("MOV (M64, R64)", pf::STORE_ADDR, "", false, [0, 0]),
+            ("VFMADD231PS (YMM, YMM, YMM)", 0, "", false, [0, 1000]),
+            ("ADD (R64, R64)", 0, "", false, [0, 0]),
         ] {
-            assert_eq!(activity_cost(&on, s, || mem_width(s), &uop(kind), wide_code), cost, "{s}");
-            assert_eq!(activity_cost(&off, s, || mem_width(s), &uop(kind), wide_code), [0, 0], "{s}");
+            assert_eq!(window_cost(&on, s, flags, || mem_width(s), Some(&uop(kind)), wide_code), cost, "{s}");
+            assert_eq!(window_cost(&off, s, flags, || mem_width(s), Some(&uop(kind)), wide_code), [0, 0], "{s}");
         }
     }
 
-    /// `fmaUnitBudget`
+    /// `activityWeights`
+    #[test]
+    fn activity_of_uops_by_their_kind() {
+        let weights = [[1, 2, 3], [4, 5, 6], [7, 8, 9]];
+        let on = config_with(serde_json::json!({"activityWindow": 72, "activityWeights": weights}));
+        for (s, flags, cost) in [
+            ("VMOVDQU (YMM, M256)", pf::LOAD | pf::M256, 1),
+            ("VPBROADCASTD (YMM, M32)", pf::LOAD, 2), // (by its own width)
+            ("MOV (R64, M64)", pf::LOAD, 3),
+            ("VMOVDQU (M256, YMM)", pf::STORE_DATA | pf::M256, 4),
+            ("MOV (M64, R64)", pf::STORE_DATA, 6),
+            ("MOV (M64, R64)", pf::STORE_ADDR, 0),
+            ("VPADDD (YMM, YMM, YMM)", 0, 7),
+            ("PADDD (XMM, XMM)", 0, 8),
+            ("ADD (R64, R64)", 0, 9),
+        ] {
+            assert_eq!(window_cost(&on, s, flags, || mem_width(s), None, false), [cost, 0], "{s}");
+        }
+    }
+
+    /// as the counters `CORE_POWER.LICENSE_*` of an Alder Lake P-core show it
+    #[test]
+    fn instructions_that_raise_the_power_license() {
+        for s in ["VMULPS (YMM, YMM, YMM)", "VFMADD213PS (YMM, YMM, YMM)", "VPMULLW (YMM, YMM, YMM)", "VCVTPS2PD (YMM, XMM)", "VPMADDUBSW (YMM, YMM, YMM)"] {
+            assert!(raises_license(s), "{s}");
+        }
+        for s in ["VPADDD (YMM, YMM, YMM)", "VRCPPS (YMM, YMM)", "VPSADBW (YMM, YMM, YMM)", "VPMOVZXBW (YMM, XMM)", "VMULPS (XMM, XMM, XMM)", "VPHADDD (YMM, YMM, YMM)"] {
+            assert!(!raises_license(s), "{s}");
+        }
+    }
+
+    /// `activityUnits`
     #[test]
     fn uops_of_the_multiply_add_unit() {
         for (s, uses) in [

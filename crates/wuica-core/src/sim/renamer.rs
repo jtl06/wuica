@@ -8,6 +8,17 @@ use super::{crash, FxHashMap, InitPolicy, LamCounts, RenamedOperand, SFused, SLa
 use crate::config::Slots;
 use crate::model::InstrList;
 
+/// What the uops of an issue group use of it.
+#[derive(Default)]
+struct IssueGroup {
+    slots: i64,
+    mem_ops: i64,
+    branches: i64,
+    /// the number of 64-byte lines of code and the last one: (round, line)
+    lines: i64,
+    last_line: (i64, i64),
+}
+
 /// `AbstractValue`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct AbstractValue {
@@ -839,13 +850,46 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// whether a laminated uop does not fit into an issue group that has `n_slots` slots and `n_mem_ops` memory operations taken
+    /// Adds a laminated uop to an issue group; false: it does not fit.
     #[inline]
-    fn group_is_full(&self, lam: u32, n_slots: i64, n_mem_ops: i64) -> bool {
-        let l = &self.lams[lam as usize];
-        let n = l.counts.mem_ops as i64;
-        let slots = l.n_fused_uops as i64 + l.counts.extra_slots as i64;
-        n_slots + slots > self.cfg.issue_width || (n != 0 && n_mem_ops != 0 && n_mem_ops + n > self.cfg.mem_ops_per_group)
+    fn add_to_group(&self, group: &mut IssueGroup, lam: u32) -> bool {
+        let (l, cfg) = (&self.lams[lam as usize], self.cfg);
+        let slots = group.slots + l.n_fused_uops as i64 + l.counts.extra_slots as i64;
+        let mem_ops = l.counts.mem_ops as i64;
+        if slots > cfg.issue_width || (mem_ops != 0 && group.mem_ops != 0 && group.mem_ops + mem_ops > cfg.mem_ops_per_group) {
+            return false;
+        }
+        if (cfg.lines_per_group != 0 || cfg.branches_per_group != 0) && !self.add_code_lines(group, l.first_uop) {
+            return false;
+        }
+        group.slots = slots;
+        group.mem_ops += mem_ops;
+        true
+    }
+
+    /// `linesPerGroup`, `branchesPerGroup`: the part of `add_to_group` for the instruction that starts with `first_uop`
+    fn add_code_lines(&self, group: &mut IssueGroup, first_uop: u32) -> bool {
+        let uop = &self.uops[first_uop as usize];
+        let prop = &self.prep.props[uop.prop as usize];
+        if !prop.has(pf::FIRST) {
+            return true;
+        }
+        let (mut n_lines, mut last_line) = (group.lines, group.last_line);
+        let round = self.insts[uop.instr_instance as usize].rnd;
+        for line in self.lines_of(uop.instr_instance) {
+            if n_lines == 0 || (round, line) > last_line {
+                n_lines += 1;
+                last_line = (round, line);
+            }
+        }
+        let branches = group.branches + self.prep.info[prop.instr as usize].has(inf::BRANCH | inf::MACRO_FUSED_NEXT) as i64;
+        if (self.cfg.lines_per_group != 0 && n_lines > self.cfg.lines_per_group && group.lines != 0)
+            || (self.cfg.branches_per_group != 0 && branches > self.cfg.branches_per_group)
+        {
+            return false;
+        }
+        (group.lines, group.last_line, group.branches) = (n_lines, last_line, branches);
+        true
     }
 
     /// whether the next issue group has more loads than the load queue has free entries (`loadQueueSize`): then the whole group
@@ -871,7 +915,8 @@ impl<'a> Sim<'a> {
     /// the loads of the group that `renamer_cycle` would issue now, with all its reasons to end a group that the configurations with
     /// `loadQueueSize` have
     fn next_group_loads(&self) -> i64 {
-        let (mut n_slots, mut n_mem_ops, mut n_loads) = (self.rn.microcode_slots, 0, 0);
+        let mut group = IssueGroup { slots: self.rn.microcode_slots, ..Default::default() };
+        let mut n_loads = 0;
         let (mut inst, mut cycles) = (self.rn.microcode_inst, self.rn.microcode_cycles);
         let mut microcoded = false;
         for (i, &lam) in self.idq.iter().enumerate() {
@@ -885,7 +930,7 @@ impl<'a> Sim<'a> {
                         break;
                     }
                     if own_cycles > 0 {
-                        (inst, cycles, n_slots) = (uop.instr_instance, own_cycles, 0);
+                        (inst, cycles, group.slots) = (uop.instr_instance, own_cycles, 0);
                     }
                 }
                 microcoded = own_cycles > 0;
@@ -893,12 +938,10 @@ impl<'a> Sim<'a> {
             // (merge uops are a group of their own)
             if (prop.has(pf::FIRST_MERGE) && (i > 0 || self.rn.last_reg_merge_issued != l.first_uop))
                 || (prop.has(pf::FIRST_SERIALIZING) && !self.rob_is_executed(self.regs.clock))
-                || self.group_is_full(lam, n_slots, n_mem_ops)
+                || !self.add_to_group(&mut group, lam)
             {
                 break;
             }
-            n_slots += l.n_fused_uops as i64 + l.counts.extra_slots as i64;
-            n_mem_ops += l.counts.mem_ops as i64;
             n_loads += l.counts.loads as i64;
         }
         n_loads
@@ -952,8 +995,8 @@ impl<'a> Sim<'a> {
     fn take_issue_group(&mut self, renamer_uops: &mut Vec<u32>) {
         let cfg = self.cfg;
         let mut n_unlaminated: i64 = 0;
-        let mut n_mem_ops = 0; // memOpsPerGroup
-        let mut n_extra_slots = self.rn.microcode_slots; // twoSlotIndexedMem, microcodeDispatch
+        // (its slots are the fused uops and the extra slots of twoSlotIndexedMem and microcodeDispatch)
+        let mut group = IssueGroup { slots: self.rn.microcode_slots, ..Default::default() };
         let mut microcoded = false;
         // the entries of the IDQ that are issued in this cycle (without merge uops)
         let mut n_entries: i64 = 0;
@@ -988,18 +1031,16 @@ impl<'a> Sim<'a> {
                         self.rn.microcode_inst = inst;
                         self.rn.microcode_cycles = cycles;
                         self.rn.microcode_slots = slots;
-                        n_extra_slots = 0;
+                        group.slots = 0;
                     }
                 }
                 microcoded = cycles > 0;
             }
             let fused_uops = self.lams[lam as usize].fused_uops();
-            if self.group_is_full(lam, renamer_uops.len() as i64 + n_extra_slots, n_mem_ops) {
+            let first_slot = group.slots as usize; // (its own extra slots come after it)
+            if !self.add_to_group(&mut group, lam) {
                 break;
             }
-            let first_slot = renamer_uops.len() + n_extra_slots as usize; // (its own extra slots come after it)
-            n_extra_slots += self.lams[lam as usize].counts.extra_slots as i64;
-            n_mem_ops += self.lams[lam as usize].counts.mem_ops as i64;
             if fused_uops.len() > 1 {
                 if cfg.unlaminated_per_cycle != 0 && n_unlaminated >= cfg.unlaminated_per_cycle {
                     break;

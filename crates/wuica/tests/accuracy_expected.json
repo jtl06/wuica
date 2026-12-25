@@ -9,21 +9,21 @@
       "within5": 1728,
       "within10": 1798,
       "within20": 1841,
-      "mape": 2.5329890719761843
+      "mape": 2.5331747544948953
     },
     "bhive5 ICX": {
       "loops": 1928,
       "within5": 1724,
       "within10": 1808,
       "within20": 1871,
-      "mape": 2.3044716050359497
+      "mape": 2.3044068782474296
     },
     "bhive5 ZEN3": {
       "loops": 1941,
-      "within5": 1726,
-      "within10": 1781,
-      "within20": 1862,
-      "mape": 2.7766239509980286
+      "within5": 1729,
+      "within10": 1782,
+      "within20": 1861,
+      "mape": 2.7446990824262327
     },
     "bhive6 ADL-P": {
       "loops": 1837,
@@ -41,10 +41,10 @@
     },
     "bhive6 ZEN3": {
       "loops": 1895,
-      "within5": 1690,
-      "within10": 1755,
-      "within20": 1811,
-      "mape": 2.604140249088932
+      "within5": 1700,
+      "within10": 1763,
+      "within20": 1816,
+      "mape": 2.464203504734906
     },
     "holdout7 ADL-P": {
       "loops": 1933,
@@ -62,17 +62,17 @@
     },
     "holdout7 ZEN3": {
       "loops": 1960,
-      "within5": 1555,
-      "within10": 1736,
-      "within20": 1877,
-      "mape": 3.3682991755164613
+      "within5": 1566,
+      "within10": 1746,
+      "within20": 1888,
+      "mape": 3.1486563652242068
     },
     "holdout8 ADL-P": {
       "loops": 1923,
-      "within5": 1736,
+      "within5": 1735,
       "within10": 1830,
       "within20": 1882,
-      "mape": 1.724168349138438
+      "mape": 1.7270958525911702
     },
     "holdout8 ICX": {
       "loops": 1867,
@@ -83,10 +83,10 @@
     },
     "holdout8 ZEN3": {
       "loops": 1956,
-      "within5": 1574,
-      "within10": 1749,
-      "within20": 1888,
-      "mape": 3.0351810519486064
+      "within5": 1586,
+      "within10": 1762,
+      "within20": 1895,
+      "mape": 2.8852503957304174
     }
   }
 }

@@ -104,16 +104,6 @@ pub(super) fn scatter_element_width(instr_str: &str) -> i64 {
     if m.ends_with("PS") || m.ends_with("DD") || m.ends_with("QD") { 32 } else { 64 }
 }
 
-/// `BUDGET_OP_RE`: operations of [`super::costs::budget_cost`]'s class whose latency in the tables is above 1: tests and moves of masks to
-/// general-purpose registers, and single-source operations whose memory form has only an upper bound in the data
-pub(crate) fn is_budget_op(instr_str: &str) -> bool {
-    const OPS: [&str; 17] = [
-        "VPABSB", "VPABSW", "VPABSD", "VPSHUFD", "VPSHUFHW", "VPSHUFLW", "VPERMILPS", "VPERMILPD", "VMOVSHDUP", "VMOVSLDUP", "VMOVDDUP", "VPTEST",
-        "VTESTPS", "VTESTPD", "VPMOVMSKB", "VMOVMSKPS", "VMOVMSKPD",
-    ];
-    OPS.iter().any(|m| mnemonic_is(instr_str, m))
-}
-
 /// `isAES`: `re.match(r'^V?AES(ENC|DEC)(LAST)?[ _]', instrStr)` (a string that starts with 'V' cannot also match without it)
 pub(crate) fn is_aes(instr_str: &str) -> bool {
     let m = instr_str.strip_prefix('V').unwrap_or(instr_str);

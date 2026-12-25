@@ -166,8 +166,8 @@ TEMPLATES = {
       'vroundps {ys}, {ys}, 1', 'vandps {ys}, {ys}, {ys}', 'vpaddd {ys}, {ys}, {ys}', 'vblendvps {ys}, {ys}, {ys}, {ys}', 'vpshufb {ys}, {ys}, {ys}',
       'vphaddd {ys}, {ys}, {ys}', 'movss {xs}, {xs}', 'movsd {xs}, {xs}', 'vpslld {ys}, {ys}, 3', 'vextracti128 {xs}, {ys}, 1', 'psadbw {xs}, {xs}',
    ],
-   # model round 17: accounts, buffers and banks that loads and stores share with the vector units, and dispatch slots (accessBudget,
-   # fmaUnitBudget, vecStoreBudget, loadBanks, load and store buffers, memOpsPerGroup, twoSlotIndexedMem, loadQueueSize)
+   # model round 17: accounts, buffers and banks that loads and stores share with the vector units, and dispatch slots (activityWindow,
+   # activityUnits, accessWeights, loadBanks, load and store buffers, memOpsPerGroup, twoSlotIndexedMem, loadQueueSize)
    'accounts': [
       'vfmadd231ps {ys}, {ys}, ymmword ptr [rsi+{d}]', 'vfmadd213pd {ys}, {ys}, {ys}', 'vmovups ymmword ptr [rdi+{d}], {ys}',
       'vmovups {ys}, ymmword ptr [rsi+{d}]', 'vaddps {ys}, {ys}, ymmword ptr [rdi+{d}]', 'mov {r32}, dword ptr [rsi]', 'mov {r32}, dword ptr [rsi+64]',

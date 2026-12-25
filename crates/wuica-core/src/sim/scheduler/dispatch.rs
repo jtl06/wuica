@@ -1,59 +1,41 @@
 //! `Scheduler.dispatchUops`: which ready uops the ports take in a cycle.
 
-use super::{set_bits, ReadyQueue, Scheduler};
+use super::{ReadyQueue, Scheduler};
 use crate::config::UArchConfig;
 use crate::sim::prep::{pf, Prep, PropInfo, NONE, NO_WB, RES_DIV};
 use crate::sim::renamer::same_line_folded_offsets;
 use crate::sim::{crash, RenamedOperand, SUop, Sim, SimError, NO_PORT, READY_UNSET};
 use std::cmp::Reverse;
 
-/// the accounts that a uop may have to wait for; none is in use in most configurations
-#[derive(Clone, Copy)]
-struct AccountsInUse {
-    /// `vecStoreBudget`
-    vec_store: bool,
-    /// `fmaUnitBudget`, `accessBudget`
-    activity: bool,
-    /// `vecMemBudget`
-    vec_mem: bool,
-    /// one of them
-    any: bool,
-}
-
-impl AccountsInUse {
-    #[inline(always)]
-    fn new(cfg: &UArchConfig, prep: &Prep) -> AccountsInUse {
-        let (vec_store, activity, vec_mem) = (!cfg.vec_store_budget.is_empty(), prep.uses_activity, prep.uses_budget);
-        AccountsInUse { vec_store, activity, vec_mem, any: vec_store || activity || vec_mem }
-    }
-}
-
 impl Scheduler {
-    /// whether a uop does not have to wait for an account
+    /// `activityWindow`: whether the thread stands still
     #[inline(always)]
-    fn may_go(&self, in_use: AccountsInUse, prop: &PropInfo) -> bool {
-        let (budgets, budget128, activity) = (&self.budgets, self.budget128, &self.activity);
-        // (fmaUnitBudget: a load or store takes from the account, but does not wait for it)
-        let fma_wait = || prop.activity[0] != 0 && activity[0] < prop.activity[0] && !prop.has(pf::LOAD | pf::STORE_DATA);
-        (!in_use.vec_mem || prop.budget.waits_for.map_or(true, |a| budgets[a as usize] > 0))
-            && !(in_use.vec_store && prop.budget128.1 && budget128 <= 0)
-            && !(in_use.activity && (fma_wait() || prop.activity[1] != 0 && activity[1] <= 0))
+    pub(in crate::sim) fn is_stopped(&self, clock: i64) -> bool {
+        clock < self.paused_until
     }
 
-    /// takes from the accounts what a dispatched uop costs
+    /// `activityWindow`: whether nothing is dispatched in this cycle, because the uops of the window have cost too much
     #[inline(always)]
-    fn pay(&mut self, cfg: &UArchConfig, in_use: AccountsInUse, prop: &PropInfo) {
-        if in_use.activity {
-            self.activity[0] -= prop.activity[0];
-            self.activity[1] -= prop.activity[1];
+    pub(super) fn is_paused(&mut self, clock: i64, cfg: &UArchConfig, allowance: Option<[(i64, i64); 2]>, per_cycle: i64) -> bool {
+        let Some(limits) = allowance else { return false };
+        if clock < self.paused_until {
+            return true;
         }
-        if in_use.vec_store {
-            self.budget128 = (self.budget128 - prop.budget128.0).max(-cfg.vec_store_budget[7]);
+        let (start, cost) = self.window;
+        // (rounded to the nearest cycle; the later end counts)
+        let end = |i: usize| (limits[i].1 != 0 && cost[i] > limits[i].0).then(|| start + (cost[i] + limits[i].1 / 2) / limits[i].1);
+        if let Some(end) = end(0).max(end(1)) {
+            self.paused_until = end;
+            self.window = (end.max(clock), [0, 0]);
+            self.resumed.push(self.window.0);
+            if clock < self.paused_until {
+                return true;
+            }
+        } else if clock - start >= cfg.activity_window {
+            self.window = (clock, [0, 0]);
         }
-        if in_use.vec_mem {
-            self.budgets[0] -= prop.budget.cost[0];
-            self.budgets[1] -= prop.budget.cost[1];
-        }
+        self.window.1[0] += per_cycle;
+        false
     }
 
     /// the ports (a mask of port indices) for which a uop is ready
@@ -157,19 +139,18 @@ impl Sim<'_> {
             applicable &= !self.port_held_by_wide_load()?;
         }
         self.sched.held_by_pair = !applicable;
-        self.accrue_budgets(1);
+        if self.sched.is_paused(clock, cfg, self.prep.allowance, self.prep.activity_per_cycle) {
+            applicable = 0;
+        }
 
-        let in_use = AccountsInUse::new(cfg, &self.prep);
-        let use_budget = in_use.vec_mem;
-        let (port_order, n_visited) = if use_budget { self.budget_port_order(applicable) } else { ([0; 32], self.n_ports) };
         let mut gpr_reads_left = cfg.gpr_read_ports;
         // (gprReadPorts: not checked if the ports cannot use up the reads)
         let count_reads = cfg.gpr_read_ports != 0 && applicable.count_ones() as i64 * self.prep.max_gpr_in > cfg.gpr_read_ports;
         let mut uops_dispatched = std::mem::take(&mut self.sched.uops_dispatched_spare);
         uops_dispatched.clear();
         let mut not_visited = u32::MAX;
-        for i in 0..n_visited {
-            let port = if use_budget { port_order[i] as usize } else { self.sched.dispatch_order[i] as usize };
+        for i in 0..self.n_ports {
+            let port = self.sched.dispatch_order[i] as usize;
             if applicable & not_visited == 0 {
                 break; // (no uop for the other ports)
             }
@@ -180,10 +161,6 @@ impl Sim<'_> {
             let Some(queue) = self.sched.queue_to_serve(clock, port) else { continue };
             let Some(&Reverse(first)) = self.sched.ready_uops(queue).peek() else { continue };
             let uop = &self.uops[first as usize];
-            // accessBudget: no uop goes on the port of a load or store that waits
-            if in_use.activity && self.sched.activity[1] <= 0 && self.prep.props[uop.prop as usize].activity[1] != 0 {
-                continue;
-            }
             // gprReadPorts: the registers of the oldest ready uop count, whichever uop goes
             if count_reads {
                 let n = Self::n_gpr_reads(&self.prep, uop, &self.ren_lists, &self.ren_ops, clock);
@@ -192,11 +169,12 @@ impl Sim<'_> {
                 }
                 gpr_reads_left -= n;
             }
-            let Some(u) = self.choose_ready_uop(clock, port, queue, first, in_use) else { continue };
+            let Some(u) = self.choose_ready_uop(clock, port, queue, first) else { continue };
             self.sched.remove_ready(queue, u);
             let prop = &self.prep.props[self.uops[u as usize].prop as usize];
             let has_effects = prop.dispatch_effects;
-            self.sched.pay(cfg, in_use, prop);
+            self.sched.window.1[0] += prop.window_cost[0];
+            self.sched.window.1[1] += prop.window_cost[1];
             self.leave_scheduler(clock, u, port);
             // also added to pendingUops (in processPendingUops)
             uops_dispatched.push(u);
@@ -260,26 +238,6 @@ impl Sim<'_> {
         Ok(0)
     }
 
-    /// `vecMemBudget`: the applicable ports (and their number) with loads and stores before the operations (which wait for what is left), each
-    /// by the age of the oldest ready uop
-    fn budget_port_order(&self, applicable: u32) -> ([u8; 32], usize) {
-        let mut port_order = [0u8; 32];
-        let mut n = 0;
-        let key = |p: u8| (self.prep.p015 >> p & 1, self.sched.ready_queue[p as usize].peek().map_or(0, |&Reverse(u)| u));
-        for p in set_bits(applicable).map(|p| p as u8) {
-            // (insertion sort of the few ports; stable)
-            let mut j = n;
-            let k = key(p);
-            while j > 0 && key(port_order[j - 1]) > k {
-                port_order[j] = port_order[j - 1];
-                j -= 1;
-            }
-            port_order[j] = p;
-            n += 1;
-        }
-        (port_order, n)
-    }
-
     /// `Scheduler.nGPRReads` (`gprReadPorts`): the general-purpose registers that the ready uop reads from the register file if it is
     /// dispatched in this cycle
     #[inline(never)]
@@ -314,32 +272,25 @@ impl Sim<'_> {
 
     /// the oldest uop of a ready queue that may go on the port (`first`: the oldest one of all)
     #[inline(always)]
-    fn choose_ready_uop(&mut self, clock: i64, port: usize, queue: ReadyQueue, first: u32, in_use: AccountsInUse) -> Option<u32> {
+    fn choose_ready_uop(&mut self, clock: i64, port: usize, queue: ReadyQueue, first: u32) -> Option<u32> {
         if self.sched.wb_slot[port] != NONE {
-            return self.oldest_with_free_result_cycle(clock, port, queue, first, in_use);
+            return self.oldest_with_free_result_cycle(clock, port, queue, first);
         }
-        let may = |u: u32| self.sched.may_go(in_use, &self.prep.props[self.uops[u as usize].prop as usize]);
-        if !in_use.any || may(first) {
-            return Some(first);
-        }
-        // the oldest ready uop that does not wait for its account
-        self.sched.ready_uops(queue).iter().map(|&Reverse(u)| u).filter(|&u| may(u)).min()
+        Some(first)
     }
 
-    /// `wbConflictPorts`: the oldest ready uop whose result cycle is free on this port (and that does not wait for an account)
-    fn oldest_with_free_result_cycle(&mut self, clock: i64, port: usize, queue: ReadyQueue, first: u32, in_use: AccountsInUse) -> Option<u32> {
+    /// `wbConflictPorts`: the oldest ready uop whose result cycle is free on this port
+    fn oldest_with_free_result_cycle(&mut self, clock: i64, port: usize, queue: ReadyQueue, first: u32) -> Option<u32> {
         let (cfg, s) = (self.cfg, &mut self.sched);
         let slot = s.wb_slot[port];
         let (mut u, mut k) = (first, 0);
         loop {
             let prop = &self.prep.props[self.uops[u as usize].prop as usize];
-            if !in_use.any || s.may_go(in_use, prop) {
-                if s.claim_result_cycle(clock, cfg, slot, prop) {
-                    break;
-                }
-                if s.has_waited_too_long(cfg, u) {
-                    return None;
-                }
+            if s.claim_result_cycle(clock, cfg, slot, prop) {
+                break;
+            }
+            if s.has_waited_too_long(cfg, u) {
+                return None;
             }
             if k == 0 {
                 // (the oldest uop is taken in most cycles)

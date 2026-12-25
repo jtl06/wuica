@@ -1,6 +1,6 @@
 //! The later ZEN3 changes and the ICX changes of model round 17 (see docs/PORTING.md, "Model rounds"): the uops of multiplies and
 //! of moves from vector registers that only occupy ports (`extraUops` in ZEN3's table), the unrolling of loops from ICX's uop cache
-//! (`LSDUnrolling`), changed table entries, and two parameters that ICX does not set (`gprReadPorts`, also together with ADL-P's `vecMemBudget`,
+//! (`LSDUnrolling`), changed table entries, and two parameters that ICX does not set (`gprReadPorts`, also together with ADL-P's `activityWindow`,
 //! and `zeroLatencyDestNotRead`). Two sets of cases that the reference ran, each in a new process, both made by `tools/gen_model_r17_rest_cases.py`:
 //!
 //! - `model_r17_rest.jsonl.gz`: blocks that must give another result with the parameters `against`; there `extraUops` stands for the table

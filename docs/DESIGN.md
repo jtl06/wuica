@@ -9,8 +9,8 @@ detailed results (port usage per instruction, bottlenecks, cycle-by-cycle events
 ## Reference
 
 The reference ("oracle") is the Python uiCA of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA). The commit whose model and
-data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (round 17: `934dd19`, branch
-`improve-r17`). `wuica --version -json` and `GET /api/version` report this commit. `docs/PORTING.md`,
+data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (round 18: `d56f259`, branch
+`power-limiter`). `wuica --version -json` and `GET /api/version` report this commit. `docs/PORTING.md`,
 "The reference", says how to read it and how to run it.
 
 ### Model round 17
@@ -18,6 +18,8 @@ data wuica ships is written in one place, the `uica_commit` line of `ci/data-ass
 ZEN3, ADL-P and ICX change in most parts of the pipeline, ADL-E in one parameter. The reference is the fork's branch
 `improve-r17`, commit `934dd19`. The Rust and the Python were written separately from the same rules
 (`docs/PORTING.md`, "Model rounds"); what the round is worth is in `docs/ACCURACY.md`, "Round 17".
+Round 18 (commit `d56f259`) replaced the fitted accounts of ADL-P and ICX and the entry rule of ZEN3's op cache; the tables below
+show the model as it is now.
 
 Every new parameter is off by default, and `config.rs` has the exact rule of each one. "Fit" marks numbers or rules that reproduce
 measurements without a known cause; the others were read from probe loops. A dash: off, or as before.
@@ -72,14 +74,14 @@ measurements without a known cause; the others were read from probe loops. A das
 | `wbNoLoopBranch` | - | - | on (fit) | the uop with the loop branch does not take part |
 | `secondTakenBranchPort` | - | `0` | - | every second loop branch issued in a cycle can use this port |
 
-**Shared units (accounts that each cycle fills)**
+**The power limiter (round 18)**
 
 | Parameter | ADL-P | ICX | Meaning |
 |---|---|---|---|
-| `vecMemBudget`, `vecMemBudgetCap`, `vecMemWeights`, `memBudgetWeights` | 327, 500, (100, 50, 65, 40), (100, 120) | - | 256-bit operations with loads and stores (fit) |
-| `vecStoreBudget` | ten numbers | - | the same for the other vector operations, in loops with a store (fit) |
-| `accessBudget`, `accessWeights` | - | (1000, 5000), two lists | loads and stores by their width; the second list for code with ZMM registers |
-| `fmaUnitBudget` | - | 9, 300, 2 | the multiply-add units with loads and stores (fit) |
+| `activityWindow`, `activityRates`, `activityTrigger` | 72, (1000, 1053, 1338), 1155 | 128, 1000, 1000 | the power limiter (below): the length of a window, the activity per cycle that the core sustains, and what stops it |
+| `activityWeights`, `activityPerCycle` | 3 x 3, 327 | - | the activity of a uop by its kind and width, and of a running cycle |
+| `accessWeights` | - | 2 x 6 | the same by the bytes of a load or store; other uops cost nothing; the second list for code with ZMM registers |
+| `activityUnits` | - | 4460 | a second limit: loads, stores and uops of the multiply-add unit per 1000 cycles |
 
 **Delays between units, dividers, multiplies, microcode**
 
@@ -119,6 +121,7 @@ measurements without a known cause; the others were read from probe loops. A das
 
 | Parameter | ZEN3 | ADL-P | ICX | Meaning |
 |---|---|---|---|---|
+| `opCacheEntryFields`, `opCacheLinesAhead`, `linesPerGroup`, `branchesPerGroup` | 4, 8, 2, 2 | - | - | the 64-byte lines of the code (round 18, below) |
 | `opCacheSets`, `opCacheWays`, `opCacheFillEntries`, `decodeInstrs`, `decodeBytes`, `decodeLongInstrBytes` | 64, 8, 127, 4, 16, 8 | - | - | a loop that does not fit in the op cache |
 | `LSDUnrolling` | - | new table | new table | copies of a loop in the loop buffer |
 | `lsdStackAndHigh8` | - | on | - | PUSH, POP and writes of AH do not keep a loop out of the loop buffer |
@@ -164,11 +167,19 @@ part of a 4-byte unit can wait. The cycles are computed once per loop from the c
 `diff` and value numbering) and limit the first store like a throughput of its own; they do not delay its retirement
 (`Instr::store_commit_cycles`).
 
-**The accounts** (`budget_cost`, `budget128` and `activity_cost` in `sim/prep/costs.rs`; `sim/scheduler/`). Each cycle adds to an
-account up to its cap; a uop takes its weight when it is dispatched. A uop that has to wait lets younger ones of its port pass;
-only a load or store that waits for `accessBudget` holds its port. `vecMemBudget` also sets the order of the ports: memory
-before 0, 1 and 5, each group by the age of the oldest ready uop. It is left out if no uop of the block waits for it. The page
-names a hold by `vecMemBudget` for an idle port (`web/js/trace-idle.js`).
+**The power limiter** (`window_cost` in `sim/prep/costs.rs`, `is_paused` in `sim/scheduler/dispatch.rs`; round 18). Dense code
+runs at full speed until the activity of its window reaches the trigger; then nothing is issued or dispatched until the average
+since the start of the window is down to the sustained rate, and the next window begins. With two limits, the later end counts. It
+was seen with the counters of both CPUs, cycle by cycle, and replaces four accounts that round 17 had fitted to throughputs
+(`vecMemBudget`, `vecStoreBudget`, `accessBudget`, `fmaUnitBudget`). The page names it for an idle port (`web/js/trace-idle.js`).
+Throughputs are measured over whole windows.
+
+**The lines of the code on ZEN3** (`EntryUse` and `CodeLines` in `sim/op_cache.rs`, `add_code_lines` in `sim/renamer.rs`; round 18).
+An op-cache entry is filled across the 64-byte lines of the code. The front end generates the address of one line per cycle, up to
+8 ahead, and an entry waits for the lines of its instructions. A dispatch group takes its instructions from at most two lines (an
+instruction or fused pair that crosses is in both, and lines of two iterations are different ones) and has at most two branches.
+Four fields (immediates, displacements, branch targets) of an entry are free, and each two more take one of its 8 op slots. All
+numbers were read from probes; none is a fit.
 
 ### Canonical addresses (round 16)
 

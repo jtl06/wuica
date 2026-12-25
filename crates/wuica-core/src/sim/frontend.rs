@@ -8,7 +8,7 @@
 
 use super::prep::{inf, pf, NONE, NO_VREG};
 use super::idx;
-use super::op_cache::OpCacheMiss;
+use super::op_cache::{CodeLines, EntryUse, OpCacheMiss};
 use super::{crash, FxHashSet, Sim, SimError, UopSource};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -320,6 +320,7 @@ pub(crate) struct FrontEnd {
     instruction_queue: VecDeque<u32>,
     /// the instances of the current round of the op cache that have not been delivered yet: `.0 .. .1`
     pub op_cache_round: Block,
+    pub lines: CodeLines,
     pub op_cache_rnd: i64,
     /// loops that do not fit in the op cache (`opCacheSets`)
     pub op_cache_miss: OpCacheMiss,
@@ -384,6 +385,7 @@ impl FrontEnd {
             alignment_offset,
             instruction_queue: VecDeque::new(),
             op_cache_round: (0, 0),
+            lines: CodeLines::default(),
             op_cache_rnd: 0,
             op_cache_miss: OpCacheMiss::default(),
             microcode_busy_cycles: 0,
@@ -725,7 +727,7 @@ impl<'a> Sim<'a> {
     pub(crate) fn front_end_cycle(&mut self, clock: i64) -> Result<(), SimError> {
         let mut issue_uops = std::mem::take(&mut self.fe.issue_uops);
         issue_uops.clear();
-        if !self.scheduler_is_full() && !self.rob_is_full() && !self.load_queue_is_full(clock) {
+        if !self.scheduler_is_full() && !self.rob_is_full() && !self.load_queue_is_full(clock) && !self.sched.is_stopped(clock) {
             self.renamer_cycle(&mut issue_uops)?;
         }
         if self.issue_log.is_some() {
@@ -739,6 +741,7 @@ impl<'a> Sim<'a> {
         self.fe.issue_uops = issue_uops;
 
         let cfg = self.cfg;
+        self.fe.lines.generate(cfg);
         if self.idq.len() as i64 + cfg.dsb_width > cfg.idq_width {
             return Ok(());
         }
@@ -768,41 +771,22 @@ impl<'a> Sim<'a> {
     #[inline]
     fn deliver_op_cache_entry(&mut self, clock: i64) {
         let cfg = self.cfg;
-        let mut n_ops = 0;
-        let mut n_fields = 0;
-        let mut entry_window: Option<i64> = None;
+        let mut entry = EntryUse::default();
         loop {
             if self.fe.op_cache_round.0 == self.fe.op_cache_round.1 {
                 self.fe.op_cache_round = self.new_round();
             }
             let inst = self.fe.op_cache_round.0;
             let ii = self.inst_instr(inst);
-            let dispatched_alone = self.prep.info[ii].microcode_dispatch.0 > 0;
-            let slots = if dispatched_alone {
-                1
-            } else {
-                self.insts[inst as usize].n_uops as i64 + self.prep.info[ii].has(inf::I64) as i64
-            };
-            let window = (self.inst_addr(inst) + self.inst_len(inst) - 1).div_euclid(64);
-            let fields = self.prep.info[ii].op_cache_fields;
-            if let Some(w) = entry_window {
-                if n_ops + slots > cfg.op_cache_entry_ops
-                    || window != w
-                    || (cfg.op_cache_entry_fields != 0 && n_fields + fields > self.op_cache_field_capacity(n_ops + slots))
-                {
-                    break;
-                }
-            } else {
-                entry_window = Some(window);
+            if !entry.add(&self.prep.info[ii], cfg) || !self.fe.lines.are_ready(self.insts[inst as usize].rnd, self.lines_of(inst), cfg) {
+                break;
             }
             self.fe.op_cache_miss.count_hit(clock);
             self.deliver_macro_ops(clock, inst);
-            n_ops += slots;
-            n_fields += fields;
-            let n_uops = self.insts[inst as usize].n_uops as i64;
-            if dispatched_alone {
+            if self.prep.info[ii].microcode_dispatch.0 > 0 {
                 break; // it ends the entry; the renamer keeps its cycles free (`microcodeDispatch`)
             }
+            let n_uops = self.insts[inst as usize].n_uops as i64;
             if cfg.microcode_ops != 0 && n_uops > cfg.microcode_ops {
                 // a microcoded instruction ends the entry; the microcode sequencer delivers its macro-ops
                 self.fe.microcode_busy_cycles = (n_uops + cfg.microcode_width - 1).div_euclid(cfg.microcode_width) - 1;
@@ -812,6 +796,14 @@ impl<'a> Sim<'a> {
                 break; // the entry ends at the end of the loop and where the front end switches to the decoders
             }
         }
+    }
+
+    /// the 64-byte lines of code in which an instruction (with the branch that is fused with it) starts and ends
+    pub(super) fn lines_of(&self, inst: u32) -> [i64; 2] {
+        let ii = self.inst_instr(inst);
+        let branch_len = self.prep.info.get(ii + 1).filter(|i| i.has(inf::MACRO_FUSED_PREV)).map_or(0, |i| i.len);
+        let addr = self.inst_addr(inst);
+        [addr.div_euclid(64), (addr + self.inst_len(inst) + branch_len - 1).div_euclid(64)]
     }
 
     /// `simpleFrontEnd`: every uop is there when the renamer needs it
@@ -962,12 +954,6 @@ impl<'a> Sim<'a> {
         }
         self.fe.instr_i_uops = new_instr_i_uops;
         Ok(())
-    }
-
-    /// `FrontEnd.opCacheFieldCapacity`
-    fn op_cache_field_capacity(&self, n_ops: i64) -> i64 {
-        let c = self.cfg;
-        c.op_cache_max_fields.min(c.op_cache_entry_fields + 2 * (c.op_cache_entry_ops - n_ops))
     }
 
     /// `FrontEnd.newRound`

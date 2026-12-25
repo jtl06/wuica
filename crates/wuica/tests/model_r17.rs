@@ -8,7 +8,7 @@
 //! - `model_r17_boundary.jsonl.gz`: the blocks of each mechanism with many values of its parameters.
 //!
 //! `model_r17_adlp.jsonl.gz` and `model_r17_adlp_boundary.jsonl.gz` are the same two sets for the parameters of ADL-P and ADL-E (`zeroLatencyDestNotRead`,
-//! `wbMaxOvertakes`, `aesBypassDelay`, `fastAddDelaysAllInputs`, `foldedShiftPortCycles`, `unlaminatedStartEntries`, `vecMemBudget`,
+//! `wbMaxOvertakes`, `aesBypassDelay`, `fastAddDelaysAllInputs`, `foldedShiftPortCycles`, `unlaminatedStartEntries`, `activityWindow`,
 //! `secondTakenBranchPort`, `storePairFoldedOffsets`, `preDecodeBlockSize` 32), made by `tools/gen_model_r17_adlp_cases.py`.
 //!
 //! `model_r17_final.jsonl.gz` and `model_r17_final_boundary.jsonl.gz` are the same two sets for the second and third wave of the round and the

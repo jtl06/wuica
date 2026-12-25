@@ -433,7 +433,7 @@ what the text assembles to). `tools/first-result.mjs` measures the time to the f
 ## The reference
 
 The reference is the fork [jtl06/uiCA](https://github.com/jtl06/uiCA) at the commit in the `uica_commit` line of `ci/data-asset.txt`:
-`934dd19`, branch `improve-r17`. All fixtures and tables are exported from it. The fork's `CHANGES.md` says what each round changed.
+`d56f259`, branch `power-limiter`. All fixtures and tables are exported from it. The fork's `CHANGES.md` says what each round changed.
 
 - **To read it:** `reference/uiCA/` has its Python files, next to the Rust code.
 - **To run it:** a checkout of the fork needs uiCA's `setup.sh` (the `xed` module and the instruction tables). Set
@@ -516,6 +516,7 @@ would test nothing. The boundary files hold blocks at the edges of the rules.
 | 17, ADL-P and ADL-E | `model_r17.rs` | `model_r17_adlp*.jsonl.gz` | `gen_model_r17_adlp_cases.py` | `r17_breaks/breaks_adlp.py` |
 | 17, second part | `model_r17_rest.rs` | `model_r17_rest*.jsonl.gz` | `gen_model_r17_rest_cases.py` | `r17_rest_breaks/` |
 | 17, finished model | `model_r17.rs`, `round17_parameters.rs` | `model_r17_final*.jsonl.gz` | `gen_model_r17_final_cases.py` | `r17_final_breaks/` |
+| 18 | the tests of round 17 | in the files of round 17: `limiter*`, `accounts*` (the limiter), `lines*` | the generators of round 17 | in the lists of round 17 |
 
 The faults are deliberate changes of the port, each of which made a test fail. `breaks.py` lists them, `redtest.sh` applies each and
 runs the test, and `tools/check_breaks.py` checks that they still fit the source.

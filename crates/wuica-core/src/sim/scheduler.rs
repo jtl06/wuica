@@ -164,14 +164,14 @@ pub(crate) struct Scheduler {
     wb_taken: Vec<Vec<(i64, u8)>>,
     /// reused buffer: the sorted ready queue of a port with write-back conflicts
     wb_sorted_buf: Vec<u32>,
-    /// `vecStoreBudget`
-    budget128: i64,
     /// `wbWaits` (`wbMaxOvertakes`): ready uop -> the number of cycles in which its result cycle was taken
     wb_waits: FxHashMap<u32, i64>,
-    /// `budgets` (`vecMemBudget`): the two accounts
-    budgets: [i64; 2],
-    /// the accounts of `fmaUnitBudget` and `accessBudget`
-    activity: [i64; 2],
+    /// `activityWindow`: the cycle in which the window started, and what the uops dispatched since then cost
+    window: (i64, [i64; 2]),
+    /// `activityWindow`: nothing is dispatched before this cycle
+    paused_until: i64,
+    /// `activityWindow`: the cycles in which the core went on after a stop
+    pub(in crate::sim) resumed: Vec<i64>,
     /// the ports (a mask) that take nothing in this cycle because of the other port of their pair (two stores, two 256-bit loads)
     held_by_pair: u32,
 }
@@ -406,10 +406,10 @@ impl Scheduler {
                 vec![vec![(i64::MIN, 0); (longest as usize + 1).next_power_of_two()]; cfg.wb_conflict_ports.len()]
             },
             wb_sorted_buf: Vec::new(),
-            budget128: 0,
             wb_waits: FxHashMap::default(),
-            budgets: [0, 0],
-            activity: [0, 0],
+            window: (0, [0, 0]),
+            paused_until: 0,
+            resumed: Vec::new(),
             held_by_pair: 0,
         }
     }
@@ -538,26 +538,6 @@ impl<'a> Sim<'a> {
     #[inline]
     fn is_fp_scheduler_port(&self, port: usize) -> bool {
         self.prep.fp_scheduler_mask & 1 << port != 0
-    }
-
-    /// the accounts (`vecStoreBudget`, `fmaUnitBudget`, `accessBudget`, `vecMemBudget`) get what `cycles` cycles give them
-    fn accrue_budgets(&mut self, cycles: i64) {
-        let (cfg, s) = (self.cfg, &mut self.sched);
-        if let [gain, cap, ..] = cfg.vec_store_budget[..] {
-            s.budget128 = (s.budget128 + cycles * gain).min(cap);
-        }
-        if self.prep.uses_activity {
-            for (a, b) in s.activity.iter_mut().zip([&cfg.fma_unit_budget, &cfg.access_budget]) {
-                if let [gain, cap, ..] = b[..] {
-                    *a = (*a + cycles * gain).min(cap);
-                }
-            }
-        }
-        if self.prep.uses_budget {
-            for b in &mut s.budgets {
-                *b = (*b + cycles * cfg.vec_mem_budget).min(cfg.vec_mem_budget_cap);
-            }
-        }
     }
 
     /// `Scheduler.processPendingUops`
@@ -1032,8 +1012,13 @@ impl<'a> Sim<'a> {
         if n <= 0 {
             return 0;
         }
-        self.accrue_budgets(n);
         let s = &mut self.sched;
+        // activityWindow: the window goes on (a stop holds up nothing here: no uop is ready, and the renamer waits)
+        if self.prep.allowance.is_some() {
+            for c in clock + 1..=clock + n {
+                s.is_paused(c, cfg, self.prep.allowance, self.prep.activity_per_cycle);
+            }
+        }
         for &r in &s.blocked_active {
             s.blocked_resources[r as usize] -= n as f64;
         }

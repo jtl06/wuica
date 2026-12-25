@@ -74,18 +74,18 @@ test('3b. code a CPU cannot run (AVX-512 on SKL, ZEN3): not a result in text, Ma
   // (no bottleneck, no caveats for it: they would describe rows that are not that code)
   assert.match(t.out, /^SKL\s+Skylake\s+2015\s+38\.00\*\s+-\s+not a result: needs AVX-512; 12 undecodable \(left out\)$/m);
   // ZEN3 decodes the zmm instructions but has no data for them: marked as SKL is
-  assert.match(t.out, /^ZEN3\s+AMD Zen 3\s+2020\s+3\.00\*\s.*not a result: needs AVX-512;/m);
+  assert.match(t.out, /^ZEN3\s+AMD Zen 3\s+2020\s+2\.34\*\s.*not a result: needs AVX-512;/m);
   assert.match(t.out, /^ICL\s+Ice Lake client\s+2019\s+4\.00\s/m);
   const j = JSON.parse(run([avx, '-arch', 'SKL,ZEN3,ICL', '-json']).out);
-  assert.deepEqual(j.results.map((r) => [r.arch, r.tp, r.unsupported ?? null]), [['SKL', 38, 'needs AVX-512'], ['ZEN3', 3, 'needs AVX-512'], ['ICL', 4, null]]);
+  assert.deepEqual(j.results.map((r) => [r.arch, r.tp, r.unsupported ?? null]), [['SKL', 38, 'needs AVX-512'], ['ZEN3', 2.34, 'needs AVX-512'], ['ICL', 4, null]]);
   assert.ok(j.results.every((r) => !('xLabels' in r)));
   const one = JSON.parse(run([avx, '-arch', 'ZEN3', '-json']).out);
-  assert.equal(one.tp, 3);
+  assert.equal(one.tp, 2.34);
   assert.equal(one.unsupported, 'needs AVX-512');
   const zt = run([avx, '-arch', 'ZEN3']).out;
   assert.match(zt, /^Not a result for ZEN3: needs AVX-512/m);
   assert.doesNotMatch(zt, /^(?:Not modelled|Next limit|Bottleneck: unknown \(nearest)/m);
-  assert.match(run([avx, '-arch', 'ZEN3', '-md']).out, /^\*\*~~3\.00~~ cycles\/iteration\*\* \(not a result: needs AVX-512\)/m);
+  assert.match(run([avx, '-arch', 'ZEN3', '-md']).out, /^\*\*~~2\.34~~ cycles\/iteration\*\* \(not a result: needs AVX-512\)/m);
   // a gap in the tables (x87 tbyte loads: the note X, accepted by every decoder) is not "cannot run": a note, the result stands
   const ld = path.resolve(FX, '../dogfood/ldouble.s');
   assert.match(run([ld, '-arch', 'SKL,ZEN3']).out, /^SKL\s+Skylake\s+2015\s+1\.00\s+.*2 without data \(cost left out\)$/m);

@@ -993,6 +993,27 @@ fn simulate_impl(list: &InstrList, config: &UArchConfig, uarch: &UArch, options:
     }
     // unreachable: only retired fused uops are recorded (the ROB sets retired before it queues them)
     let retired = |r: i64| -> Result<i64, SimError> { opt(fused_of(r)?.retired).ok_or_else(|| crash("uop not retired")) };
+    // activityWindow: the last round that ends about as long after a stop as the first one does, so that whole periods are measured
+    if !sim.sched.resumed.is_empty() {
+        let since_stop = |r: i64| -> Result<Option<i64>, SimError> {
+            let end = retired(r)?;
+            let n = sim.sched.resumed.partition_point(|&c| c <= end);
+            Ok((n > 0).then(|| end - sim.sched.resumed[n - 1]))
+        };
+        if let Some(first) = since_stop(first_relevant_round)? {
+            let end = retired(last_relevant_round)?;
+            let mut best = i64::MAX;
+            for r in (first_relevant_round + 1..=last_relevant_round).rev() {
+                if end - retired(r)? > 2 * config.activity_window {
+                    break;
+                }
+                let difference = since_stop(r)?.map_or(i64::MAX, |c| (c - first).abs());
+                if difference < best {
+                    (best, last_relevant_round) = (difference, r);
+                }
+            }
+        }
+    }
     let tp = if first_relevant_round == last_relevant_round {
         retired(first_relevant_round)? as f64
     } else {

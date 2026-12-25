@@ -2,6 +2,7 @@
 //! uops are made in [`super::uop_props`], the attributes of the instructions in [`super::instr_info`].
 
 use super::bypass_table::{BypassTable, Rows};
+use super::costs::raises_license;
 use super::{pf, InKey, Key, Keys, MemAddrInfo, OutKey, PortList, Prep, PropInfo};
 use super::{NONE, NO_WB, RES_DIV};
 use crate::config::{UArch, UArchConfig};
@@ -22,9 +23,7 @@ pub(super) struct Builder<'a> {
     pub prep: Prep,
     /// the key of RSP
     pub rsp: Key,
-    /// whether the code stores something (`vecStoreBudget` has no effect without a store)
-    pub has_store: bool,
-    /// whether the code uses 512-bit registers (`accessBudget`)
+    /// whether the code uses 512-bit registers (`accessWeights`)
     pub wide_code: bool,
     /// the stack-sync uops of all instructions have the same ports and operands
     pub stack_sync: StackSyncUop,
@@ -102,7 +101,6 @@ impl Prep {
         // blockedResources: 'div', 'port' + p, 'storeCommit', and the TP keys
         let store_commit_res = 1 + ports.len();
         Ok(Prep {
-            p015: mask_of(b"015"),
             p0_mask: mask_of(b"0"),
             p01_mask: mask_of(b"01"),
             mem_ops_mask: if config.mem_ops_per_group != 0 { mask_of(config.load_ports.as_bytes()) } else { 0 },
@@ -131,8 +129,8 @@ impl Prep {
             group_lams: Vec::new(),
             group_fused: Vec::new(),
             // what `Builder::finish` finds in the tables
-            uses_budget: false,
-            uses_activity: false,
+            allowance: None,
+            activity_per_cycle: 0,
             max_gpr_in: 0,
             any_microcode_dispatch: false,
             any_elim_candidate: false,
@@ -163,8 +161,7 @@ impl<'a> Builder<'a> {
             config,
             prep,
             rsp,
-            has_store: list.instrs.iter().any(|i| i.uop_properties_list.iter().any(|p| p.is_store_data_uop)),
-            wide_code: !config.access_budget.is_empty() && list.instrs.iter().any(|i| has(&i.instr_str, "ZMM")),
+            wide_code: !config.access_weights.is_empty() && list.instrs.iter().any(|i| has(&i.instr_str, "ZMM")),
             stack_sync,
             bypass_table,
             tp_res: FxHashMap::default(),
@@ -223,13 +220,19 @@ impl<'a> Builder<'a> {
 
     /// the attributes that depend on the finished tables of the properties and instructions, and the templates of the instances
     fn finish(self) -> Prep {
-        let (config, mut prep) = (self.config, self.prep);
+        let (config, mut prep, wide_code) = (self.config, self.prep, self.wide_code);
         prep.max_gpr_in = prep.props.iter().map(|p| prep.n_gpr_in(p)).max().unwrap_or(0);
-        // (if no uop waits for an account, the budget changes nothing, except with gprReadPorts: the budget's order of the ports then
-        // decides whose registers are read)
-        prep.uses_budget = config.vec_mem_budget != 0
-            && (config.gpr_read_ports != 0 || prep.props.iter().any(|p| p.budget.waits_for.is_some() || p.budget128.1));
-        prep.uses_activity = prep.props.iter().any(|p| p.activity != [0, 0]);
+        if config.activity_window != 0 {
+            let any = |f: &dyn Fn(&str) -> bool| self.list.instrs.iter().any(|i| f(&i.instr_str));
+            let level = if any(&raises_license) { 2 } else if any(&|s| has(s, "YMM")) { 0 } else { 1 };
+            let rate = config.activity_rates[level];
+            let limit = |rate: i64| (rate * config.activity_trigger * config.activity_window / 1000, rate);
+            // (only if a uop of the code counts)
+            if prep.props.iter().any(|p| p.window_cost != [0, 0]) {
+                prep.allowance = Some([limit(rate), limit(config.activity_units)]);
+                prep.activity_per_cycle = config.access_weights.get(wide_code as usize).map_or(config.activity_per_cycle, |w| w[5]);
+            }
+        }
         prep.any_microcode_dispatch = prep.info.iter().any(|i| i.microcode_dispatch.0 > 0);
         prep.any_elim_candidate = prep.props.iter().any(|p| p.has(pf::ELIM_CANDIDATE));
         for i in 0..prep.props.len() {

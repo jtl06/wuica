@@ -19,11 +19,8 @@ pub const DIVIDER: u8 = b'D';
 pub const DIVIDE: u8 = b'I';
 /// `queueBinding`: ALU3 took a uop that needs the branch unit, too
 pub const BRANCH: u8 = b'B';
-/// the accounts of `accessBudget`, `fmaUnitBudget`, `vecMemBudget` and `vecStoreBudget`
-pub const ACCESS: u8 = b'A';
-pub const FMA: u8 = b'M';
-pub const WIDE: u8 = b'V';
-pub const VEC_STORE: u8 = b'U';
+/// `activityWindow`: the power limiter has stopped the thread
+pub const POWER: u8 = b'V';
 /// `gprReadPorts`: the register file has no read port left
 pub const GPR_READS: u8 = b'G';
 /// `wbConflictPorts`: the result cycle is taken
@@ -51,6 +48,10 @@ impl Sim<'_> {
         let divides = s.ready_div_uops.iter().chain(&s.ready_int_div_uops).map(|&Reverse(u)| u);
         let divide = divides.filter(|&u| self.uops[u as usize].actual_port as usize == port).min();
         first.or(divide)?;
+        // (activityWindow: the thread stands still)
+        if clock < s.paused_until {
+            return Some(POWER);
+        }
         if s.held_by_pair >> port & 1 != 0 && first.is_some() {
             return Some(PAIR);
         }
@@ -83,22 +84,6 @@ impl Sim<'_> {
         }
         let prop = |u: u32| &self.prep.props[self.uops[u as usize].prop as usize];
         let u = older_divide.or(first)?;
-        if s.activity[1] <= 0 && prop(u).activity[1] != 0 {
-            return Some(ACCESS);
-        }
-        // the account that the uop waits for (`Scheduler::may_go`)
-        let account = |u: u32| {
-            let p = prop(u);
-            if p.activity[0] != 0 && s.activity[0] < p.activity[0] && !p.has(pf::LOAD | pf::STORE_DATA) {
-                Some(FMA)
-            } else if p.budget128.1 && s.budget128 <= 0 && !cfg.vec_store_budget.is_empty() {
-                Some(VEC_STORE)
-            } else if self.prep.uses_budget && p.budget.waits_for.is_some_and(|a| s.budgets[a as usize] <= 0) {
-                Some(WIDE)
-            } else {
-                None
-            }
-        };
         let write_back = |u: u32| {
             let (slot, p) = (s.wb_slot[port], prop(u));
             let lat = if cfg.wb_gpr_only { p.wb_gpr_lat } else { p.wb_lat };
@@ -120,7 +105,7 @@ impl Sim<'_> {
         // (`wbMaxOvertakes`: none goes instead of one that has waited long enough)
         let mut queue = older_divide.into_iter().chain(s.ready_queue[port].iter().map(|&Reverse(u)| u).filter(|_| older_divide.is_none()));
         let waited = cfg.wb_max_overtakes.is_some_and(|max| queue.clone().any(|u| s.wb_waits.get(&u).is_some_and(|&n| n > max)));
-        if !waited && queue.any(|u| account(u).is_none() && write_back(u).is_none()) {
+        if !waited && queue.any(|u| write_back(u).is_none()) {
             let reads = |u: u32| Self::n_gpr_reads(&self.prep, &self.uops[u as usize], &self.ren_lists, &self.ren_ops, clock);
             let all: i64 = s.uops_dispatched_in_prev_cycle.iter().map(|&u| reads(u)).sum();
             if cfg.gpr_read_ports != 0 && all + reads(u) > cfg.gpr_read_ports {
@@ -130,6 +115,6 @@ impl Sim<'_> {
             let divider = [s.names.divider, s.names.int_divider].iter().any(|&p| p as usize == port);
             return (divider && divided).then_some(DIVIDER);
         }
-        account(u).or(write_back(u))
+        write_back(u)
     }
 }

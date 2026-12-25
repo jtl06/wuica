@@ -10,7 +10,7 @@ SCHED_BYPASS, SCHED_DISPATCH, SCHED_PORTS = SIM + 'scheduler/bypass.rs', SIM + '
 BYPASS_TABLE = CORE + 'sim/prep/bypass_table.rs'
 BREAKS = {
  # memOpsPerGroup, aguGroupPort, twoSlotIndexedMem, loadQueueSize, loadQueueHold
- 'A1-memops-less': (REN, 'n_mem_ops + n > self.cfg.mem_ops_per_group', 'n_mem_ops + n >= self.cfg.mem_ops_per_group', 'one memory operation less per group'),
+ 'A1-memops-less': (REN, 'group.mem_ops + mem_ops > cfg.mem_ops_per_group', 'group.mem_ops + mem_ops >= cfg.mem_ops_per_group', 'one memory operation less per group'),
  'A3-memops-stores': (PREP, 'c.mem_ops += (prop.port_mask & self.mem_ops_mask != 0) as u16;', 'c.mem_ops += (prop.has(pf::LOAD)) as u16;', 'store addresses do not count'),
  'A4-agu-first': (SCHED_PORTS, '(self.agu_in_group[p], p != first, self.port_last_assigned[p])', '(self.agu_in_group[p], false, self.port_last_assigned[p])', 'aguGroupPort: no port comes first'),
  'A5-agu-count': (SCHED_PORTS, 'self.agu_in_group[best] += 1;', 'self.agu_in_group[best] += 0;', 'aguGroupPort: all on the first port'),
@@ -24,7 +24,7 @@ BREAKS = {
  'A13-loadqueue-indexed': (SCHED_DISPATCH, 'clock + cfg.load_queue_hold + delay', 'clock + cfg.load_queue_hold', 'an indexed load keeps its entry no longer'),
  'A14-loadqueue-group': (REN, 'if cycles > 0 || microcoded || (own_cycles > 0 && i > 0) {\n                        break;', 'if false {\n                        break;', 'the next group goes past a microcoded instruction'),
  'A15-loadqueue-merge': (REN, '(prop.has(pf::FIRST_MERGE) && (i > 0 || self.rn.last_reg_merge_issued != l.first_uop))', 'false', 'the next group goes past a merge uop'),
- 'A16-loadqueue-serial': (REN, '|| (prop.has(pf::FIRST_SERIALIZING) && !self.rob_is_executed(self.regs.clock))\n                || self.group_is_full', '|| self.group_is_full', 'the next group goes past a serializing instruction'),
+ 'A16-loadqueue-serial': (REN, '|| (prop.has(pf::FIRST_SERIALIZING) && !self.rob_is_executed(self.regs.clock))\n                || !self.add_to_group', '|| !self.add_to_group', 'the next group goes past a serializing instruction'),
  # microcodeDispatch, microcodeAlone, aluSlotMicrocodeCovers
  'M1-after': (REN, '|| microcoded || (cycles > 0 && !renamer_uops.is_empty())', '|| (cycles > 0 && !renamer_uops.is_empty())', 'the next instruction joins the group of a microcoded one'),
  'M2-before': (REN, '|| microcoded || (cycles > 0 && !renamer_uops.is_empty())', '|| microcoded', 'a microcoded instruction joins a group'),
@@ -33,7 +33,7 @@ BREAKS = {
  'M5-alone-limit': (PREP_INSTR, 'config.microcode_alone && n > config.microcode_ops', 'config.microcode_alone && n >= config.microcode_ops', 'microcodeAlone: also with exactly microcodeOps'),
  'M6-alone-round': (PREP_INSTR, '((n + width - 1).div_euclid(width), 0)', '(n.div_euclid(width), 0)', 'microcodeAlone: the last cycle is not counted'),
  'M7-alone-off': (PREP_INSTR, 'config.microcode_alone && n >', 'false && n >', 'microcodeAlone does nothing'),
- 'M8-frontend': (FRONT, 'microcode_dispatch.0 > 0;', 'microcode_dispatch.0 > 99;', 'the op cache delivers such an instruction as other microcode'),
+ 'M8-frontend': (FRONT, 'microcode_dispatch.0 > 0 {\n                break; // it ends', 'microcode_dispatch.0 > 99 {\n                break; // it ends', 'the op cache delivers such an instruction as other microcode'),
  'M9-opcache': (OPC, 'microcode_dispatch.0 == 0 && c.microcode_ops != 0', 'microcode_dispatch.0 >= 0 && c.microcode_ops != 0', 'the same in a loop that misses the op cache'),
  'M10-covers-one': (BLOCK_RULES, 'filter(|&c| c > 1).sum()', 'filter(|&c| c > 0).sum()', 'aluSlotMicrocodeCovers: an instruction with one cycle covers too'),
  'M11-covers-count': (BLOCK_RULES, 'filter(|&c| c > 1).sum()', 'filter(|&c| c > 1).count() as i64', 'aluSlotMicrocodeCovers: one slot per instruction'),
@@ -209,18 +209,14 @@ BREAKS = {
  'I8-adc': (UOP_PROPS, 'if !self.config.adc_mem_late_carry\n', 'if true\n', 'adcMemLateCarry does nothing'),
  'I9-adc-r8h': (UOP_PROPS, '1 + i64::from(instr.instr_str.contains("R8h"))', '1', 'adcMemLateCarry: a high byte is read as early'),
  'I10-zmm': (KNOWN_INSTR, 'if self.config.zmm_ports_keep_order {', 'if false {', 'zmmPortsKeepOrder does nothing'),
- # vecStoreBudget, fmaUnitBudget, accessBudget, accessWeights
- 'K1-store-gain': (SCHED, '(s.budget128 + cycles * gain)', '(s.budget128 + cycles * (gain + 40))', 'vecStoreBudget: more per cycle'),
- 'K2-store-only': (PREP_UOPS, 'if self.has_store { budget128(config, instr, p) } else { (0, false) }', 'budget128(config, instr, p)', 'vecStoreBudget: code without stores too'),
- 'K3-store-wait': (SCHED_DISPATCH, '&& !(in_use.vec_store && prop.budget128.1 && budget128 <= 0)', '', 'vecStoreBudget: nothing waits'),
- 'K4-store-floor': (SCHED_DISPATCH, '.max(-cfg.vec_store_budget[7])', '.max(0)', 'vecStoreBudget: no debt'),
- 'K5-store-mult': (PREP_COSTS, '["PMULL", "PMULH", "PMADD"]', '["PMULH", "PMADD"]', 'vecStoreBudget: PMULL takes part'),
- 'K6-fma-wait': (SCHED_DISPATCH, 'prop.activity[0] != 0 && activity[0] < prop.activity[0] && !prop.has(pf::LOAD | pf::STORE_DATA)', 'false', 'fmaUnitBudget: nothing waits'),
- 'K7-fma-access': (SCHED_DISPATCH, 'activity[0] < prop.activity[0] && !prop.has(pf::LOAD | pf::STORE_DATA)', 'activity[0] < prop.activity[0]', 'fmaUnitBudget: loads and stores wait too'),
- 'K8-fma-cost': (PREP_COSTS, 'if access || (!p.is_store_address_uop', 'if (!p.is_store_address_uop', 'fmaUnitBudget: loads and stores take nothing'),
- 'K10-access-cost': (SCHED_DISPATCH, 'self.activity[1] -= prop.activity[1];', 'self.activity[1] -= 0 * prop.activity[1];', 'accessBudget: nothing is taken'),
+ # activityUnits, accessWeights
+ 'K6-units-off': (SCHED_DISPATCH, 'self.sched.window.1[1] += prop.window_cost[1];', 'self.sched.window.1[1] += 0 * prop.window_cost[1];', 'activityUnits: nothing is counted'),
+ 'K7-units-access': (PREP_COSTS, '(kind != 2 || p.is_some_and', '(p.is_some_and', 'activityUnits: loads and stores do not count'),
+ 'K8-units-fma': (PREP_COSTS, 'p.is_some_and(|p| uses_fma_unit(instr_str, p))', 'false', 'activityUnits: the multiply-add unit does not count'),
+ 'K10-later-end': (SCHED_DISPATCH, 'end(0).max(end(1))', 'end(0).or(end(1))', 'the end of the first limit counts, not the later one'),
  'K11-access-zmm': (PREP_COSTS, 'cfg.access_weights.get(wide_code as usize)', 'cfg.access_weights.get(0 * wide_code as usize)', 'accessWeights: code with 512-bit registers has the weights of the others'),
  'K12-access-reg': (PREP_COSTS, 'Some(m) if p.is_load_uop => reg.max(m),', '', 'accessWeights: a broadcast has the weight of what it reads'),
+ 'K13-running-cycle': (PREP_BUILD, 'map_or(config.activity_per_cycle, |w| w[5])', 'map_or(config.activity_per_cycle, |w| 0 * w[5])', 'accessWeights: a running cycle costs nothing'),
  # rules without a parameter
  'N1-xchg': (PREP_INSTR, 's.starts_with("XCHG (") && instr.uops == 0', 'false && instr.uops == 0', 'XCHG of eliminated registers does not swap the names'),
  'N3-call': (MODEL, 'if self.is_call() {\n            Some(64)', 'if false {\n            Some(64)', 'a CALL stores as many bits as its string says'),

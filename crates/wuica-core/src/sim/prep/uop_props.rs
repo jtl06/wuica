@@ -2,7 +2,7 @@
 
 use super::builder::{invalid, Builder, Current, PropRanges};
 use super::classes::{is_vec_op, reg_file_kind, starts_with_one_of, string_flags, vec_class, vec_reg_number, vr};
-use super::costs::{activity_cost, budget128, budget_cost, int_div};
+use super::costs::{int_div, window_cost};
 use super::{pf, InKey, Key, OutKey, PropInfo, VecRegUse, KEY_NONE, NONE, NO_VREG, NO_WB};
 use crate::config::UArchConfig;
 use crate::model::{Instr, InstrList, OpId, Operand, UopProperties};
@@ -44,8 +44,6 @@ impl Builder<'_> {
         let (wb_lat, wb_gpr_lat) = result_latencies(list, config, instr, p);
         let flags = uop_flags(p) | vec_part_flags(list, config, instr, p, reg_files) | early_forward_flags(config, instr, p);
         let flags = instr_prop_flags(instr, from_string, flags) | reg_files;
-        let p015 = self.prep.p015;
-        let only_p015 = mask != 0 && mask & !p015 == 0;
         let bypass = self.bypass_table.of_uop(cur.bypass, p.is_load_uop, p.is_store_data_uop, false, self.reads_vector(in_keys));
         Ok(PropInfo {
             flags,
@@ -67,22 +65,20 @@ impl Builder<'_> {
             mem_addr,
             wb_lat,
             wb_gpr_lat,
-            budget128: if self.has_store { budget128(config, instr, p) } else { (0, false) },
             bypass,
             has_bypass: bypass.to != 0 || config.vec_bypass_costs.is_some() && vec_class(&instr.instr_str).1 != vr::NONE,
             fold_delay: has_fold_delay(config, instr, p, flags),
-            budget: budget_cost(config, &instr.instr_str, flags, p.div_cycles, wb_lat, only_p015),
             dispatch_effects: self.has_dispatch_effects(instr, p, flags, mask),
             no_fp_entry: false,
             vreg: vec_reg_use(config, list, instr, p),
-            activity: activity_cost(config, &instr.instr_str, || instr.access_width(), p, self.wide_code),
+            window_cost: window_cost(config, &instr.instr_str, flags, || instr.access_width(), Some(p), self.wide_code),
         })
     }
 
     /// the property of the stack-sync uop of an instruction (which writes RSP)
     fn stack_sync_prop(&self, cur: &Current, from_string: u32) -> PropInfo {
         let (config, instr, uop) = (self.config, cur.instr, &self.stack_sync);
-        let (ports, alu_mask, p015) = (uop.ports, uop.ports.mask, self.prep.p015);
+        let (ports, alu_mask) = (uop.ports, uop.ports.mask);
         let has_ports = if ports.n > 0 { pf::HAS_PORTS } else { 0 };
         let bypass = self.bypass_table.of_uop(cur.bypass, false, false, true, false);
         let flags = instr_prop_flags(instr, from_string, pf::FIRST | pf::STACK_SYNC | reg_file_kind("RSP") | has_ports);
@@ -108,15 +104,13 @@ impl Builder<'_> {
             // {RSP: 1}
             wb_lat: 1,
             wb_gpr_lat: 1,
-            budget128: (0, false),
             bypass,
             has_bypass: bypass.to != 0,
             fold_delay: false,
-            budget: budget_cost(config, &instr.instr_str, flags, 0, 1, alu_mask != 0 && alu_mask & !p015 == 0),
             dispatch_effects: !config.queue_binding.is_empty(),
             no_fp_entry: false,
             vreg: VecRegUse { dest: NO_VREG, src: NO_VREG, zero: false, internal: 0, takes: false },
-            activity: [0, 0],
+            window_cost: window_cost(config, "", flags, || None, None, false),
         }
     }
 
