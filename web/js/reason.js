@@ -40,7 +40,7 @@ const uops = (n) => `${num(n)} uop${num(n) === '1' ? '' : 's'}`;
 const hotRows = (b) => (b ? [...b.weights].map((x, row) => ({ row, weight: x / b.max })).filter((x) => x.weight > 0) : []);
 
 const STALLS = Object.freeze({ ROB: 'ROB full', RS: 'scheduler full', 'load buffer': 'load buffer full', 'store buffer': 'store buffer full',
-  'vector registers': 'no free vector register', registers: 'no free register', 'front end': 'front end too slow', other: 'uops that did not fit' });
+  'vector registers': 'no free vector register', 'front end': 'front end too slow', other: 'uops that did not fit' });
 const FRONT = Object.freeze({ DSB: 'DSB', LSD: 'LSD', Decoder: 'decode', Predecoder: 'predec', Issue: 'issue' });
 const WIDTH = Object.freeze({ DSB: 'DSBWidth', LSD: 'issueWidth', Issue: 'issueWidth' });
 

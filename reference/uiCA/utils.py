@@ -503,22 +503,6 @@ def storeCommitCycles(instructions, rule, blocksLoads=False):
    return max(best, blocked + nLoads / 3.0) if (blocksLoads and blocked) else best
 
 
-def mayBeMemRenamed(uArchConfig: MicroArchConfig, load: Instr, loadAddr: Dict, storeAddr: Dict, isLatestStore, nStoresBetween):
-   # The conditions of MicroArchConfig.memRenamingAddressForms, memRenamingLatestStore and memRenamingMaxStores for a load of an instruction with
-   # Instr.memRenaming. isLatestStore: the store instruction was not executed again between the store and the load; nStoresBetween: the number of
-   # stores between them
-   forms = uArchConfig.memRenamingAddressForms
-   if (forms == 'baseDisp') and any(m.get('index') or (m.get('base') in (None, 'RIP')) for m in (loadAddr, storeAddr)):
-      return False
-   if (forms == 'noIndex') and any(m.get('index') or (m.get('base') == 'RIP') for m in (loadAddr, storeAddr)):
-      return False
-   if (forms == 'noIndexedRMW') and load.outputMemOperands and loadAddr.get('index'):
-      return False
-   if uArchConfig.memRenamingLatestStore and (not isLatestStore):
-      return False
-   return (uArchConfig.memRenamingMaxStores is None) or (nStoresBetween <= uArchConfig.memRenamingMaxStores)
-
-
 def latReducedDueToFastPtrChasing(uArchConfig: MicroArchConfig, memAddr: Dict, lastWriteBase: Optional[Instr], lastWriteIndex: Optional[Instr],
                                   baseRenamedByElim32BitMove: bool):
    return (uArchConfig.fastPointerChasing and (0 <= memAddr.get('disp', 0) < 2048) and (not baseRenamedByElim32BitMove) and (lastWriteBase is not None)

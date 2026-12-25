@@ -78,7 +78,6 @@ def uopProps(p, ops):
       'divCycles': p.divCycles,
       'isLoadUop': bool(p.isLoadUop),
       'forwardDelay': p.forwardDelay,
-      'forwardFailDelay': p.forwardFailDelay,
       'isStoreAddressUop': bool(p.isStoreAddressUop),
       'memAddr': p.memAddr,
       'isStoreDataUop': bool(p.isStoreDataUop),
@@ -129,8 +128,7 @@ def instrToDict(instr, index, ops, instrIndex):
    # the instruction with the uop of the loop branch, with secondTakenBranchPort (round 17; only when set, as above)
    if getattr(instr, 'isTakenBranchUopInstr', False):
       d['isTakenBranchUopInstr'] = True
-   # instructions without a uop for a port, with portRankEliminated: the ports that they would use (round 17; only when set, as above;
-   # with foldedNarrowMoveExecutes the reference also sets it for 32-bit moves, but these have ports and it does not use it)
+   # instructions without a uop for a port, with portRankEliminated: the ports that they would use (round 17; only when set, as above)
    if getattr(instr, 'eliminatedPorts', None) and not (instr.mayBeEliminated and instr.portData):
       d['slotPorts'] = ''.join(instr.eliminatedPorts)
    d['isNextToLastInstr'] = bool(instr.isNextToLastInstr)
@@ -274,3 +272,5 @@ if __name__ == '__main__':
          for l in simLines:
             fs.write(l + '\n'); nS += 1; errS += '"error": ' in l[-300:]
    print('%d instruction-object cases (%d errors), %d simulation cases (%d errors)' % (nI, errI, nS, errS))
+   if nI and errI == nI:
+      sys.exit('every instruction-object case is an error')

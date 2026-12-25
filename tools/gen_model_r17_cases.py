@@ -194,9 +194,6 @@ CASES += [
    ('window', 'ZEN3', RULE(window=2), RULE(), 's_near', [{}]),
    ('window', 'ZEN3', RULE(window=8), RULE(), 's_apart', [{}]),
    ('delay', 'ZEN3', RULE(delay=8), RULE(), 's_two', [{}]),
-   # the older rules for narrow stores, which no configuration uses since round 17
-   ('line-ports', 'ZEN3', dict(NO_COMMIT, storeLineRestrictedPorts='t'), NO_COMMIT, 's_step2', [{}]),
-   ('narrow-penalty', 'ZEN3', dict(NO_COMMIT, narrowStorePenalty=3), NO_COMMIT, 's_two', [{}]),
 ]
 RULES = [{}, RULE(64), RULE(16), RULE(64, 8, 9, 7), RULE(32, 1), RULE(32, 32, 3, 2), RULE(32, 2, 1, 4), RULE(32, 4, 0, 4), RULE(8, 4, 6, 3), RULE(48, 8, 5, 5), RULE(4, 2, 20, 11)]
 BOUNDARY += [('commit-%d' % i, 'ZEN3', p, b, {}) for b in STORES for i, p in enumerate(RULES)]
@@ -206,10 +203,9 @@ BOUNDARY += [('commit-offset', 'ZEN3', {}, b, {'alignmentOffset': o}) for b in (
 BOUNDARY += [('commit-other-cpu', c, RULE(), b, {}) for c in CPUS for b in STORES[R.randrange(3)::3]]
 BOUNDARY += [('commit-zmm', c, p, 's_zmm', {}) for c in ('SKX', 'ICX') for p in RULES[1:]]
 # (the rules for loads whose forwarding fails need canonicalAddresses)
-BOUNDARY += [('commit-old-addresses', c, dict(RULE(), canonicalAddresses=False, loadValueNumbering=False, storeForwardFailCommit=None, storeForwardHiddenStores=False,
+BOUNDARY += [('commit-old-addresses', c, dict(RULE(), canonicalAddresses=False, loadValueNumbering=False, storeForwardFailCommit=None,
                                              storeWriteBuffer=None), b, {})
              for c in ('ZEN3', 'ICX') for b in ('s_step2', 's_loaded_same', 's_in_memory', 's_stack', 's_lea')]
-BOUNDARY += [('commit-old-rules', 'ZEN3', dict(p, storeLineRestrictedPorts='t', narrowStorePenalty=3), b, {}) for b in STORES for p in (NO_COMMIT, RULE())]
 
 # ---------------------------------------------------------------------------------------------------------------------------
 # ZEN3's tables: latencies of POPCNT, LZCNT and TZCNT (no dependency on the destination) and of conversions (3 cycles from the old value)
@@ -229,8 +225,8 @@ BOUNDARY += [('tables', 'ZEN3', {}, b, o) for b in CODE if b.startswith('t_') fo
 BOUNDARY += [('cache-microcode', 'ZEN3', dict(CACHE(1, 2, 127), microcodeDispatch=[], microcodeAlone=False), b, o) for b in ('microcode', 'microcode2')
              for o in ({}, {'alignmentOffset': 5})]
 
-# opCacheEntryFields, opCacheLinesAhead, linesPerGroup, branchesPerGroup: the 64-byte lines of the code (round 18)
-LINES = lambda fields=4, ahead=8, lines=2, branches=2: {'opCacheEntryFields': fields, 'opCacheLinesAhead': ahead, 'linesPerGroup': lines, 'branchesPerGroup': branches}
+# opCacheEntryFields, opCacheLinesAhead, linesPerGroup: the 64-byte lines of the code (round 18)
+LINES = lambda fields=4, ahead=8, lines=2: {'opCacheEntryFields': fields, 'opCacheLinesAhead': ahead, 'linesPerGroup': lines}
 blocks({
    'l_long': '; '.join([NOP[9]] * 12),
    'l_cross': '; '.join(['movabs rax, 0x123456789abcdef', 'add rbx, rcx', NOP[8], 'vpaddd ymm0, ymm1, ymmword ptr [rsi+0x1000]'] * 5),
@@ -240,9 +236,9 @@ blocks({
    'l_pairs': '; '.join(['cmp rax, rbx', 'je 1f', '1: test rcx, rcx', 'je 1f', '1: ' + NOP[2]] * 3),
 })
 CASES += [('lines', 'ZEN3', {}, p, b, [o]) for p, b, o in (
-   (LINES(ahead=0), 'l_long', {'alignmentOffset': 40}), (LINES(lines=0), 'imm_mix', {'alignmentOffset': 40}), (LINES(lines=0), 'imm64', {}), (LINES(branches=0), 'l_branches', {}), (LINES(branches=0), 'jumps', {}),
+   (LINES(ahead=0), 'l_long', {'alignmentOffset': 40}), (LINES(lines=0), 'imm_mix', {'alignmentOffset': 40}), (LINES(lines=0), 'imm64', {}),
    (LINES(fields=2), 'imm_mix', {}), (LINES(fields=2), 'fused_imm', {}))]
-LINE_VALUES = [{}, LINES(ahead=0, lines=0, branches=0), LINES(ahead=1), LINES(ahead=2), LINES(lines=1), LINES(lines=3), LINES(lines=0), LINES(branches=1), LINES(branches=3), LINES(branches=0), LINES(fields=0), LINES(fields=3), LINES(fields=7)]
+LINE_VALUES = [{}, LINES(ahead=0, lines=0), LINES(ahead=1), LINES(ahead=2), LINES(lines=1), LINES(lines=3), LINES(lines=0), LINES(fields=0), LINES(fields=3), LINES(fields=7)]
 BOUNDARY += [('lines-%d' % i, 'ZEN3', p, b, {'alignmentOffset': R.randrange(64)}) for b in SMALL + ['l_long', 'l_cross', 'l_tiny', 'l_branches', 'l_pairs'] for i, p in enumerate(LINE_VALUES)]
 BOUNDARY += [('lines-tiny', 'ZEN3', p, 'l_tiny', {'alignmentOffset': o}) for o in range(56, 64) for p in ({}, LINES(ahead=1), LINES(lines=1))]
 # (an instruction of more than two macro-ops takes two slots, which shows only without `microcodeDispatch` and `microcodeAlone`)

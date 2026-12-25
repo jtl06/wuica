@@ -433,7 +433,7 @@ what the text assembles to). `tools/first-result.mjs` measures the time to the f
 ## The reference
 
 The reference is the fork [jtl06/uiCA](https://github.com/jtl06/uiCA) at the commit in the `uica_commit` line of `ci/data-asset.txt`:
-`d56f259`, branch `power-limiter`. All fixtures and tables are exported from it. The fork's `CHANGES.md` says what each round changed.
+`a9cfbcf`, branch `power-limiter`. All fixtures and tables are exported from it. The fork's `CHANGES.md` says what each round changed.
 
 - **To read it:** `reference/uiCA/` has its Python files, next to the Rust code.
 - **To run it:** a checkout of the fork needs uiCA's `setup.sh` (the `xed` module and the instruction tables). Set

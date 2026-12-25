@@ -224,11 +224,11 @@ def generateLatencyGraph(instructions: List[Instr], uArchConfig: MicroArchConfig
       if canonicalAddr and isinstance(op, MemOperand):
          canonicalWrite = canonicalWrites.get(canonicalAddr.getAddress(op.memAddr, instr, False))
          renamed = False
-         if canonicalWrite and instr.memRenaming and uArchConfig.canonicalMatchRenamed:
+         if canonicalWrite and instr.memRenaming:
             storeInstr, storeOp, _, _, storeNo = canonicalWrite
             loadWidth, storeWidth = accessWidth(instr) or 0, accessWidth(storeInstr) or 0
             renamed = ((loadWidth <= storeWidth) and (not storeInstr.instrStr.startswith('CALL')) and ((not uArchConfig.memRenamingWidths) or (storeWidth in uArchConfig.memRenamingWidths))
-                       and mayBeMemRenamed(uArchConfig, instr, op.memAddr, storeOp.memAddr, latestWrites[storeOp] == storeNo, nStores - storeNo))
+                       and ((not uArchConfig.memRenamingLatestStore) or (latestWrites[storeOp] == storeNo)))
          if not renamed:
             prevWrite = canonicalWrite
             distance = (nPrevRounds - prevWrite[3]) if prevWrite else None

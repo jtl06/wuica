@@ -48,10 +48,8 @@ pub(super) fn get_instructions(
     let port_data: Vec<Dict> = code.port_refs.iter().map(|&r| code.dicts.items(r)).collect();
     let mut block = Block { config, operands: code.operands, instructions: code.instructions, port_data };
     block.limit_ports_of_loads(alignment_offset);
-    block.limit_ports_of_stores();
     block.remove_extra_uops();
     block.find_split_loads();
-    block.penalize_narrow_stores();
     block.mark_last_instructions();
     block.use_taken_branch_port();
     block.into_instructions()

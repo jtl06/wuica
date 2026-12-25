@@ -134,7 +134,7 @@ BOUNDARY += z('i_') + [('alone', 'ZEN3', {}, b, o) for b in ('m_alone', 'v_alone
 BOUNDARY += [('i-unfused', 'ZEN3', p, 'i_imul_%d_%d' % (n, k), o) for n in (1, 2, 3) for k in range(3 * n - 3, 3 * n + 2)
              for p, o in (({}, {'noMacroFusion': True}), ({'branchPorts': 'ad'}, {}), ({'fusedALUBranchPorts': None}, {}), ({'takenBranchPort': 'q'}, {}))]
 BOUNDARY += [('extra-parameters', 'ZEN3', p, b, {}) for b in ('v_mul_imul', 'v_3_2', 'i_mem', 'm_mem', 'm_push', 'i_kind_store_5', 'i_kind_fused_3')
-             for p in ({'storeLineRestrictedPorts': 't', 'storeCommitRule': None}, {'loadLineSlots': None}, {'loadLineSlots': 1}, {'narrowStorePenalty': 3, 'splitLoadCycles': 2},
+             for p in ({'storeCommitRule': None}, {'loadLineSlots': None}, {'loadLineSlots': 1}, {'splitLoadCycles': 2},
                        {'schedulerQueues': [], 'queueBinding': []}, {'memoryRenaming': None}, {'renameImmediateFolding': True}, {'opCacheSets': 1, 'opCacheWays': 2})]
 
 # (against the table without these extra uops: 'extraUops' in `against` is not a parameter)

@@ -1,7 +1,7 @@
 //! The properties of the uops ([`PropInfo`]), made from the `UopProperties` of an instruction.
 
 use super::builder::{invalid, Builder, Current, PropRanges};
-use super::classes::{is_vec_op, reg_file_kind, starts_with_one_of, string_flags, vec_class, vec_reg_number, vr};
+use super::classes::{reg_file_kind, string_flags, vec_class, vec_reg_number, vr};
 use super::costs::{int_div, window_cost};
 use super::{pf, InKey, Key, OutKey, PropInfo, VecRegUse, KEY_NONE, NONE, NO_VREG, NO_WB};
 use crate::config::UArchConfig;
@@ -42,7 +42,7 @@ impl Builder<'_> {
         let (out_keys, reg_files) = self.add_out_keys(p)?;
         let mem_addr = p.mem_addr.as_ref().map_or(NONE, |m| self.add_mem_addr(cur.ii, m));
         let (wb_lat, wb_gpr_lat) = result_latencies(list, config, instr, p);
-        let flags = uop_flags(p) | vec_part_flags(list, config, instr, p, reg_files) | early_forward_flags(config, instr, p);
+        let flags = uop_flags(p) | vec_part_flags(list, config, instr, p, reg_files);
         let flags = instr_prop_flags(instr, from_string, flags) | reg_files;
         let bypass = self.bypass_table.of_uop(cur.bypass, p.is_load_uop, p.is_store_data_uop, false, self.reads_vector(in_keys));
         Ok(PropInfo {
@@ -54,20 +54,18 @@ impl Builder<'_> {
             port0: ports.first,
             port_list: ports.list,
             in_keys,
-            src_only_in: src_only_in(list, p),
             out_keys,
             tp_res: cur.tp_res as u32,
             tp: instr.tp.unwrap_or(0.0),
             div_cycles: p.div_cycles,
             int_div: int_div(config, &instr.instr_str, p.div_cycles),
             forward_delay: p.forward_delay,
-            forward_fail_delay: p.forward_fail_delay,
             mem_addr,
             wb_lat,
             wb_gpr_lat,
             bypass,
             has_bypass: bypass.to != 0 || config.vec_bypass_costs.is_some() && vec_class(&instr.instr_str).1 != vr::NONE,
-            fold_delay: has_fold_delay(config, instr, p, flags),
+            fold_delay: has_fold_delay(config, flags),
             dispatch_effects: self.has_dispatch_effects(instr, p, flags, mask),
             no_fp_entry: false,
             vreg: vec_reg_use(config, list, instr, p),
@@ -92,14 +90,12 @@ impl Builder<'_> {
             port_list: ports.list,
             in_keys: (uop.in_key, 1),
             // (RSP is also the output)
-            src_only_in: 0,
             out_keys: (uop.out_key, 1),
             tp_res: cur.tp_res as u32,
             tp: instr.tp.unwrap_or(0.0),
             div_cycles: 0,
-            int_div: 0,
+            int_div: false,
             forward_delay: 0,
-            forward_fail_delay: 0,
             mem_addr: NONE,
             // {RSP: 1}
             wb_lat: 1,
@@ -178,16 +174,6 @@ impl Builder<'_> {
     }
 }
 
-/// [`PropInfo::src_only_in`]: `isinstance(inp, RegOperand) and all(getattr(o, 'reg', None) != inp.reg for o in prop.outputOperands)`
-fn src_only_in(list: &InstrList, p: &UopProperties) -> u32 {
-    let reg_of = |op: OpId| match list.operands.get(op as usize) {
-        Some(Operand::Reg { reg, .. }) => Some(reg),
-        _ => None,
-    };
-    let only_in = |&op: &OpId| reg_of(op).is_some_and(|reg| p.output_operands.iter().all(|&o| reg_of(o) != Some(reg)));
-    p.input_operands.iter().take(32).enumerate().filter(|(_, op)| only_in(op)).fold(0, |m, (i, _)| m | 1 << i)
-}
-
 /// `wbConflictPorts`: [`PropInfo::wb_lat`] and [`PropInfo::wb_gpr_lat`], the result cycle from the static latencies (all of them, or those of
 /// the GPR outputs)
 fn result_latencies(list: &InstrList, config: &UArchConfig, instr: &Instr, p: &UopProperties) -> (i64, i64) {
@@ -214,6 +200,7 @@ fn result_latencies(list: &InstrList, config: &UArchConfig, instr: &Instr, p: &U
 fn closes_loop(instr: &Instr) -> bool {
     (instr.is_last_instr && instr.is_branch_instr) || (instr.is_next_to_last_instr && instr.macro_fused_with_next_instr)
 }
+
 
 /// the [`pf`] bits of the attributes of `UopProperties`
 fn uop_flags(p: &UopProperties) -> u32 {
@@ -253,21 +240,9 @@ fn vec_part_flags(list: &InstrList, config: &UArchConfig, instr: &Instr, p: &Uop
     set_flags(&[(vec_part && p.is_load_uop, pf::VEC_LOAD_PART), (vec_internal, pf::VEC_INTERNAL)])
 }
 
-/// `storeForwardEarly`: [`pf::EARLY_FORWARD`] and [`pf::EARLY_FROM_GPR`]
-fn early_forward_flags(config: &UArchConfig, instr: &Instr, p: &UopProperties) -> u32 {
-    let early = config.store_forward_early && p.is_load_uop && instr.output_mem_operands.is_empty();
-    set_flags(&[
-        (early && !is_vec_op(&instr.instr_str) && !instr.instr_str.starts_with("MOVSX"), pf::EARLY_FORWARD),
-        (early && instr.uops == 1 && is_vec_op(&instr.instr_str) && !instr.instr_str.contains("YMM"), pf::EARLY_FROM_GPR),
-    ])
-}
-
 /// [`PropInfo::fold_delay`]
-fn has_fold_delay(config: &UArchConfig, instr: &Instr, p: &UopProperties, flags: u32) -> bool {
-    (config.folded_store_data_delay != 0 && p.is_store_data_uop)
-        || (config.folded_shift_delay != 0
-            && flags & (pf::LOAD | pf::STORE) == 0
-            && (flags & pf::FOLD_SHIFT != 0 || starts_with_one_of(&instr.instr_str, &config.folded_delay_instrs)))
+fn has_fold_delay(config: &UArchConfig, flags: u32) -> bool {
+    config.folded_shift_delay != 0 && flags & (pf::LOAD | pf::STORE) == 0 && flags & pf::FOLD_SHIFT != 0
 }
 
 /// `flags` and the [`pf`] bits of a property that come from its instruction (`from_string`: [`string_flags`])

@@ -5,7 +5,7 @@
 //! The static latency graph (`facile`, the Dependencies limit) does not say this: its edge from a store to a load of the same
 //! address has the store's latency to memory from the tables (0 for most stores: no edge) and no forwarding delay, and it does
 //! not know memory renaming. The simulation does: a load whose store buffer entry is that of an earlier store gets its value
-//! `storeForwardDelay` (+ `storeForwardFailDelay`) cycles after the store's data (address) is ready, unless memory renaming
+//! `storeForwardDelay` cycles after the store's data (address) is ready, unless memory renaming
 //! gives it the stored register's value directly (`Sim::compute_ready_cycle`).
 //!
 //! The chains are found in a graph of the uops of the last relevant round as the simulation ran them: a node per uop of the

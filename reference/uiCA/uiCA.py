@@ -27,7 +27,7 @@ from utils import *
 from x64_lib import *
 
 class UopProperties:
-   __slots__ = ('instr', 'possiblePorts', 'inputOperands', 'outputOperands', 'latencies', 'divCycles', 'isLoadUop', 'forwardDelay', 'forwardFailDelay', 'failCommit', 'wideForwardDelay',
+   __slots__ = ('instr', 'possiblePorts', 'inputOperands', 'outputOperands', 'latencies', 'divCycles', 'isLoadUop', 'forwardDelay', 'failCommit',
                 'isStoreAddressUop', 'memAddr', 'isStoreDataUop', 'isFirstUopOfInstr', 'isLastUopOfInstr', 'isRegMergeUop', 'renameKeys',
                 'isUnqueued', 'isTransferUop')
 
@@ -41,9 +41,7 @@ class UopProperties:
       self.divCycles = divCycles
       self.isLoadUop = isLoadUop
       self.forwardDelay = 0 # store-forwarding delay for load uops, set in computeUopProperties
-      self.forwardFailDelay = 0 # additional delay if the load is wider than the store (MicroArchConfig.storeForwardFailDelay)
-      self.failCommit = None # MicroArchConfig.storeForwardFailCommit, storeForwardFailLoads, storeForwardPartialDelay
-      self.wideForwardDelay = 0 # additional delay if the store has 256 bits (MicroArchConfig.wideStoreForwardDelay)
+      self.failCommit = None # MicroArchConfig.storeForwardFailCommit, storeForwardPartialDelay
       self.isStoreAddressUop = isStoreAddressUop
       self.memAddr = memAddr
       self.isStoreDataUop = isStoreDataUop
@@ -143,7 +141,7 @@ def vecReaderRow(uop):
 class Uop:
    __slots__ = ('idx', 'prop', 'instrI', 'fusedUop', 'actualPort', 'eliminated', 'renamedInputOperands', 'renamedOutputOperands', 'storeBufferEntry',
                 'memRenamingBlocked', 'foldedInputs', 'forwardFails', 'latReducedDueToFastPtrChasing', 'readyForDispatch', 'dispatched', 'executed',
-                 'failSerial', 'oldDests', 'waitStore', 'partialStore', 'waitExtra', 'forwardsEarly', 'blockingStore', 'byteStores', 'blockedLoadFinished')
+                 'oldDests', 'waitStore', 'partialStore', 'blockingStore', 'byteStores', 'blockedLoadFinished')
    idx_iter = count()
 
    def __init__(self, prop, instrI):
@@ -159,15 +157,11 @@ class Uop:
       self.memRenamingBlocked = False # see MicroArchConfig.memRenamingWidths
       self.foldedInputs = None # renamed input operands that the instruction gets later (MicroArchConfig.foldedShiftDelay)
       self.forwardFails = False # the load is wider than the store it reads from
-      self.failSerial = None # MicroArchConfig.storeForwardFailInterval: [ready cycle of the previous failing load, interval]
       self.latReducedDueToFastPtrChasing = False
       self.oldDests = () # renamed operands with the old values of the vector registers that the uop writes (MicroArchConfig.vecBypassCosts)
-      # MicroArchConfig.storeForwardFailCommit: the store that the load waits for, the store that has its first bytes (storeForwardPartialDelay), and the
-      # additional cycles because of other loads that waited for the store (None: not known yet)
+      # MicroArchConfig.storeForwardFailCommit: the store that the load waits for, the store that has its first bytes (storeForwardPartialDelay)
       self.waitStore = None
       self.partialStore = None
-      self.waitExtra = None
-      self.forwardsEarly = False # MicroArchConfig.storeForwardEarly
       # MicroArchConfig.storeWriteBuffer: the store that the load waits for, for each byte of the load the youngest store that wrote it (or None), and the
       # cycle in which the load is finished
       self.blockingStore = None
@@ -230,7 +224,7 @@ class StackSyncUop(Uop):
 
 class StoreBufferEntry:
    __slots__ = ('abstractAddress', 'uops', 'addressReadyCycle', 'dataReadyCycle', 'width', 'renamable', 'seq', 'offset', 'replaced',
-                 'written', 'nWaitingLoads', 'foldedData', 'entered', 'left', 'run')
+                 'written', 'nWaitingLoads', 'entered', 'left', 'run')
 
    def __init__(self, abstractAddress):
       self.abstractAddress = abstractAddress # (base, index, scale, disp)
@@ -245,7 +239,6 @@ class StoreBufferEntry:
       self.replaced = None # the previous wider store to the same canonical address
       self.written = None # cycle in which the store is written to the cache
       self.nWaitingLoads = 0
-      self.foldedData = False # MicroArchConfig.memRenamingFoldedOnlyMov: the renamer computed the value
       # MicroArchConfig.storeWriteBuffer (see WriteBuffer)
       self.entered = None # cycle in which the store enters the write buffer
       self.left = None # cycle in which it leaves
@@ -410,18 +403,7 @@ class RenamedOperand:
          if (sb.addressReadyCycle is None) or (sb.dataReadyCycle is None):
             return None
          memReady = max(sb.addressReadyCycle, sb.dataReadyCycle) + self.uop.prop.forwardDelay # ToDo
-         if self.uop.forwardFails:
-            memReady += self.uop.prop.forwardFailDelay
-         elif self.uop.forwardsEarly:
-            memReady -= 1
-         if sb.width == 256:
-            memReady += self.uop.prop.wideForwardDelay
          self.__ready = max(self.uop.dispatched + lat, memReady)
-         fs = self.uop.failSerial
-         if fs is not None:
-            if fs[0] is not None:
-               self.__ready = max(self.__ready, fs[0] + fs[1])
-            fs[0] = self.__ready
       else:
          self.__ready = self.uop.dispatched + lat
 
@@ -433,7 +415,7 @@ class RenamedOperand:
    def __getReadyCycleOfBlockedLoad(self, lat):
       # MicroArchConfig.storeForwardFailCommit
       uop = self.uop
-      visible, latency, repeat, maxLoads, partialDelay = uop.prop.failCommit
+      visible, latency, repeat, partialDelay = uop.prop.failCommit
       ready = uop.dispatched + lat
       if uop.partialStore is not None:
          sb = uop.partialStore
@@ -445,33 +427,13 @@ class RenamedOperand:
          if (sb.written is None) or (sb.dataReadyCycle is None):
             return None
          if uop.dispatched < sb.written + visible:
-            if uop.waitExtra is None:
-               uop.waitExtra = repeat if (maxLoads and sb.nWaitingLoads >= maxLoads) else 0
-               sb.nWaitingLoads += 1
-            ready = uop.waitExtra + max(ready, sb.written + latency, uop.dispatched + lat + repeat,
-                                        sb.dataReadyCycle + uop.prop.forwardDelay + uop.prop.forwardFailDelay)
+            ready = max(ready, sb.written + latency, uop.dispatched + lat + repeat)
       return ready
-
-
-class DelayedOperand:
-   # the value of another renamed operand, some cycles later (MicroArchConfig.foldedFlagDelay)
-   __slots__ = ('nonRenamedOperand', 'uop', 'source', 'delay')
-
-   def __init__(self, nonRenamedOperand, source, delay):
-      self.nonRenamedOperand = nonRenamedOperand
-      self.uop = source.uop # the uop that has to be executed first
-      self.source = source
-      self.delay = delay
-
-   def getReadyCycle(self):
-      ready = self.source.getReadyCycle()
-      return None if (ready is None) else (ready + self.delay)
 
 
 RenameDictEntry = namedtuple('RenameDictEntry', ['renamedOp', 'renamedByElim32BitMove'])
 FP_PORTS = 'klmnop' # AMD: the ports of the vector units (vecRegMap, queueBinding)
 GPR_TO_VEC_RE = re.compile(r'^V?(MOVD|MOVQ|PINSR[BWDQ]|CVTSI2S[SD])[ _]') # see MicroArchConfig.queueBinding
-ROTATE_CARRY_RMW_RE = re.compile(r'^(RCL|RCR)[ _]') # see MicroArchConfig.rotateCarryRMWForwardDelay
 FOLDED_SHIFT_RE = re.compile(r'^(SHL|SHR|SAR|SAL|ROL|ROR|SHLX|SHRX|SARX|RORX)[ _]')
 
 # the additional latency of an instruction for a register whose value was computed by the renamer (MicroArchConfig.foldedShiftDelay)
@@ -524,14 +486,10 @@ def isFastAdd(instrStr):
    return FAST_ADD_RE.match(instrStr) is not None
 
 def getFoldedInputDelay(prop: UopProperties, uArchConfig: MicroArchConfig):
-   if prop.isStoreDataUop:
-      return uArchConfig.foldedStoreDataDelay
-   if prop.isLoadUop or prop.isStoreAddressUop:
+   if prop.isLoadUop or prop.isStoreAddressUop or prop.isStoreDataUop:
       return 0 # an address is never late
    instrStr = prop.instr.instrStr
-   if FOLDED_SHIFT_RE.match(instrStr) or (uArchConfig.foldedDelayInstrs and instrStr[instrStr.startswith('V'):].startswith(uArchConfig.foldedDelayInstrs)):
-      return uArchConfig.foldedShiftDelay
-   return 0
+   return uArchConfig.foldedShiftDelay if FOLDED_SHIFT_RE.match(instrStr) else 0
 
 PARTIAL_FORWARD_EXCLUDED_RE = re.compile(r'^(MOVSX|F|K)') # see takesFirstBytesFromStore
 
@@ -541,17 +499,6 @@ def takesFirstBytesFromStore(instrStr, storeWidth):
    if 'MM' in instrStr:
       return (width == 128) and (storeWidth >= 32) and ('YMM' not in instrStr) and ('ZMM' not in instrStr) and isVecOp(instrStr)
    return (width in (16, 32, 64)) and (PARTIAL_FORWARD_EXCLUDED_RE.match(instrStr) is None)
-
-def forwardsEarly(load, store):
-   # MicroArchConfig.storeForwardEarly
-   if load.outputMemOperands:
-      return False
-   if not isVecOp(load.instrStr):
-      return not load.instrStr.startswith('MOVSX')
-   return ('YMM' not in load.instrStr) and ('ZMM' not in load.instrStr) and (load.uops == 1) and (not isVecOp(store.instrStr))
-
-FOLDED_STORE_RE = re.compile(r'^(MOV|PUSH)[ _]') # see MicroArchConfig.memRenamingFoldedOnlyMov
-FOLDED_LOAD_RE = re.compile(r'^(MOV|MOVBE|POP)[ _]')
 
 class Renamer:
    def __init__(self, IDQ, reorderBuffer, uArchConfig: MicroArchConfig, initPolicy, instructions):
@@ -593,7 +540,6 @@ class Renamer:
       self.storeBufferEntryDict = {}
       self.storeBufferByBase = {} # (base, index, scale) -> {displacement: entry} (MicroArchConfig.storeForwardOverlap)
       self.storeSeq = 0
-      self.failSerial = [None, uArchConfig.storeForwardFailInterval]
       self.foldedWidth = {} # register -> width of the operation if its value was computed by the renamer (renameImmediateFolding)
       self.curInstrFoldedWidth = {}
 
@@ -608,7 +554,6 @@ class Renamer:
       nUnlaminated = 0 # those with several fused uops
       nMemOps = 0 # MicroArchConfig.memOpsPerGroup
       codeLines = [] # MicroArchConfig.linesPerGroup
-      nBranches = 0 # MicroArchConfig.branchesPerGroup
       nExtraSlots = self.microcodeSlots # MicroArchConfig.twoSlotIndexedMem
       microcoded = None # MicroArchConfig.microcodeDispatch: the microcoded instruction that starts in this cycle
       hasMicrocode = False # whether the group has uops of a microcoded instruction
@@ -656,13 +601,9 @@ class Renamer:
          if firstUnfusedUop.prop.isFirstUopOfInstr and not isinstance(firstUnfusedUop, StackSyncUop):
             instrI = firstUnfusedUop.instrI
             newLines = [l for l in sorted({(instrI.rnd, l) for l in getCodeLines(instrI)}) if l not in codeLines]
-            isBranch = (instrI.instr.isBranchInstr or instrI.instr.macroFusedWithNextInstr)
             if self.uArchConfig.linesPerGroup and codeLines and (len(codeLines) + len(newLines) > self.uArchConfig.linesPerGroup):
                break
-            if self.uArchConfig.branchesPerGroup and (nBranches + isBranch > self.uArchConfig.branchesPerGroup):
-               break
             codeLines += newLines
-            nBranches += isBranch
          nEntries += 1
          hasMicrocode = hasMicrocode or bool(firstUnfusedUop.prop.instr.microcodeDispatch and not isinstance(firstUnfusedUop, StackSyncUop))
          self.issueSlots.extend(range(len(renamerUops) + nExtraSlots, len(renamerUops) + nExtraSlots + len(fusedUops)))
@@ -685,14 +626,10 @@ class Renamer:
       nGPRMoveElim = 0
       nSIMDMoveElim = 0
 
-      notEliminated = self.narrowMovesOfFoldedValues(renamerUops) if self.uArchConfig.foldedNarrowMoveExecutes else ()
-
       for slot, fusedUop in enumerate(renamerUops):
          if slot in self.uArchConfig.moveElimBlockedSlots:
             continue # MicroArchConfig.moveElimBlockedSlots
          for uop in fusedUop.getUnfusedUops():
-            if uop in notEliminated:
-               continue
             if uop.prop.instr.mayBeEliminated and (not uop.prop.isRegMergeUop) and (not isinstance(uop, StackSyncUop)):
                canonicalInpReg = getCanonicalReg(uop.prop.instr.inputRegOperands[0].reg)
 
@@ -755,7 +692,7 @@ class Renamer:
                      self.curStoreBufferEntry = StoreBufferEntry(key)
                      self.storeBufferEntryDict[key] = self.curStoreBufferEntry
                      sbe = self.curStoreBufferEntry
-                     if (self.uArchConfig.storeForwardOverlap or self.canonicalAddr or self.uArchConfig.memRenamingRulesForAll) and key is not None:
+                     if (self.uArchConfig.storeForwardOverlap or self.canonicalAddr) and key is not None:
                         self.storeSeq += 1
                         sbe.seq = self.storeSeq
                         self.latestStores[uop.prop] = sbe
@@ -775,10 +712,6 @@ class Renamer:
                         if self.append and self.append.loadsOfStore:
                            self.recordAppendStore(id(uop.prop.memAddr), address, sbe)
                      if self.uArchConfig.memRenamingWidths and ((sbe.width not in self.uArchConfig.memRenamingWidths) or uop.prop.instr.instrStr.startswith('CALL')):
-                        sbe.renamable = False
-                     if self.uArchConfig.memRenamingFoldedOnlyMov and FOLDED_STORE_RE.match(uop.prop.instr.instrStr):
-                        sbe.foldedData = any((getCanonicalReg(op.reg) in self.foldedWidth) for op in uop.prop.instr.inputRegOperands)
-                     if self.uArchConfig.memRenamingNotFromVector and isVecOp(uop.prop.instr.instrStr):
                         sbe.renamable = False
                      if self.uArchConfig.memRenamingFoldedCheck and sbe.width:
                         if any(self.foldedWidth.get(getCanonicalReg(op.reg), 0) > sbe.width for op in uop.prop.instr.inputRegOperands):
@@ -824,19 +757,13 @@ class Renamer:
                            uop.storeBufferEntry = sbe
                      if (sbe is not None) and sbe.width and (accessWidth(uop.prop.instr) or 0) > sbe.width - 8 * overlapOffset:
                         uop.forwardFails = True
-                     if uop.forwardFails and self.uArchConfig.storeForwardFailInterval and not self.uArchConfig.storeForwardFailCommit:
-                        uop.failSerial = self.failSerial
                      if (sbe is not None) and self.uArchConfig.memRenamingWidths:
                         uop.memRenamingBlocked = (not sbe.renamable) or ((accessWidth(uop.prop.instr) or 0) > (sbe.width or 0)) or (overlapOffset > 0)
-                     if (sbe is not None) and sbe.foldedData and not (FOLDED_LOAD_RE.match(uop.prop.instr.instrStr) and (accessWidth(uop.prop.instr) == 64)):
-                        uop.memRenamingBlocked = True
                      if isAppend:
                         uop.memRenamingBlocked = True
-                     elif (sbe is not None) and uop.prop.instr.memRenaming and (canonicalOnly or self.uArchConfig.memRenamingRulesForAll):
-                        storeProp = sbe.uops[0].prop
-                        if ((canonicalOnly and not self.uArchConfig.canonicalMatchRenamed)
-                              or not mayBeMemRenamed(self.uArchConfig, uop.prop.instr, uop.prop.memAddr, storeProp.memAddr,
-                                                     self.latestStores.get(storeProp) is sbe, self.storeSeq - sbe.seq)):
+                     elif (sbe is not None) and uop.prop.instr.memRenaming and canonicalOnly and self.uArchConfig.memRenamingLatestStore:
+                        # the store instruction must not have been executed again between the store and the load
+                        if self.latestStores.get(sbe.uops[0].prop) is not sbe:
                            uop.memRenamingBlocked = True
                      if self.uArchConfig.storeForwardFailCommit and self.canonicalAddr and key is not None:
                         self.findBlockingStore(uop, sbe)
@@ -844,9 +771,6 @@ class Renamer:
                            self.checkPiecesOfWideStore(uop, overlapOffset if (uop.storeBufferEntry is sbe) else None)
                         if isAppend and uop.forwardFails and (uop.storeBufferEntry is sbe):
                            uop.waitStore = sbe
-                           uop.failSerial = None
-                     if self.uArchConfig.storeForwardEarly and (uop.storeBufferEntry is not None) and (not isAppend):
-                        uop.forwardsEarly = forwardsEarly(uop.prop.instr, uop.storeBufferEntry.uops[0].prop.instr)
                      if self.uArchConfig.storeWriteBuffer and self.canonicalAddr and key is not None:
                         self.findStoresOfBytes(uop, sbe, isAppend)
 
@@ -893,9 +817,6 @@ class Renamer:
                         self.curInstrFoldedWidth[getCanonicalReg(op.reg)] = getRegSize(op.reg)
                         # the register has a new value (e.g., add r9, 1 changes the address of [rax+r9*4])
                         self.absValGen.setAbstractValueForCurInstr(getCanonicalReg(op.reg), uop.prop.instr)
-                        if self.uArchConfig.foldedFlagDelay:
-                           for flagOp in uop.prop.instr.outputFlagOperands:
-                              self.curInstrRndRenameDict[flagOp.flags] = RenameDictEntry(DelayedOperand(flagOp, entry.renamedOp, self.uArchConfig.foldedFlagDelay), False)
                         continue
                      if swapsRegisters(uop.prop.instr):
                         # XCHG on Zen 3: each register is ready when the other one was
@@ -906,9 +827,6 @@ class Renamer:
                         self.absValGen.setValueOfRegForCurInstr(getCanonicalReg(op.reg), other)
                         continue
                      self.curInstrRndRenameDict[getCanonicalReg(op.reg)] = RenameDictEntry(RenamedOperand(uop=uop, ready=-1), False)
-                  if self.uArchConfig.idiomWritesFlags and (uop.prop.instr.foldedInputReg is None):
-                     for op in uop.prop.instr.outputFlagOperands:
-                        self.curInstrRndRenameDict[op.flags] = RenameDictEntry(RenamedOperand(uop=uop, ready=-1), False)
 
             if uop.prop.isLastUopOfInstr or uop.prop.isRegMergeUop or isinstance(uop, StackSyncUop):
                for key in self.curInstrRndRenameDict:
@@ -953,31 +871,6 @@ class Renamer:
 
       return renamerUops
 
-   def narrowMovesOfFoldedValues(self, renamerUops):
-      # MicroArchConfig.foldedNarrowMoveExecutes: the moves with a 32-bit destination among the uops of this cycle whose source the renamer computed
-      moves = set()
-      folded = set(self.foldedWidth)
-      for fusedUop in renamerUops:
-         for uop in fusedUop.getUnfusedUops():
-            instr = uop.prop.instr
-            if isinstance(uop, StackSyncUop):
-               folded.discard('RSP') # the value comes from this uop
-               continue
-            if uop.prop.isRegMergeUop or (not uop.prop.isLastUopOfInstr):
-               continue
-            src = None if instr.macroFusedWithNextInstr else instr.foldedInputReg # (add + jnz is executed)
-            if instr.mayBeEliminated:
-               src = getCanonicalReg(instr.inputRegOperands[0].reg)
-               if (src in folded) and (getRegSize(instr.outputRegOperands[0].reg) == 32):
-                  moves.add(uop)
-                  src = None
-               elif src not in folded:
-                  src = None
-            for op in instr.outputRegOperands:
-               if src is not None: folded.add(getCanonicalReg(op.reg))
-               else: folded.discard(getCanonicalReg(op.reg))
-      return moves
-
    def getRenameDictKey(self, op):
       if isinstance(op, RegOperand):
          return getCanonicalReg(op.reg)
@@ -998,7 +891,6 @@ class Renamer:
       if distance // piece != (distance + nBytes - 1) // piece:
          uop.waitStore = store
          uop.forwardFails = True
-         uop.failSerial = None
          uop.memRenamingBlocked = True
 
    def recordAppendStore(self, operand, address, sbe):
@@ -1032,8 +924,8 @@ class Renamer:
 
    def findBlockingStore(self, uop, sbe):
       # MicroArchConfig.storeForwardFailCommit: sets uop.waitStore, uop.partialStore if the youngest store that wrote a byte of the load does not have all
-      # of them. sbe: the store that has the load's first byte. MicroArchConfig.storeForwardHiddenStores: also finds a store with all bytes that is hidden
-      # behind a narrower one
+      # of them. If it has all, and a younger, narrower store to the same address hides it, the load reads from it (measured). sbe: the store that has the
+      # load's first byte
       instr = uop.prop.instr
       terms, offset = self.canonicalAddr.getAddress(uop.prop.memAddr, instr, False)
       stores = self.canonicalStores.get(terms)
@@ -1045,7 +937,6 @@ class Renamer:
          d = (store.offset - offset) % M64
          return d if d < M64 // 2 else d - M64
       nearby = [stores[o] for o in ((offset + d) % M64 for d in range(-63, nBytes)) if o in stores]
-      hiddenStores = self.uArchConfig.storeForwardHiddenStores
       def isInCache(store):
          return (store.written is not None) and (store.written + self.uArchConfig.storeForwardFailCommit[0] <= self.reorderBuffer.clock)
       def youngest(first, before=None):
@@ -1058,7 +949,7 @@ class Renamer:
             while (store is not None) and ((best is None) or (store.seq > best.seq)):
                d = distance(store)
                if (d < nBytes) and (d + (store.width or 0) // 8 > first): # (one of unknown width has a byte if it begins behind the first one)
-                  if not (hiddenStores and (store is not latest) and isInCache(store)):
+                  if (store is latest) or (not isInCache(store)):
                      best = store
                   break
                store = store.replaced
@@ -1068,7 +959,7 @@ class Renamer:
          return
       d = distance(store)
       if (d <= 0) and (d + store.width // 8 >= nBytes):
-         if hiddenStores and (store is not stores[store.offset]) and ((sbe is None) or (store.seq > sbe.seq)):
+         if (store is not stores[store.offset]) and ((sbe is None) or (store.seq > sbe.seq)):
             uop.storeBufferEntry = store
             uop.forwardFails = False
             uop.memRenamingBlocked = True
@@ -1077,7 +968,6 @@ class Renamer:
          return # (a store of unknown width to the same address)
       uop.storeBufferEntry = store
       uop.forwardFails = True
-      uop.failSerial = None
       uop.memRenamingBlocked = True
       if (self.uArchConfig.storeForwardPartialDelay is not None) and (d == 0) and takesFirstBytesFromStore(instr.instrStr, store.width):
          uop.partialStore = store
@@ -1203,9 +1093,9 @@ class FrontEnd:
             self.findCacheableAddresses(cacheBlocksForFirstRound)
             # per-set uop-cache capacity (MicroArchConfig.DSBSets): a 64-byte block of the body goes to the set its block index selects
             # (counted from the body start; for a loop body without inner jumps this equals the address bits), its 6-uop entries count
-            # against DSBSetWays; in a set that needs more, only its first blocks (body order) up to DSBSetRetain entries stay cached
+            # against DSB_SET_WAYS; in a set that needs more, only its first blocks (body order) up to DSBSetRetain entries stay cached
             if self.uArchConfig.DSBSets is not None:
-               S, K = self.uArchConfig.DSBSets, self.uArchConfig.DSBSetWays
+               S, K = self.uArchConfig.DSBSets, DSB_SET_WAYS
                base = cacheBlocksForFirstRound[0][0].address // 64
                demand, members = {}, {}
                for cb in cacheBlocksForFirstRound:
@@ -1345,8 +1235,6 @@ class FrontEnd:
          elif self.uopSource == 'DSB':
             newInstrIUops = self.DSB.cycle()
             newUops = [u for _, u in newInstrIUops if u is not None]
-            if not self.DSB.lastEntry.MSUops:
-               self.MS.countDSBRead(len(newUops), self.DSB.readPastLoopBranch)
             # the check uses the last entry read from the DSB in this cycle (not the last uop: an entry can have no uop of its own, e.g.
             # a microcoded instruction, whose uops come from the MS, or an instruction without uops)
             entry = self.DSB.lastEntry
@@ -1498,6 +1386,7 @@ class FrontEnd:
          uop.instrI.stackSyncUops.append(lamUop)
 
 
+DSB_SET_WAYS = 6 # entries (of 6 uops) per set of the uop cache, see MicroArchConfig.DSBSets
 DSBEntry = namedtuple('DSBEntry', ['slot', 'instrI', 'uop', 'MSUops', 'requiresExtraEntry'])
 
 class DSB:
@@ -1506,13 +1395,11 @@ class DSB:
       self.DSBBlockQueue = deque()
       self.uArchConfig = uArchConfig
       self.lastEntry = None # the last entry read in the current cycle
-      self.readPastLoopBranch = False # whether the current cycle continued after the branch that closes the loop
       self.delayInPrevCycle = False
 
    def cycle(self):
       retList = []
       self.lastEntry = None
-      self.readPastLoopBranch = False
       DSBBlock = self.DSBBlockQueue[0]
       newDSBBlockStarted = (DSBBlock[0].slot == 0)
       secondDSBBlockLoaded = False
@@ -1538,11 +1425,6 @@ class DSB:
 
          if entry.requiresExtraEntry and (remainingSlots < 2):
             return retList
-
-         if (self.lastEntry is not None) and (self.lastEntry.instrI is not entry.instrI):
-            prevInstr = self.lastEntry.instrI.instr
-            if prevInstr.isLastDecodedInstr() and (prevInstr.isBranchInstr or prevInstr.macroFusedWithNextInstr):
-               self.readPastLoopBranch = True
 
          if entry.uop:
             retList.append((entry.instrI, entry.uop))
@@ -1589,12 +1471,6 @@ class MicrocodeSequencer:
       self.stalled = 0
       self.postStall = 0
       self.hasDelivered = False
-      self.isAfterMicrocode = False # whether there was a microcoded instruction before
-      # MicroArchConfig.microcodeAfterOddCycles: cycles since then in which the DSB was read, whether one of them continued after the loop branch, and
-      # number of uops in the last one
-      self.nDSBReads = 0
-      self.readPastLoopBranch = False
-      self.nUopsInLastRead = 0
 
    def cycle(self):
       uops = []
@@ -1622,24 +1498,11 @@ class MicrocodeSequencer:
          self.stalled += self.getExtraCycles(uops[0].getUnfusedUops()[0].instrI, prevUopSource)
 
    def getExtraCycles(self, instrI, prevUopSource):
-      # MicroArchConfig.microcodeExtraCycles, microcodeAfterOddCycles
-      n = 0
+      # MicroArchConfig.microcodeExtraCycles
       for prefix, afterDSB, afterMITE in self.uArchConfig.microcodeExtraCycles:
          if instrI.instr.instrStr.startswith(prefix):
-            n = afterDSB if (prevUopSource == 'DSB') else afterMITE
-            break
-      if (self.uArchConfig.microcodeAfterOddCycles and (prevUopSource == 'DSB') and self.isAfterMicrocode and (self.nDSBReads % 2 == 1)
-            and self.readPastLoopBranch and (self.nUopsInLastRead > 1)):
-         n += 1
-      self.isAfterMicrocode = True
-      self.nDSBReads = 0
-      self.readPastLoopBranch = False
-      return n
-
-   def countDSBRead(self, nUops, pastLoopBranch):
-      self.nDSBReads += 1
-      self.readPastLoopBranch |= pastLoopBranch
-      self.nUopsInLastRead = nUops
+            return afterDSB if (prevUopSource == 'DSB') else afterMITE
+      return 0
 
    def isBusy(self):
       return (len(self.uopQueue) > 0) or self.stalled
@@ -1760,12 +1623,11 @@ class ReorderBuffer:
       self.uArchConfig = uArchConfig
       self.writeBuffer = WriteBuffer(uArchConfig.storeWriteBuffer) if uArchConfig.storeWriteBuffer else None
       self.lastWrittenStore = (None, False) # and whether the next one may be written in the same cycle (MicroArchConfig.storeForwardFailCommit)
-      # register files (MicroArchConfig.vecRegFileSize, gprRegFileSize): registers allocated, and registers freed at a later cycle
-      self.regFiles = (uArchConfig.vecRegFileSize is not None) or (uArchConfig.gprRegFileSize is not None)
+      # vector register file (MicroArchConfig.vecRegFileSize): registers allocated, and registers freed at a later cycle
+      self.regFiles = (uArchConfig.vecRegFileSize is not None)
       self.nVecRegs = 0
-      self.nGPRRegs = 0
-      self.pendingFrees = [] # heap of (cycle from which the registers can be allocated, vector registers, general-purpose registers)
-      self.regKinds = {} # fused uop -> (vector registers, general-purpose registers)
+      self.pendingFrees = [] # heap of (cycle from which the registers can be allocated, number of registers)
+      self.regKinds = {} # fused uop -> number of registers
       # MicroArchConfig.vecRegMap: name -> [number of names of its physical register] (None: zero, which needs no register), and the registers that lose a
       # name when a fused uop retires
       self.vecRegOfName = {'XMM%d' % i: [1] for i in range(16)}
@@ -1794,12 +1656,9 @@ class ReorderBuffer:
       if self.regFiles:
          c = self.clock + 1 # the cycle in which the next uops would be issued
          while self.pendingFrees and self.pendingFrees[0][0] <= c:
-            _, v, g = heappop(self.pendingFrees)
+            _, v = heappop(self.pendingFrees)
             self.nVecRegs -= v
-            self.nGPRRegs -= g
-         if (self.uArchConfig.vecRegFileSize is not None) and (self.nVecRegs + w > self.uArchConfig.vecRegFileSize) and (not self.uArchConfig.vecRegMap):
-            return True
-         if (self.uArchConfig.gprRegFileSize is not None) and (self.nGPRRegs + w > self.uArchConfig.gprRegFileSize):
+         if (self.nVecRegs + w > self.uArchConfig.vecRegFileSize) and (not self.uArchConfig.vecRegMap):
             return True
       return False
 
@@ -1863,7 +1722,7 @@ class ReorderBuffer:
          reg[0] -= 1
          n += (reg[0] == 0)
       if n:
-         heappush(self.pendingFrees, (clock + 1 + self.uArchConfig.vecRegFreeDelay, n, 0))
+         heappush(self.pendingFrees, (clock + 1 + self.uArchConfig.vecRegFreeDelay, n))
 
    def memOpsFit(self, IDQ):
       # MicroArchConfig.loadBufferSize, storeBufferSize: whether the loads and stores of the next issueWidth uops fit
@@ -1911,11 +1770,9 @@ class ReorderBuffer:
             if self.uArchConfig.vecRegMap:
                self.releaseVecRegs(fusedUop, clock)
             if self.regFiles:
-               v, g = self.regKinds.pop(fusedUop, (0, 0))
+               v = self.regKinds.pop(fusedUop, 0)
                if v:
-                  heappush(self.pendingFrees, (clock + 1 + self.uArchConfig.vecRegFreeDelay, v, 0))
-               if g:
-                  heappush(self.pendingFrees, (clock + 1 + self.uArchConfig.gprRegFreeDelay, 0, g))
+                  heappush(self.pendingFrees, (clock + 1 + self.uArchConfig.vecRegFreeDelay, v))
          else:
             break
 
@@ -1924,7 +1781,7 @@ class ReorderBuffer:
       last, mayPair = self.lastWrittenStore
       if (last is None) or (clock > last.written):
          store.written = clock
-         mayPair = not self.uArchConfig.firstStoreWrittenAlone
+         mayPair = True
       elif (mayPair and (last.abstractAddress is not None) and (store.abstractAddress is not None) # (SFENCE, ENTER and OUT have a store uop without an address)
             and (not areInDifferentLines(last.abstractAddress, store.abstractAddress, self.uArchConfig))):
          store.written = last.written
@@ -1943,27 +1800,12 @@ class ReorderBuffer:
             self.nStores += s
          if self.uArchConfig.vecRegMap:
             self.renameVecRegs(fusedUop)
-         if self.regFiles:
-            v = g = 0
-            for uop in fusedUop.getUnfusedUops():
-               if uop.eliminated:
-                  continue
-               for op in uop.prop.outputOperands:
-                  r = getattr(op, 'reg', None)
-                  if r is None:
-                     continue
-                  if 'MM' in r:
-                     v = 1
-                  elif not r.startswith(('K', 'ST', 'TMM')) and r not in ('RFLAGS', 'RIP', 'MXCSR', 'X87CONTROL', 'X87STATUS', 'X87TAG'):
-                     g = 1
-            if (not v) and self.takesInternalVecReg(fusedUop):
-               v = 1
-            if self.uArchConfig.vecRegMap:
-               v = 0
-            if v or g:
-               self.regKinds[fusedUop] = (v, g)
+         if self.regFiles and (not self.uArchConfig.vecRegMap):
+            v = int(any(('MM' in (getattr(op, 'reg', None) or '')) for uop in fusedUop.getUnfusedUops() if not uop.eliminated for op in uop.prop.outputOperands)
+                    or self.takesInternalVecReg(fusedUop))
+            if v:
+               self.regKinds[fusedUop] = v
                self.nVecRegs += v
-               self.nGPRRegs += g
          for uop in fusedUop.getUnfusedUops():
             if (not uop.prop.possiblePorts) or uop.eliminated:
                uop.executed = clock
@@ -2067,8 +1909,6 @@ def isLoopBranchUop(prop):
    return (instr.isLastDecodedInstr() and (instr.isBranchInstr or instr.macroFusedWithNextInstr) and any((p is prop) for p in instr.UopPropertiesList))
 
 INT_DIVIDE_RE = re.compile(r'^I?DIV[ _]') # see MicroArchConfig.intDividerPort
-INT_DIVIDE_NARROW_RE = re.compile(r'[(, ](R8[lh]|[RM](8|16))[,)]')
-INT_DIVIDE_WIDTH_RE = re.compile(r'\([RM](8|16|32|64)')
 
 class Scheduler:
    def __init__(self, uArchConfig: MicroArchConfig):
@@ -2389,12 +2229,6 @@ class Scheduler:
 
          if self.isIntDivide(uop.prop):
             self.blockedResources['intDiv'] += uop.prop.divCycles
-            if self.uArchConfig.intDividerPortCyclesBySize:
-               width = INT_DIVIDE_WIDTH_RE.search(uop.prop.instr.instrStr).group(1)
-               self.blockedResources['port' + port] = 1 + self.uArchConfig.intDividerPortCyclesBySize[{'32': 1, '64': 2}.get(width, 0)]
-            else:
-               narrow = INT_DIVIDE_NARROW_RE.search(uop.prop.instr.instrStr)
-               self.blockedResources['port' + port] = 1 if narrow else self.uArchConfig.intDividerPortCycles
          else:
             self.blockedResources['div'] += uop.prop.divCycles
          splitPattern = uop.prop.instr.splitLoadPattern
@@ -2437,7 +2271,7 @@ class Scheduler:
 
    def processPendingUops(self, clock):
       for uop in sorted(self.pendingUops, key=attrgetter('idx')): # program order (iterating over the set itself would make the result depend on memory addresses)
-         finishTime = uop.dispatched + ((self.uArchConfig.storeDataFinish if uop.prop.isStoreDataUop else None) or 2)
+         finishTime = uop.dispatched + 2
          if uop.prop.isFirstUopOfInstr and (uop.prop.instr.TP is not None):
             finishTime = max(finishTime, uop.dispatched + uop.prop.instr.TP)
 
@@ -2612,8 +2446,6 @@ class Scheduler:
       # the queues of the items, or None if they do not all get one in this cycle
       openQueues = [{q for q in item.queues if self.queueCount[q] < size} for item in run]
       if not all(openQueues):
-         return None
-      if self.uArchConfig.gprToVecOnePerCycle and (sum(item.fusedUop.getUnfusedUops()[0].prop.instr.isGPRToVec for item in run) > 1):
          return None
       result = [None] * len(run)
       used = []
@@ -2846,11 +2678,6 @@ class Scheduler:
          r = renInpOp.getReadyCycle()
          if r is None:
             return None
-         if (self.uArchConfig.shaSrcBypassDelay and (renInpOp.uop is not None) and (not renInpOp.uop.prop.isLoadUop)
-               and uop.prop.instr.instrStr.startswith('SHA1RNDS4') and not renInpOp.uop.prop.instr.instrStr.startswith('SHA1RNDS4')):
-            inp = uop.prop.inputOperands[inpIdx]
-            if isinstance(inp, RegOperand) and all(getattr(o, 'reg', None) != inp.reg for o in uop.prop.outputOperands):
-               r += self.uArchConfig.shaSrcBypassDelay
          if (uop.foldedInputs is not None) and any(o is renInpOp for o in uop.foldedInputs):
             r += getFoldedInputDelay(uop.prop, self.uArchConfig)
          if self.uArchConfig.domainBypassDelay and (renInpOp.uop is not None) and (not renInpOp.uop.prop.isLoadUop) and (not uop.prop.isStoreDataUop):
@@ -2888,8 +2715,6 @@ class Scheduler:
             clusterDelay = self.uArchConfig.clusterBypassDelay * (2 if ROUND_RE.match(uop.prop.instr.instrStr) else 1)
          if vecCosts:
             cls = vecValueClass(renInpOp)
-            if (renInpOp.uop is None) and (vecInstrName(uop.prop.instr.instrStr) in self.uArchConfig.zeroLiveInOperands):
-               cls = 5
             if cls == 0:
                memReadyCycle = max(memReadyCycle, r)
                continue
@@ -2973,11 +2798,6 @@ def computeUopProperties(instructions: List[Instr], uArchConfig: MicroArchConfig
          else:
             nonMemPcs.extend([ports]*n)
 
-      if uArchConfig.intDividerPortCyclesBySize and instr.divCycles and INT_DIVIDE_RE.match(instr.instrStr) and ([uArchConfig.intDividerPort] in nonMemPcs):
-         # MicroArchConfig.intDividerPortCyclesBySize: the first uop gets the divider cycles
-         nonMemPcs.remove([uArchConfig.intDividerPort])
-         nonMemPcs.insert(0, [uArchConfig.intDividerPort])
-
       while len(storeDataPcs) > len(storeAddressPcs):
          if loadPcs:
             storeAddressPcs.append(loadPcs.pop())
@@ -3018,20 +2838,14 @@ def computeUopProperties(instructions: List[Instr], uArchConfig: MicroArchConfig
          if uArchConfig.vectorStoreForwardDelay:
             vecOut = [op.reg for op in instr.outputRegOperands if 'MM' in op.reg]
             if vecOut:
-               wide = any(r.startswith(('YMM', 'ZMM')) for r in vecOut) and (not uArchConfig.wideStoreForwardDelay)
+               wide = any(r.startswith(('YMM', 'ZMM')) for r in vecOut)
                loadUopProps[-1].forwardDelay += uArchConfig.vectorStoreForwardDelay[1 if wide else 0]
-         loadUopProps[-1].wideForwardDelay = uArchConfig.wideStoreForwardDelay
-         loadUopProps[-1].forwardFailDelay = uArchConfig.storeForwardFailDelay
          if uArchConfig.storeForwardFailCommit:
-            loadUopProps[-1].failCommit = (*uArchConfig.storeForwardFailCommit, uArchConfig.storeForwardFailLoads, uArchConfig.storeForwardPartialDelay)
-         if (uArchConfig.loadOpForwardDelay is not None) and nonMemPcs and (not instr.outputMemOperands):
-            loadUopProps[-1].forwardDelay = uArchConfig.loadOpForwardDelay
+            loadUopProps[-1].failCommit = (*uArchConfig.storeForwardFailCommit, uArchConfig.storeForwardPartialDelay)
          if instr.outputMemOperands:
             loadUopProps[-1].forwardDelay = uArchConfig.rmwForwardDelay
             if (len(nonMemPcs) == 1) and (not instr.memRenaming):
                loadUopProps[-1].forwardDelay += uArchConfig.simpleRMWForwardDelay
-            if (uArchConfig.rotateCarryRMWForwardDelay is not None) and ROTATE_CARRY_RMW_RE.match(instr.instrStr):
-               loadUopProps[-1].forwardDelay = uArchConfig.rotateCarryRMWForwardDelay
 
       for i, (stAPc, stDPc) in enumerate(zip(storeAddressPcs, storeDataPcs)):
          stAInputOperands = instr.memAddrOperands

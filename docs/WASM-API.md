@@ -228,9 +228,8 @@ nothing is computed or recorded.
 - `issue`: the issue slots of the steady-state window. The window runs from the cycle that issued the end of the first relevant
   round to the cycle that issued the end of the last one, over `iterations` rounds. `slots` gives, per iteration, the issued
   fused-domain uops and the lost slots (issue width − issued, per cycle) by the cause the simulation had: `frontEnd` (the IDQ
-  ran empty), `rob` (the reorder buffer was full, or something else that a uop holds until it retires: `R`, `L`, `T`, `V` and
-  `G` below), `rs` (the scheduler was full) and `other` (the next uop did not fit into
-  the cycle, a serializing instruction waited, or register merge uops were inserted). `issued` and `cause` list the cycles of
+  ran empty), `rob` (the reorder buffer was full, or something else that a uop holds until it retires: `R`, `L`, `T` and `V`
+  below), `rs` (the scheduler was full) and `other` (the next uop did not fit into the cycle, a serializing instruction waited, or register merge uops were inserted). `issued` and `cause` list the cycles of
   the window one by one (at most 4096, from cycle `first`). `cause` has one letter per cycle:
 
   | Letter | Why the cycle issued less than the full width | Counted in | CPUs |
@@ -241,7 +240,6 @@ nothing is computed or recorded.
   | `L` | the load buffer (`ZEN3`: the load queue) was full | `rob` | `ADL-P`, `ICX`, `ZEN3` |
   | `T` | the store buffer was full | `rob` | `ADL-P`, `ICX` |
   | `V` | no vector register was free | `rob` | `ZEN3`, `ADL-P`, `ICX`, `ADL-E` |
-  | `G` | no general-purpose register was free | `rob` | `ADL-P` |
   | `S` | the scheduler was full | `rs` | all |
   | `O` | other: the next uop did not fit, a serializing instruction, register merge uops | `other` | all |
 
@@ -267,13 +265,12 @@ nothing is computed or recorded.
   | `X` | the load before crosses a cache line |
   | `H` | the shift before takes 2 cycles |
   | `D` | the divider is busy |
-  | `I` | the divide before still occupies the port |
   | `B` | ALU3 took a uop that needs the branch unit too (`ZEN3`) |
   | `V` | the power limiter has stopped the core |
   | `G` | the register file has no read port left in the cycle |
   | `W` | the result would collide with another one on the port |
 
-  (`V` and `G` mean something else here than in `issue.cause`.)
+  (`V` means something else here than in `issue.cause`.)
 - `portData` comes from the table (uops.info); `uopList` holds the uops the model builds from it. The two differ for a few
   instructions (cpuid, `ret imm16`, in/out/ins, enter, wrmsr): uiCA pairs store-address and store-data uops and drops the
   rest, so `uopList` and the uop table have fewer uops than `portData` and the `Ports` limit, which uses `portData`.

@@ -6,27 +6,27 @@
   "scores": {
     "realloops3-dev ADL-P": {
       "loops": 719,
-      "within5": 615,
-      "within10": 698,
+      "within5": 614,
+      "within10": 697,
       "within20": 718,
-      "mape": 2.238966579637744,
-      "within10PerLibrary": 97.22791684059288
+      "mape": 2.268201254924049,
+      "within10PerLibrary": 97.11957447872942
     },
     "realloops3-dev ICX": {
       "loops": 825,
-      "within5": 686,
-      "within10": 788,
-      "within20": 817,
-      "mape": 2.8774255822448285,
-      "within10PerLibrary": 95.59302965552962
+      "within5": 683,
+      "within10": 790,
+      "within20": 818,
+      "mape": 2.879170610665076,
+      "within10PerLibrary": 95.78482859732858
     },
     "realloops3-dev ZEN3": {
       "loops": 791,
-      "within5": 574,
-      "within10": 702,
-      "within20": 772,
-      "mape": 4.307089253045015,
-      "within10PerLibrary": 88.20928680083607
+      "within5": 570,
+      "within10": 697,
+      "within20": 770,
+      "mape": 4.398869962085719,
+      "within10PerLibrary": 87.65618966323188
     }
   }
 }

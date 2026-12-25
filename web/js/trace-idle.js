@@ -17,7 +17,6 @@ export const HOLDS = Object.freeze({
   X: 'the load before crosses a cache line',
   H: 'the shift before takes 2 cycles',
   D: 'the divider is busy',
-  I: 'the divide before still occupies the port',
   B: 'ALU3 took a uop that needs both',
   V: 'the power limiter has stopped the core',
   G: 'the cycle has no register read left',

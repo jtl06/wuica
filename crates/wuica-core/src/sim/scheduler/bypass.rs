@@ -53,12 +53,12 @@ impl Sim<'_> {
             }
             let producer = self.ren_ops[r as usize].uop;
             if producer != NONE {
-                let (input, whole_uop) = self.bypass_delay(producer, u, i);
+                let (input, whole_uop) = self.bypass_delay(producer, u);
                 c += input;
                 uop_delay = uop_delay.max(whole_uop);
             }
             if let Some(costs) = &costs {
-                let class = self.vec_input_class(u, r);
+                let class = self.vec_value_class(r);
                 if class == vc::LOAD {
                     load_cycle = load_cycle.max(c + costs[class as usize]);
                     continue;
@@ -85,9 +85,9 @@ impl Sim<'_> {
         Some(op_ready_cycle)
     }
 
-    /// the delays of the value that input `i` of `consumer` gets from `producer`: of this input, and of the whole uop
+    /// the delays of a value that `consumer` gets from `producer`: of this input, and of the whole uop
     #[inline(always)]
-    fn bypass_delay(&self, producer: u32, consumer: u32, i: u32) -> (i64, Option<i64>) {
+    fn bypass_delay(&self, producer: u32, consumer: u32) -> (i64, Option<i64>) {
         let from = self.prep.props[self.uops[producer as usize].prop as usize].bypass.from;
         let reader = &self.prep.props[self.uops[consumer as usize].prop as usize];
         let (mut input, mut whole_uop) = (0, None);
@@ -99,7 +99,6 @@ impl Sim<'_> {
                 When::Always => true,
                 When::ProducerOnPort01 => self.is_on_port_0_or_1(producer),
                 When::ConsumerOnPort01 => self.is_on_port_0_or_1(consumer),
-                When::OnlyRead => reader.src_only_in & 1u32.checked_shl(i).unwrap_or(0) != 0,
             };
             if applies && row.whole_uop {
                 whole_uop = whole_uop.max(Some(row.cycles));
@@ -159,14 +158,6 @@ impl Sim<'_> {
         }
     }
 
-    /// vecBypassCosts: the class ([`vc`]) of the input `ren_op` of the uop `u`
-    #[inline(always)]
-    fn vec_input_class(&self, u: u32, ren_op: u32) -> u8 {
-        let ii = self.prep.props[self.uops[u as usize].prop as usize].instr as usize;
-        let zero_live_in = self.ren_ops[ren_op as usize].uop == NONE && self.prep.info[ii].zero_live_in;
-        if zero_live_in { vc::ZERO } else { self.vec_value_class(ren_op) }
-    }
-
     /// `SUop::folded_in`: how much later the uop gets its input `i`
     #[inline(never)]
     fn folded_delay(&self, u: u32, i: u32) -> i64 {
@@ -174,15 +165,7 @@ impl Sim<'_> {
         if uop.folded_in & 1u32.checked_shl(i).unwrap_or(0) == 0 {
             return 0;
         }
-        let prop = &self.prep.props[uop.prop as usize];
-        let key = self.prep.in_key_list[(prop.in_keys.0 + i) as usize].key;
-        if !self.prep.keys.info[key as usize].is_gpr {
-            self.cfg.folded_flag_delay
-        } else if prop.has(pf::STORE_DATA) {
-            self.cfg.folded_store_data_delay
-        } else {
-            self.cfg.folded_shift_delay
-        }
+        self.cfg.folded_shift_delay
     }
 
     /// the end of `Scheduler.getReadyForDispatchCycle`: the issue-to-dispatch delay

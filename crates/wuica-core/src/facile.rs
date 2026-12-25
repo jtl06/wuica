@@ -25,7 +25,6 @@
 use crate::canonical::{Address, CanonicalAddresses, MemOperand};
 use crate::config::UArchConfig;
 use crate::decoded::{DecodedInstr, MemAddr};
-use crate::mem_rename::RenameConditions;
 use crate::model::{Instr, InstrList, OpId, Operand};
 use crate::fasthash::{FastMap, LookupMap};
 use crate::sim::InitPolicy;
@@ -783,7 +782,8 @@ struct CanonicalWrites {
     /// memory output operand -> number of its latest store
     latest: Vec<u64>,
     n_stores: u64,
-    conditions: RenameConditions,
+    /// `memRenamingLatestStore`
+    renames_latest_only: bool,
 }
 
 /// A value of `canonicalWrites`: (instr, outOp, fastPtrChasing, curRound, number of the store)
@@ -828,7 +828,7 @@ impl CanonicalWrites {
             writes: LookupMap::default(),
             latest: vec![0; list.operands.len()],
             n_stores: 0,
-            conditions: RenameConditions::new(config),
+            renames_latest_only: config.mem_renaming_latest_store,
         })
     }
 
@@ -845,7 +845,7 @@ impl CanonicalWrites {
         let address = self.addresses.address(self.read_operands[op as usize] as usize);
         let Some(&write) = self.writes.get(&address) else { return Ok(None) };
         let load = &instrs.instrs[idx];
-        if load.mem_renaming && config.canonical_match_renamed {
+        if load.mem_renaming {
             let load_width = load.access_width().unwrap_or(0);
             let store_width = instrs.instrs[write.instr].renamable_store_width().unwrap_or(0);
             let width_renamed = match config.mem_renaming_widths.as_deref() {
@@ -854,9 +854,7 @@ impl CanonicalWrites {
             };
             if load_width <= store_width
                 && width_renamed
-                && self.conditions.load_form_allowed(load, mem_addr_of(&instrs.operands, op))
-                && self.conditions.store_form_allowed(mem_addr_of(&instrs.operands, write.out_op))
-                && self.conditions.order_allowed(self.latest[write.out_op as usize] == write.number, self.n_stores - write.number)
+                && (!self.renames_latest_only || self.latest[write.out_op as usize] == write.number)
             {
                 return Err(());
             }
@@ -1102,7 +1100,7 @@ fn build_latency_graph(instrs: &InstrList, config: &UArchConfig, init_policy: &s
     // whether a load can be looked up by its operands (`OpKey::Mem`), and find a store
     let loads = || instrs.instrs.iter().filter(|i| !i.input_mem_operands.is_empty());
     let compares_operands = match &canonical {
-        Some(_) => config.canonical_match_renamed && loads().any(|i| i.mem_renaming),
+        Some(_) => loads().any(|i| i.mem_renaming),
         None => loads().next().is_some() && instrs.instrs.iter().any(|i| !i.output_mem_operands.is_empty()),
     };
     let mut b = LatencyGraphBuilder {

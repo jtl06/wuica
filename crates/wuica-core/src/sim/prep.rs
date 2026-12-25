@@ -157,8 +157,6 @@ pub(crate) mod pf {
     pub const FOLD_SHIFT: u32 = 1 << 18;
     /// an output operand is a vector register (`'MM' in reg`): counts toward `vecRegFileSize` (see [`super::classes::reg_file_kind`])
     pub const WRITES_VEC: u32 = 1 << 19;
-    /// an output operand is a general-purpose register in the sense of `gprRegFileSize`
-    pub const WRITES_GPR: u32 = 1 << 20;
     /// `instr.instrStr.upper().startswith(('VFM', 'VFNM'))`: an FMA uop for `wbFmaOnly`
     pub const FMA: u32 = 1 << 21;
     /// a load or store with an address, if the renamer keeps [`super::super::store_search`] for it
@@ -178,10 +176,6 @@ pub(crate) mod pf {
     pub const FIRST_STORE_COMMIT: u32 = 1 << 28;
     /// `instr.isTakenBranchUopInstr` (see `secondTakenBranchPort`)
     pub const TAKEN_BRANCH: u32 = 1 << 29;
-    /// `storeForwardEarly`: a load for general-purpose registers without sign extension
-    pub const EARLY_FORWARD: u32 = 1 << 30;
-    /// `storeForwardEarly`: a plain load of an XMM register: early if the store did not write a vector register
-    pub const EARLY_FROM_GPR: u32 = 1 << 31;
     pub const STORE: u32 = STORE_ADDR | STORE_DATA;
 }
 
@@ -201,9 +195,6 @@ pub(crate) struct PropInfo {
     pub port_list: PortList,
     /// `Prep::in_key_list[in_keys.0 .. in_keys.0 + in_keys.1]`
     pub in_keys: (u32, u32),
-    /// bit i: input operand i is a register operand whose register is not the register of an output operand (the first 32
-    /// inputs; see `shaSrcBypassDelay`)
-    pub src_only_in: u32,
     /// `Prep::out_key_list[out_keys.0 .. out_keys.0 + out_keys.1]`
     pub out_keys: (u32, u32),
     /// index into `blockedResources` of `instr.TPKey`
@@ -211,10 +202,9 @@ pub(crate) struct PropInfo {
     /// `instr.TP` (if `FIRST_TP`)
     pub tp: f64,
     pub div_cycles: i64,
-    /// if not 0: the uop uses the integer divider (`intDividerPort`) and blocks its port for this number of cycles
-    pub int_div: i64,
+    /// whether the uop uses the integer divider (`intDividerPort`)
+    pub int_div: bool,
     pub forward_delay: i64,
-    pub forward_fail_delay: i64,
     /// `memAddr`: index into `Prep::mem_addrs` or NONE
     pub mem_addr: u32,
     /// `max(prop.latencies.values())`, or NO_WB if the dict is empty (`wbConflictPorts`); with `wbFirstResult` (and without
@@ -227,8 +217,7 @@ pub(crate) struct PropInfo {
     pub bypass: Rows,
     /// whether an input can have a bypass delay, by that table or by `vecBypassCosts`
     pub has_bypass: bool,
-    /// gets a value computed by the renamer `foldedShiftDelay` cycles later: the uops of shifts, rotates and `foldedDelayInstrs` that
-    /// neither load nor store
+    /// gets a value computed by the renamer `foldedShiftDelay` cycles later: the uops of shifts and rotates that neither load nor store
     pub fold_delay: bool,
     /// see `activityWindow`
     pub window_cost: [i64; 2],
@@ -338,14 +327,11 @@ pub(crate) struct InstrInfo {
     pub microcode_extra_cycles: (i64, i64),
     /// XCHG of two registers without a uop: they swap their renamed operands (XCHG of a register with itself keeps its dependency)
     pub swaps_names: bool,
-    /// the flags that the renamer writes for an instruction without a uop (KEY_NONE: none): `foldedFlagDelay` if it has a
-    /// `folded_input_reg`, else `idiomWritesFlags`
-    pub renamer_flags: [Key; 2],
     /// a widening multiply (`extraUops`), an instruction with FP micro-ops that reads no general-purpose register, or one with more ALU
     /// micro-ops than issue slots (BSF): its ALU micro-ops (other than those of ALU1) stand for result slots or for lost cycles and have no
     /// place in an integer queue (`queueBinding`)
     pub has_unqueued_uops: bool,
-    /// moves a general-purpose to a vector register (`gprToVecOnePerCycle`, `gprToVecNoFpEntry`)
+    /// moves a general-purpose to a vector register (`gprToVecNoFpEntry`)
     pub gpr_to_vec: bool,
     pub n_available_simple_decoders: Option<i64>,
     pub implicit_rsp_change: i64,
@@ -369,10 +355,6 @@ pub(crate) struct InstrInfo {
     /// keys of `inputRegOperands`: `Prep::in_reg_list[in_regs.0 .. in_regs.0 + in_regs.1]`
     pub in_regs: (u32, u32),
     pub folded_input_reg: Option<Key>,
-    /// MOV, MOVBE, PUSH or POP (`memRenamingFoldedOnlyMov`)
-    pub is_plain_mov: bool,
-    /// MOV or PUSH: a value of the renamer that it stores is still one (a MOVBE stores another value)
-    pub stores_plain: bool,
     /// `Instr::access_width`, `Instr::renamable_store_width`
     pub mem_width: Option<i64>,
     pub renamable_store_width: Option<i64>,
@@ -387,8 +369,6 @@ pub(crate) struct InstrInfo {
     pub vec_class: (u8, u8),
     /// has a vector destination
     pub vec_out: bool,
-    /// one of `zeroLiveInOperands`
-    pub zero_live_in: bool,
     /// the old value of the vector destination counts for `vecBypassCosts` (not for the variable blends of two uops)
     pub old_dest_counts: bool,
 }
@@ -485,7 +465,6 @@ impl Prep {
             renamed_from: NONE,
             forward_fails: false,
             partial_forward: false,
-            early_forward: false,
             older_store: NONE,
             queue: super::queue_binding::NO_QUEUE,
             lat_reduced_due_to_fast_ptr_chasing: false,
@@ -514,7 +493,7 @@ impl Prep {
         c
     }
 
-    /// [`Holds`] of a fused uop with the uops `uops`: a register of each kind that one of its uops that is not eliminated writes
+    /// [`Holds`] of a fused uop with the uops `uops`: a vector register that one of its uops that is not eliminated writes
     pub fn fused_holds(&self, uops: &[SUop]) -> Holds {
         let mut h = Holds::default();
         let mut n = 0;
@@ -533,7 +512,6 @@ impl Prep {
             load_part |= prop.has(pf::VEC_LOAD_PART);
             internal |= prop.has(pf::VEC_INTERNAL);
             h.vec |= prop.has(pf::WRITES_VEC) as u8;
-            h.gpr |= prop.has(pf::WRITES_GPR) as u8;
         }
         if load_part && n == 1 && self.split_load_allocates_reg || internal && self.internal_uop_allocates_reg {
             h.vec = 1;

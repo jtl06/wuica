@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Cases for crates/wuica/tests/model_r14.rs: the parameters of model round 14 (aesBypassDelay, shaSrcBypassDelay,
-regLatencyOverrides, DSBSets with DSBSetWays and DSBSetRetain, and schedulerQueues in ICX), run by the reference with the parameters
+"""Cases for crates/wuica/tests/model_r14.rs: the parameters of model round 14 (aesBypassDelay,
+regLatencyOverrides, DSBSets with DSBSetRetain, and schedulerQueues in ICX), run by the reference with the parameters
 set, each case in a new process.
 
 Usage: gen_model_r14_cases.py UICA_DIR EXTRA_OBJ_DIR OUT_DIR
@@ -33,23 +33,20 @@ CASES = [
    ('aes', 'ZEN3', {'aesBypassDelay': 1}, 'x_r14_aes_vex', [{}]),
    # (0 is ICX's own value since vecBypassCosts, round 17)
    ('icx-aes3', 'ICX', {'aesBypassDelay': 3}, 'x_r14_aes', [{}]),
-   ('sha', 'ICL', {'shaSrcBypassDelay': 2}, 'x_r14_sha', [{}]),
-   # (not on ADL-P: the limit of sharedThroughputKeys, round 17, hides the delay)
-   ('icx-nosha', 'ICX', {'shaSrcBypassDelay': 0}, 'x_r14_sha', [{}]),
    ('lat', 'ICL', {'regLatencyOverrides': SHA_LAT}, 'x_r14_sha', [{}]),
    ('lat', 'ZEN3', {'regLatencyOverrides': [['SHA1RNDS4 (XMM, XMM, I8)', 9]]}, 'x_r14_sha', [{}]),
    ('icx-nolat', 'ICX', {'regLatencyOverrides': []}, 'x_r14_sha', [{}]),
    ('lat-aes', 'SKL', {'regLatencyOverrides': [['AESENC (XMM, XMM)', 7], ['PXOR (XMM, XMM)', 3]]}, 'x_r14_aes', [{}]),
-   ('sets', 'SKL', {'DSBSets': 2, 'DSBSetWays': 5, 'DSBSetRetain': 3}, 'asm:lines6', [{}, {'alignmentOffset': 20}]),
-   ('sets', 'ICL', {'DSBSets': 3, 'DSBSetWays': 4, 'DSBSetRetain': 3}, 'asm:lines6', [{}, {'alignmentOffset': 50}]),
-   ('sets', 'HSW', {'DSBSets': 1, 'DSBSetWays': 6, 'DSBSetRetain': 6}, 'asm:lines6', [{}]),
+   ('sets', 'SKL', {'DSBSets': 2, 'DSBSetRetain': 3}, 'asm:lines6', [{}, {'alignmentOffset': 20}]),
+   ('sets', 'ICL', {'DSBSets': 3, 'DSBSetRetain': 3}, 'asm:lines6', [{}, {'alignmentOffset': 50}]),
+   ('sets', 'HSW', {'DSBSets': 1, 'DSBSetRetain': 6}, 'asm:lines6', [{}]),
    # (ADL-P's loop stream detector takes a body of six lines, and the rule is for bodies that run from the uop cache)
-   ('sets', 'ADL-P', {'DSBSets': 64, 'DSBSetWays': 6, 'DSBSetRetain': 4}, 'asm:big3', [{}]),
+   ('sets', 'ADL-P', {'DSBSets': 64, 'DSBSetRetain': 4}, 'asm:big3', [{}]),
    ('icx-nosets', 'ICX', {'DSBSets': None}, 'asm:big2', [{}]),
    ('icx-nosets', 'ICX', {'DSBSets': None}, 'asm:big3', [{}, {'alignmentOffset': 40}]),
    ('icx-nosets', 'ICX', {'DSBSets': None}, 'asm:big5', [{}]),
    ('icx-retain6', 'ICX', {'DSBSetRetain': 6}, 'asm:big2', [{}]),
-   ('icx-sets32', 'ICX', {'DSBSets': 32, 'DSBSetWays': 12}, 'asm:big5', [{}]),
+   ('icx-sets32', 'ICX', {'DSBSets': 32}, 'asm:big5', [{}]),
    ('icx-noqueues', 'ICX', {'schedulerQueues': []}, 'x_r12_queue', [{}, {'initPolicy': 'same'}]),
    ('icx-queues60', 'ICX', {'schedulerQueues': [['0156', 60], ['2378', 30], ['49', 20]]}, 'x_r12_queue', [{}]),
 ]
@@ -112,8 +109,8 @@ SHA = [
    ('sha256', ['sha256rnds2 xmm1, xmm2', 'paddd xmm0, xmm1', 'sha256msg1 xmm2, xmm0']),   # other SHA instructions: not in the rule
    ('vsha_feed', ['vpaddd xmm1, xmm0, xmm14', 'sha1rnds4 xmm0, xmm1, 3']),
 ]
-SHA_PARAMS = [('sha', 'ICX', {}), ('sha-3', 'ICX', {'shaSrcBypassDelay': 3}), ('sha-neg', 'ICX', {'shaSrcBypassDelay': -1}),
-              ('sha-only', 'ICX', {'regLatencyOverrides': []}), ('sha', 'ADL-P', {'shaSrcBypassDelay': 2}),
+SHA_PARAMS = [('sha', 'ICX', {}),
+              ('sha-only', 'ICX', {'regLatencyOverrides': []}), ('sha', 'ADL-P', {}),
               ('lat-7', 'ICX', {'regLatencyOverrides': [['SHA1RNDS4 (XMM, XMM, I8)', 7]]}),
               ('lat-dup', 'ICX', {'regLatencyOverrides': [['SHA1RNDS4 (XMM, XMM, I8)', 3], ['SHA1RNDS4 (XMM, XMM, I8)', 8]]}),
               ('lat-mem', 'ICX', {'regLatencyOverrides': [['SHA1RNDS4 (XMM, M128, I8)', 9]]}),
@@ -165,15 +162,14 @@ SETS = [
 ]
 
 
-def sets(s, k, r):
-   return {'DSBSets': s, 'DSBSetWays': k, 'DSBSetRetain': r}
+def sets(s, r):
+   return {'DSBSets': s, 'DSBSetRetain': r}
 
 
-SETS_PARAMS = ([('sets-%d-%d-%d' % (s, k, r), 'ICX', sets(s, k, r)) for s, k, r in
-                [(1, 6, 4), (1, 12, 6), (1, 11, 6), (2, 6, 4), (2, 6, 3), (2, 6, 6), (2, 5, 2), (2, 7, 0), (3, 6, 4), (3, 3, 3), (4, 6, 4),
-                 (4, 3, 2), (4, 4, 3), (-2, 6, 4), (2, 6, -1), (2, 6, 100), (2, 0, 0), (5, 2, 1), (64, 6, 4)]]
-               + [('sets-skl-2-6-4', 'SKL', sets(2, 6, 4)), ('sets-skl-3-5-3', 'SKL', sets(3, 5, 3)), ('sets-icl-2-6-4', 'ICL', sets(2, 6, 4)),
-                  ('sets-hsw-1-8-5', 'HSW', sets(1, 8, 5)), ('sets-adl-2-6-3', 'ADL-P', sets(2, 6, 3)), ('sets-zen3', 'ZEN3', sets(2, 6, 4))])
+SETS_PARAMS = ([('sets-%d-%d' % (s, r), 'ICX', sets(s, r)) for s, r in
+                [(1, 4), (1, 6), (2, 4), (2, 3), (2, 6), (2, 2), (2, 0), (3, 4), (3, 3), (4, 4), (-2, 4), (2, -1), (2, 100), (5, 1), (64, 4)]]
+               + [('sets-skl-2-4', 'SKL', sets(2, 4)), ('sets-skl-3-3', 'SKL', sets(3, 3)), ('sets-icl-2-4', 'ICL', sets(2, 4)),
+                  ('sets-hsw-1-5', 'HSW', sets(1, 5)), ('sets-adl-2-3', 'ADL-P', sets(2, 3)), ('sets-zen3', 'ZEN3', sets(2, 4))])
 SETS_OPTIONS = [{}, {'alignmentOffset': 24}]
 
 

@@ -9,7 +9,7 @@
 //! | `getInstructions`: the loop over the code, macro-fusion, JCC erratum | `instr_builder/get_instructions.rs` |
 //! | the loop body for an instruction that is in the table: `uops`, `portData`, `latData`, ... | `instr_builder/known_instr.rs` |
 //! | in this loop body: the operands and `latencies` | `instr_builder/instr_operands.rs` |
-//! | the rules after the loop: load and store lines, narrow stores, taken branches | `instr_builder/block_rules.rs` |
+//! | the rules after the loop: load lines and banks, taken branches | `instr_builder/block_rules.rs` |
 //! | what these need to know about addresses: `lineAndOffset`, `registerVersions`, `loadBanks`, `splitLoadPatterns` | `instr_builder/addresses.rs` |
 //! | `adjustLatenciesAndAddMergeUops` | this file |
 //! | `computeUopProperties` | `instr_builder/uop_properties.rs` |
@@ -34,7 +34,7 @@ use crate::config::{UArch, UArchConfig};
 use crate::data::ArchData;
 use crate::decoded::{DecodedInstr, MemAddr};
 use crate::model::{Instr, InstrList, OpId, Operand};
-use crate::x64::{canonical_reg_cow, gp_reg_index, is_high8_reg, reg_size};
+use crate::x64::{gp_reg_index, is_high8_reg, reg_size};
 
 /// Builds the instruction objects for decoded code: `getInstructions`, `adjustLatenciesAndAddMergeUops` and
 /// `computeUopProperties`. `data` must be the instruction table of `config` (`config.name`).
@@ -90,9 +90,6 @@ pub fn try_build_instructions(
         InstrList { operands, instrs } = list;
     }
     adjust_latencies_and_add_merge_uops(&mut instrs, &mut operands, config);
-    if !config.div_carried_remainder.is_empty() {
-        lengthen_divisions_with_carried_remainder(&mut instrs, &operands, config);
-    }
     compute_uop_properties(&mut instrs, &mut operands, config);
     Ok(InstrList { operands, instrs })
 }
@@ -110,38 +107,6 @@ impl Settings<'_> {
     /// `''.join(ALUPorts[uArchConfig.name])`
     fn alu_ports(&self) -> String {
         self.uarch.alu_ports[&self.config.name].concat()
-    }
-}
-
-/// `divCarriedRemainder`
-fn lengthen_divisions_with_carried_remainder(instrs: &mut [Instr], operands: &[Operand], config: &UArchConfig) {
-    let reg = |op: &OpId| match operands.get(*op as usize) {
-        Some(Operand::Reg { reg, .. }) => Some(canonical_reg_cow(reg).to_string()),
-        _ => None,
-    };
-    // the entry of the parameter whose forms an instruction has
-    let entry = |i: &Instr| config.div_carried_remainder.iter().position(|e| e.0.iter().any(|p| i.instr_str.starts_with(p.as_str())));
-    let is_copy = |i: &Instr| i.instr_str.starts_with("MOV") && (i.instr_str.ends_with("(R64, R64)") || i.instr_str.ends_with("(R32, R32)"));
-    let n = instrs.len();
-    let changes: Vec<_> = (0..n)
-        .filter_map(|i| {
-            let e = entry(&instrs[i])?;
-            // the instruction that computed RDX: the last writer before this instruction (the code is a loop), through register copies
-            let (mut at, mut r) = (i, "RDX".to_string());
-            for _ in 0..=n {
-                at = (1..=n).map(|d| (at + n - d) % n).find(|&j| instrs[j].output_reg_operands.iter().any(|op| reg(op).as_ref() == Some(&r)))?;
-                if !is_copy(&instrs[at]) {
-                    break;
-                }
-                r = instrs[at].input_reg_operands.first().and_then(reg)?;
-            }
-            (entry(&instrs[at]) == Some(e) && r == "RDX").then_some((i, e))
-        })
-        .collect();
-    for (i, e) in changes {
-        let (_, latency, cycles) = config.div_carried_remainder[e];
-        instrs[i].latencies.iter_mut().for_each(|l| l.2 += latency);
-        instrs[i].div_cycles = cycles;
     }
 }
 

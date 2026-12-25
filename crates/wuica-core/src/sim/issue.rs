@@ -4,8 +4,8 @@
 //!
 //! The cause of a cycle with fewer than `issueWidth` issued uops, in the order in which the simulation checks it:
 //! - `R`: the reorder buffer was full (`ReorderBuffer.isFull`: nothing is issued); `ReorderBuffer.isFull` for another reason: `T`, the
-//!   store buffer was full (`storeBufferSize`); `L`, the load buffer (`loadBufferSize`); `V`, `G`, no free vector or general-purpose
-//!   register (`vecRegFileSize`, `gprRegFileSize`);
+//!   store buffer was full (`storeBufferSize`); `L`, the load buffer (`loadBufferSize`); `V`, no free vector register
+//!   (`vecRegFileSize`);
 //! - `S`: the scheduler (reservation station) was full (`Scheduler.isFull`: nothing is issued);
 //! - `L`: the load queue was full (`loadQueueSize`: nothing is issued);
 //! - `F`: the front end did not deliver enough: the IDQ ran empty;
@@ -22,7 +22,6 @@ pub const ROB_FULL: u8 = b'R';
 pub const STORES_FULL: u8 = b'T';
 pub const LOADS_FULL: u8 = b'L';
 pub const NO_VEC_REG: u8 = b'V';
-pub const NO_GPR: u8 = b'G';
 pub const RS_FULL: u8 = b'S';
 pub const FRONT_END: u8 = b'F';
 pub const OTHER: u8 = b'O';
@@ -81,8 +80,6 @@ impl Sim<'_> {
             STORES_FULL
         } else if cfg.load_buffer_size.is_some_and(|n| r.n_loads + next().map(|c| c.loads as i64).sum::<i64>() > n) {
             LOADS_FULL
-        } else if cfg.gpr_reg_file_size.is_some_and(|n| r.n_gpr + w > n) {
-            NO_GPR
         } else {
             NO_VEC_REG
         }

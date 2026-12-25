@@ -1,7 +1,7 @@
 """The deliberate breaks of the second and third wave of round 17 and of the decided rules: name -> (file, old, new, what it changes)."""
 CORE = 'crates/wuica-core/src/'
 SIM = CORE + 'sim/'
-BUILD, MODEL, X64, COMMIT, MEMREN = CORE + 'instr_builder.rs', CORE + 'model.rs', CORE + 'x64.rs', CORE + 'store_commit.rs', CORE + 'mem_rename.rs'
+BUILD, MODEL, X64, COMMIT = CORE + 'instr_builder.rs', CORE + 'model.rs', CORE + 'x64.rs', CORE + 'store_commit.rs'
 GET_INSTRS, KNOWN_INSTR, BLOCK_RULES, ADDRESSES, UOP_PROPS = CORE + 'instr_builder/get_instructions.rs', CORE + 'instr_builder/known_instr.rs', CORE + 'instr_builder/block_rules.rs', CORE + 'instr_builder/addresses.rs', CORE + 'instr_builder/uop_properties.rs'
 PREP, FRONT, REN, SCHED, MOD, OPC = SIM + 'prep.rs', SIM + 'frontend.rs', SIM + 'renamer.rs', SIM + 'scheduler.rs', SIM + 'mod.rs', SIM + 'op_cache.rs'
 QUEUE, BUFFER, SEARCH = SIM + 'queue_binding.rs', SIM + 'write_buffer.rs', SIM + 'store_search.rs'
@@ -25,7 +25,7 @@ BREAKS = {
  'A14-loadqueue-group': (REN, 'if cycles > 0 || microcoded || (own_cycles > 0 && i > 0) {\n                        break;', 'if false {\n                        break;', 'the next group goes past a microcoded instruction'),
  'A15-loadqueue-merge': (REN, '(prop.has(pf::FIRST_MERGE) && (i > 0 || self.rn.last_reg_merge_issued != l.first_uop))', 'false', 'the next group goes past a merge uop'),
  'A16-loadqueue-serial': (REN, '|| (prop.has(pf::FIRST_SERIALIZING) && !self.rob_is_executed(self.regs.clock))\n                || !self.add_to_group', '|| !self.add_to_group', 'the next group goes past a serializing instruction'),
- # microcodeDispatch, microcodeAlone, aluSlotMicrocodeCovers
+ # microcodeDispatch, microcodeAlone
  'M1-after': (REN, '|| microcoded || (cycles > 0 && !renamer_uops.is_empty())', '|| (cycles > 0 && !renamer_uops.is_empty())', 'the next instruction joins the group of a microcoded one'),
  'M2-before': (REN, '|| microcoded || (cycles > 0 && !renamer_uops.is_empty())', '|| microcoded', 'a microcoded instruction joins a group'),
  'M3-cycles': (REN, 'self.rn.microcode_cycles = cycles;', 'self.rn.microcode_cycles = cycles.min(1);', 'every microcoded instruction has one cycle'),
@@ -35,17 +35,7 @@ BREAKS = {
  'M7-alone-off': (PREP_INSTR, 'config.microcode_alone && n >', 'false && n >', 'microcodeAlone does nothing'),
  'M8-frontend': (FRONT, 'microcode_dispatch.0 > 0 {\n                break; // it ends', 'microcode_dispatch.0 > 99 {\n                break; // it ends', 'the op cache delivers such an instruction as other microcode'),
  'M9-opcache': (OPC, 'microcode_dispatch.0 == 0 && c.microcode_ops != 0', 'microcode_dispatch.0 >= 0 && c.microcode_ops != 0', 'the same in a loop that misses the op cache'),
- 'M10-covers-one': (BLOCK_RULES, 'filter(|&c| c > 1).sum()', 'filter(|&c| c > 0).sum()', 'aluSlotMicrocodeCovers: an instruction with one cycle covers too'),
- 'M11-covers-count': (BLOCK_RULES, 'filter(|&c| c > 1).sum()', 'filter(|&c| c > 1).count() as i64', 'aluSlotMicrocodeCovers: one slot per instruction'),
- 'M12-covers-off': (BLOCK_RULES, 'if config.alu_slot_microcode_covers {', 'if false && config.alu_slot_microcode_covers {', 'aluSlotMicrocodeCovers does nothing'),
- 'M13-covers-high': (BLOCK_RULES, 'dict.iter_mut().filter(|(pc, _)| pc == "abcd").for_each(|(_, n)| *n = 1);', '', 'aluSlotMicrocodeCovers: the other extra uops stay'),
- # divCarriedRemainder
- 'D1-other': (BUILD, '(entry(&instrs[at]) == Some(e) && r == "RDX")', '(entry(&instrs[at]).is_some() && r == "RDX")', 'a division of another size carries the remainder too'),
- 'D2-quotient': (BUILD, '(entry(&instrs[at]) == Some(e) && r == "RDX")', '(entry(&instrs[at]) == Some(e))', 'the quotient counts as a remainder'),
- 'D3-copy': (BUILD, 'if !is_copy(&instrs[at]) {', 'if true {', 'a copied remainder does not count'),
- 'D4-latency': (BUILD, 'l.2 += latency', 'l.2 += 0 * latency', 'the latency stays'),
- 'D5-cycles': (BUILD, 'instrs[i].div_cycles = cycles;', 'let _ = cycles;', 'the divider cycles stay'),
- # fpSchedulers, gprToVecNoFpEntry, vecRegMap, vecRegFreeDelay, noStackSyncUops, idiomWritesFlags, storeDataFinish, wbFirstResult
+ # fpSchedulers, gprToVecNoFpEntry, vecRegMap, vecRegFreeDelay, noStackSyncUops, wbFirstResult
  'F1-parity': (SCHED, 'self.fp_eligible(u, dispatch_slot as usize & 1)', 'self.fp_eligible(u, 0)', 'every FP uop goes to the first scheduler'),
  'F2-room': (SCHED, '< self.cfg.fp_schedulers[q].1 - self.cfg.issue_width', '< self.cfg.fp_schedulers[q].1', 'no room is kept for a group'),
  'F3-queue-order': (SCHED, 'if self.sched.fp_non_scheduling_queue.is_empty()\n                        && self', 'if self', 'uops overtake the non-scheduling queue'),
@@ -60,13 +50,8 @@ BREAKS = {
  'F13-map-idiom': (KNOWN_INSTR, 'd.mem_operands.is_empty() && sources.all(|r| r == first)', 'sources.all(|r| r == first)', 'a zero idiom with a memory operand'),
  'F14-free-delay': (FRONT, 'clock + 1 + self.cfg.vec_reg_free_delay, n_vec', 'clock + 1, n_vec', 'no vecRegFreeDelay'),
  'F15-stack-sync': (FRONT, '|| self.cfg.no_stack_sync_uops {', '{', 'noStackSyncUops does nothing'),
- 'F16-idiom-flags': (PREP_INSTR, '!folded && config.idiom_writes_flags && instr.uops == 0', 'false', 'idiomWritesFlags does nothing'),
- 'F17-idiom-folded': (PREP_INSTR, 'folded && config.folded_flag_delay != 0 ||', 'false ||', 'the flags of a folded addition stay with their old writer'),
- 'F18-store-finish': (SCHED, 'if let (Some(n), false) = (self.cfg.store_data_finish, is_store_addr) {', 'if let (Some(n), true) = (self.cfg.store_data_finish, is_store_addr) {', 'storeDataFinish does nothing'),
  'F19-first-result': (PREP_UOPS, 'if config.wb_first_result && !config.wb_gpr_only { lats()', 'if false && !config.wb_gpr_only { lats()', 'wbFirstResult (all results): the last result counts'),
  'F20-first-gpr': (PREP_UOPS, 'if config.wb_first_result { a.min(b) } else { a.max(b) }', 'a.max(b)', 'wbFirstResult (general-purpose results): the last one counts'),
- 'F21-wide-forward': (MOD, 'if sb.width == Some(256) {', 'if sb.width >= Some(128) {', 'wideStoreForwardDelay: for 128-bit stores too'),
- 'F22-wide-load': (UOP_PROPS, 'usize::from(wide && config.wide_store_forward_delay == 0)', 'usize::from(wide)', 'wideStoreForwardDelay: the wide load is late too'),
  # storeForwardAppend
  'P1-off': (SEARCH, 'if !self.appends[operand] {', 'if true || !self.appends[operand] {', 'no load reads the last store of its stream'),
  'P2-beside': (SEARCH, 'completes && !last.is_some_and(beside)', 'completes', 'a store beside it does not matter'),
@@ -77,7 +62,6 @@ BREAKS = {
  'P7-wider': (SEARCH, 'after && bytes[l] != 0 && bytes[s] > bytes[l]', 'after && bytes[l] != 0 && bytes[s] >= bytes[l]', 'a store as wide as the load'),
  'P8-position': (SEARCH, 'reach[r] & start_loaded & 1 << r', 'reach[r] & 1 << r', 'a counter is a position too'),
  'P9-again': (SEARCH, '                *latest = None;\n', '', 'a load is completed by several stores'),
- 'P10-early': (REN, 'early && !appended', 'early', 'storeForwardEarly for an appending load'),
  # storeCommitBlocksLoads
  'C1-off': (COMMIT, 'if self.blocks_loads && (', 'if false && (', 'no cycle without loads'),
  'C2-stream': (COMMIT, '(self.known[key.0 as usize] || stream != previous_stream)', 'self.known[key.0 as usize]', 'the runs of another stream do not count'),
@@ -97,7 +81,7 @@ BREAKS = {
  'W10-retires': (MOD, 'self.rn.failed_loads[load].retires_early = -1;', 'self.rn.failed_loads[load].retires_early = 0;', 'the load retires when its value is there'),
  'W11-sources': (REN, 'if sb.replaced != NONE && stores.len() < 256 {', 'if false {', 'the stores before to the same address'),
  'W12-vector': (MOD, 'retires_early = extra - 1;', 'retires_early = -1;', 'the vector load retires later'),
- # queueBinding, gprToVecOnePerCycle
+ # queueBinding
  'Q1-lag': (QUEUE, '(clock - lag) as usize % 8', '(clock - 0 * lag - 1) as usize % 8', 'the choice sees the counts of the last cycle'),
  'Q2-size': (QUEUE, '(size - c).max(0)).sum::<i64>() < cfg.issue_width)', '(size - c).max(0)).sum::<i64>() < 1)', 'no room is kept for a group'),
  'Q3-waiting': (QUEUE, 'if self.items.len() as i64 > cfg', 'if self.items.len() as i64 > 1 + cfg', 'one more micro-op waits before the renamer stops'),
@@ -105,7 +89,6 @@ BREAKS = {
  'Q5-rmw': (QUEUE, 'if l.kind.mask & b.agu_queues != 0 {', 'if false {', 'the operation of a read-modify-write goes to any queue'),
  'Q6-entry': (QUEUE, 'if p.part == Part::Alu || !self.can_run_at_once(clock, u) {', 'if true {', 'the address part always has an entry'),
  'Q7-branch': (QUEUE, 'items[free.remove(j)].queue = 3;\n            branch_unit_used = true;', 'items[free.remove(j)].queue = 3;', 'a second branch in the cycle of a fifth micro-op'),
- 'Q8-tovec': (QUEUE, 'if n_to_vec > 1 {', 'if n_to_vec > 9 {', 'gprToVecOnePerCycle does nothing'),
  'Q9-unqueued': (QUEUE, 'let counts = |p: &PropInfo| p.has(pf::HAS_PORTS) && !prep.is_unqueued(p, agu_mask);', 'let counts = |p: &PropInfo| p.has(pf::HAS_PORTS);', 'uops that stand for lost slots take a place'),
  'Q10-store': (QUEUE, 'if store && k.mask == 0 {', 'if false && k.mask == 0 {', 'store data take no place'),
  'Q11-alu3': (QUEUE, 'if self.props[prop as usize].takes_branch_unit { self.branch_unit } else { 0 }', '0', 'ALU3 and the branch unit together'),
@@ -134,7 +117,7 @@ BREAKS = {
  'B8-retire': (FRONT, 'let executed_before = (clock - self.cfg.retire_delay) as f64;', 'let executed_before = clock as f64;', 'no retireDelay'),
  'B9-retire-write': (FRONT, 'self.write_store(clock - self.cfg.retire_delay, sbe);', 'self.write_store(clock, sbe);', 'retireDelay: the store is written that much later'),
  'B10-retire-serial': (FRONT, 'self.rob.is_empty()\n            || self.cfg.retire_delay != 0', 'self.rob.is_empty()\n            || false', 'retireDelay holds up a serializing instruction'),
- # wbFlags, wbNoLoopBranch, vecBypassCosts, zeroLiveInOperands, clusterBypassDelay
+ # wbFlags, wbNoLoopBranch, vecBypassCosts, clusterBypassDelay
  'V1-flags': (PREP_UOPS, 'config.wb_flags && flag(o)', 'false && flag(o)', 'wbFlags does nothing'),
  'V2-loop': (PREP_UOPS, 'config.wb_no_loop_branch && closes_loop(instr)', 'false', 'wbNoLoopBranch does nothing'),
  'V3-loop-all': (PREP_UOPS, 'config.wb_no_loop_branch && closes_loop(instr)', 'config.wb_no_loop_branch && instr.is_branch_instr', 'wbNoLoopBranch: all branches'),
@@ -143,28 +126,19 @@ BREAKS = {
  'V6-gpr': (SCHED_BYPASS, 'if k.is_pseudo || !self.prep.keys.info[k.key as usize].is_gpr {', 'if true {', 'vecBypassCosts: a general-purpose register has a bypass'),
  'V7-fma': (SCHED_BYPASS, 'if class == vc::FMA || class == vc::AES {\n                        c -= 1;', 'if false {\n                        c -= 1;', 'vecBypassCosts: the values of the multipliers are not earlier'),
  'V8-old-dest': (SCHED_BYPASS, 'if self.uops[u as usize].old_dest != NONE {', 'if false {', 'vecBypassCosts: the old value of the destination'),
- 'V9-zero-live-in': (SCHED_BYPASS, 'if zero_live_in { vc::ZERO } else', 'if false && zero_live_in { vc::ZERO } else', 'zeroLiveInOperands does nothing'),
  'V10-cluster-off': (BYPASS_TABLE, 'let c = cfg.cluster_bypass_delay;', 'let c = 0 * cfg.cluster_bypass_delay;', 'clusterBypassDelay does nothing'),
  'V11-cluster-round': (BYPASS_TABLE, '(any(ROUND), 2 * c)', '(any(ROUND), c)', 'clusterBypassDelay: a rounding waits as long as the others'),
  'V12-cluster-back': (BYPASS_TABLE, '            t.push(Row::new(any(INT_SIMPLE), to, c).whole_uop(true));\n', '', 'clusterBypassDelay: not from an integer unit to a multiplier'),
  'V13-cluster-port': (BYPASS_TABLE, '.when(When::ProducerOnPort01)', '', 'clusterBypassDelay: from port 5 too'),
- # movzxLow4NotEliminated, foldedNarrowMoveExecutes, fusedCompareNotUnlaminated, renamerImmediateLimit
+ # movzxLow4NotEliminated, fusedCompareNotUnlaminated
  'E1-low4': (KNOWN_INSTR, '(movzx_special_case && config.movzx_low4_not_eliminated)', '(false && config.movzx_low4_not_eliminated)', 'movzxLow4NotEliminated does nothing'),
- 'E2-narrow': (REN, 'if cfg.folded_narrow_move_executes && self.uops[u as usize].eliminated {', 'if false && self.uops[u as usize].eliminated {', 'foldedNarrowMoveExecutes does nothing'),
- 'E3-narrow-wide': (REN, 'if narrow && info.in_reg0', 'if info.in_reg0', 'foldedNarrowMoveExecutes: 64-bit moves too'),
- 'E4-narrow-uop': (KNOWN_INSTR, 'if self.config.folded_narrow_move_executes && self.may_be_eliminated && ', 'if false && self.may_be_eliminated && ', 'foldedNarrowMoveExecutes: the move has no port'),
  'E5-compare': (GET_INSTRS, 'if config.fused_compare_not_unlaminated && prev_instr.uops_ms == 0 {', 'if false && prev_instr.uops_ms == 0 {', 'fusedCompareNotUnlaminated does nothing'),
- 'E6-imm-mov': (KNOWN_INSTR, 's.starts_with("MOV (R64") && in_range(last_imm32(&d.opcode))', 's.starts_with("MOV (R64") && in_range(last_imm32(&d.opcode) - 1)', 'renamerImmediateLimit: the bounds of MOV'),
- 'E7-imm-add': (KNOWN_INSTR, '        let is_add = matches!(', '        let in_range = |v: i64| in_range(v - 1);\n        let is_add = matches!(', 'renamerImmediateLimit: the bounds of ADD, SUB and LEA'),
- 'E8-imm-lea': (KNOWN_INSTR, '} else if s == "LEA_B_D32 (R64)" && ', '} else if false && ', 'renamerImmediateLimit: every LEA is done by the renamer'),
- # storeForwardFailCommit, firstStoreWrittenAlone, storeForwardFailLoads, storeForwardPartialDelay, storeForwardWideCross, storeForwardHiddenStores
+ # storeForwardFailCommit, storeForwardPartialDelay, storeForwardWideCross
  'S1-visible': (MOD, 'if dispatched < sb.written + visible {', 'if dispatched <= sb.written + visible {', 'storeForwardFailCommit: a load one cycle later'),
  'S2-latency': (MOD, '.max(sb.written + latency)', '.max(sb.written)', 'storeForwardFailCommit: no latency after the write'),
  'S3-repeat': (MOD, 'ready.max(dispatched + lat + repeat)', 'ready.max(dispatched + lat)', 'storeForwardFailCommit: the load is not repeated'),
  'S4-pairs': (REN, 'if last_pairs && same_line {', 'if false && same_line {', 'storeForwardFailCommit: one store per cycle is written'),
  'S5-three': (REN, 'written = last_cycle;\n                    pairs = false;', 'written = last_cycle;\n                    pairs = true;', 'storeForwardFailCommit: any number of stores to a line'),
- 'S6-alone': (REN, 'let mut pairs = !self.cfg.first_store_written_alone;', 'let mut pairs = true;', 'firstStoreWrittenAlone does nothing'),
- 'S7-loads': (MOD, 'is_some_and(|n| sb.waiting_loads >= n)', 'is_some_and(|n| sb.waiting_loads > n)', 'storeForwardFailLoads: one more load'),
  'S8-partial': (MOD, '+ self.cfg.store_forward_partial_delay.unwrap_or(0)', '+ 0', 'storeForwardPartialDelay: no delay'),
  'S9-partial-older': (MOD, 'waits_for = self.uops[u].older_store;', 'waits_for = NONE;', 'storeForwardPartialDelay: does not wait for the older store'),
  'S10-partial-width': (REN, 'if prop_flags & pf::PARTIAL_GPR != 0 { 8 } else { 32 }', '8', 'storeForwardPartialDelay: a vector load after a narrow store'),
@@ -172,43 +146,20 @@ BREAKS = {
  'S12-partial-offset': (REN, '                && overlap_offset == 0\n', '', 'storeForwardPartialDelay: a load that begins inside of the store'),
  'S13-cross': (REN, '} else if cfg.store_forward_wide_cross\n', '} else if false\n', 'storeForwardWideCross does nothing'),
  'S14-cross-block': (REN, 'let block = (load_width / 8).max(8);', 'let block = 8;', 'storeForwardWideCross: blocks of 8 bytes for all loads'),
- 'S15-hidden': (REN, 'if cfg.store_forward_hidden_stores && cfg.store_forward_fail_commit.is_some() || ', 'if ', 'storeForwardHiddenStores does nothing'),
- # storeForwardEarly, foldedStoreDataDelay, foldedDelayInstrs, foldedFlagDelay, memRenamingNotFromVector, memRenamingFoldedOnlyMov
- 'T1-early': (MOD, 'if self.uops[u].early_forward {', 'if false {', 'storeForwardEarly does nothing'),
- 'T2-early-rmw': (PREP_UOPS, 'config.store_forward_early && p.is_load_uop && instr.output_mem_operands.is_empty()', 'config.store_forward_early && p.is_load_uop', 'storeForwardEarly: a read-modify-write too'),
- 'T3-early-signed': (PREP_UOPS, ' && !instr.instr_str.starts_with("MOVSX"), pf::EARLY_FORWARD', ', pf::EARLY_FORWARD', 'storeForwardEarly: MOVSX too'),
- 'T4-early-vector': (REN, '|| !self.rn.sbes[sbe as usize].vector;', '|| true;', 'storeForwardEarly: from a vector store to a vector load'),
- 'T5-early-gpr': (PREP_UOPS, '(early && instr.uops == 1 && is_vec_op', '(false && instr.uops == 1 && is_vec_op', 'storeForwardEarly: not to a vector load'),
- 'T6-store-data': (SCHED_BYPASS, 'self.cfg.folded_store_data_delay\n', '0\n', 'foldedStoreDataDelay does nothing'),
- 'T7-instrs': (PREP_UOPS, 'starts_with_one_of(&instr.instr_str, &config.folded_delay_instrs)', 'false', 'foldedDelayInstrs does nothing'),
- 'T8-address': (PREP_UOPS, '            && flags & (pf::LOAD | pf::STORE) == 0\n', '', 'foldedShiftDelay: an address too'),
- 'T9-flag': (SCHED_BYPASS, 'self.cfg.folded_flag_delay\n', '0\n', 'foldedFlagDelay: the flags are as early as the register'),
- 'T10-from-vector': (REN, 'if cfg.mem_renaming_not_from_vector && sbe.vector {', 'if false && sbe.vector {', 'memRenamingNotFromVector does nothing'),
- 'T11-folded-mov': (REN, 'if cfg.mem_renaming_folded_only_mov {', 'if false {', 'memRenamingFoldedOnlyMov does nothing'),
- 'T12-folded-wide': (REN, 'sb.folded && !(load_width == 64 && self.prep.info[ii].is_plain_mov)', 'sb.folded && !self.prep.info[ii].is_plain_mov', 'memRenamingFoldedOnlyMov: narrow loads are renamed'),
- 'T13-folded-op': (REN, 'sb.folded && !(load_width == 64 && self.prep.info[ii].is_plain_mov)', 'sb.folded && load_width != 64', 'memRenamingFoldedOnlyMov: other instructions are renamed'),
- 'T14-no-index': (MEMREN, 'AddressForms::NoIndex => has_no_index(address),\n        }', 'AddressForms::NoIndex => true,\n        }', "memRenamingAddressForms 'noIndex': indexed loads"),
- 'T15-no-index-store': (MEMREN, 'AddressForms::NoIndex => has_no_index(address),\n            _ => true', 'AddressForms::NoIndex => true,\n            _ => true', "memRenamingAddressForms 'noIndex': indexed stores"),
- # the front end: dsbTakenBranchEndsCycle, microcodeExtraCycles, microcodeAfterOddCycles, lsdStackAndHigh8
+ 'S15-hidden': (REN, 'if cfg.store_forward_fail_commit.is_some() || cfg.store_write_buffer.is_some() {\n            let bytes', 'if cfg.store_write_buffer.is_some() {\n            let bytes', 'storeForwardFailCommit: no store is found behind a younger one to its address'),
+ 'S16-hidden-older': (REN, 'self.find_wider_store(candidates.get(i), first - distance)', 'candidates.get(i)', 'storeForwardPartialDelay: the older store is not found behind a younger one'),
+ 'T8-address': (PREP_UOPS, 'config.folded_shift_delay != 0 && flags & (pf::LOAD | pf::STORE) == 0', 'config.folded_shift_delay != 0', 'foldedShiftDelay: an address too'),
+ # the front end: dsbTakenBranchEndsCycle, microcodeExtraCycles
  'L1-branch': (FRONT, 'self.cfg.dsb_taken_branch_ends_cycle && self.fe.dsb_after_ms', 'false && self.fe.dsb_after_ms', 'dsbTakenBranchEndsCycle does nothing'),
  'L2-branch-all': (FRONT, 'self.cfg.dsb_taken_branch_ends_cycle && self.fe.dsb_after_ms', 'self.cfg.dsb_taken_branch_ends_cycle', 'dsbTakenBranchEndsCycle: also without microcode'),
- 'L3-extra-dsb': (FRONT, 'self.cfg.dsb_ms_stall + extra.0 + odd as i64', 'self.cfg.dsb_ms_stall + odd as i64', 'microcodeExtraCycles: not after the DSB'),
+ 'L3-extra-dsb': (FRONT, 'self.cfg.dsb_ms_stall + extra.0', 'self.cfg.dsb_ms_stall', 'microcodeExtraCycles: not after the DSB'),
  'L4-extra-mite': (FRONT, 'self.fe.ms_stalled = 1 + extra.1;', 'self.fe.ms_stalled = 1;', 'microcodeExtraCycles: not after the decoders'),
- 'L5-odd': (FRONT, 'self.cfg.dsb_ms_stall + extra.0 + odd as i64', 'self.cfg.dsb_ms_stall + extra.0 + 0 * odd as i64', 'microcodeAfterOddCycles does nothing'),
- 'L6-odd-even': (FRONT, 'r.cycles % 2 == 1 && r.joined_taken_branch', 'r.joined_taken_branch', 'microcodeAfterOddCycles: after an even number too'),
- 'L7-odd-branch': (FRONT, 'r.joined_taken_branch && r.last_uops > 1', 'r.last_uops > 1', 'microcodeAfterOddCycles: without a taken branch'),
- 'L8-lsd': (PREP_INSTR, '!config.lsd_stack_and_high8 && changes_stack_or_high8', 'changes_stack_or_high8', 'lsdStackAndHigh8 does nothing'),
- # intDividerPort, intDividerPortCycles, intDividerPortCyclesBySize, mulHighSecondUop, adcMemLateCarry, zmmPortsKeepOrder
- 'I1-port': (SCHED_DISPATCH, 'if clock < self.int_div_port_free {', 'if false {', 'the port takes other uops at once'),
- 'I2-divider': (SCHED_DISPATCH, 'if clock >= self.int_div_free {', 'if true {', 'the divider takes the next division at once'),
- 'I3-small': (PREP_COSTS, '["R8", "M8", "R16", "M16"].iter().any(|p| divisor.starts_with(p)) {\n        1\n', '["R8", "M8", "R16", "M16"].iter().any(|p| divisor.starts_with(p)) {\n        cfg.int_divider_port_cycles.max(1)\n', 'narrow divisions block the port as long'),
- 'I4-size': (PREP_COSTS, '{ r32 } else { r64 }) + 1', '{ r64 } else { r64 }) + 1', 'intDividerPortCyclesBySize: 32 bits as 64'),
- 'I5-first': (UOP_PROPS, 'self.non_mem_pcs[..=i].rotate_right(1);', '', 'intDividerPortCyclesBySize: the divider uop does not come first'),
+ # intDividerPort, mulHighSecondUop, adcMemLateCarry
+ 'I2-divider': (SCHED_DISPATCH, 'self.names.int_divider as usize && clock >= self.int_div_free {', 'self.names.int_divider as usize {', 'the divider takes the next division at once'),
  'I6-high': (UOP_PROPS, 'if !self.config.mul_high_second_uop\n', 'if true\n', 'mulHighSecondUop does nothing'),
  'I7-high-low': (UOP_PROPS, '= if lat_a > lat_b { (a, lat_a) }', '= if lat_a < lat_b { (a, lat_a) }', 'mulHighSecondUop: the low half comes from the second uop'),
  'I8-adc': (UOP_PROPS, 'if !self.config.adc_mem_late_carry\n', 'if true\n', 'adcMemLateCarry does nothing'),
  'I9-adc-r8h': (UOP_PROPS, '1 + i64::from(instr.instr_str.contains("R8h"))', '1', 'adcMemLateCarry: a high byte is read as early'),
- 'I10-zmm': (KNOWN_INSTR, 'if self.config.zmm_ports_keep_order {', 'if false {', 'zmmPortsKeepOrder does nothing'),
  # activityUnits, accessWeights
  'K6-units-off': (SCHED_DISPATCH, 'self.sched.window.1[1] += prop.window_cost[1];', 'self.sched.window.1[1] += 0 * prop.window_cost[1];', 'activityUnits: nothing is counted'),
  'K7-units-access': (PREP_COSTS, '(kind != 2 || p.is_some_and', '(p.is_some_and', 'activityUnits: loads and stores do not count'),
@@ -233,10 +184,9 @@ BREAKS = {
  'N13-no-address': (REN, '                    _ => false,\n                };\n                if last_pairs', '                    _ => true,\n                };\n                if last_pairs', 'a store without an address is written together with its neighbor'),
  'N14-run-stream': (COMMIT, '                    bytes |= u64::MAX', '                    stream = Some(s.stream);\n                    bytes |= u64::MAX', 'the stream of a run is that of its last store'),
  'N15-internal-mask': (PREP_UOPS, '&& !p.output_operands.iter().any(|&o| matches!(list.operands.get(o as usize), Some(Operand::Flag { .. } | Operand::Reg { .. })))', '&& !p.output_operands.iter().any(|&o| matches!(list.operands.get(o as usize), Some(Operand::Flag { .. })))', 'internalUopAllocatesReg: a uop that writes a mask or a general-purpose register is internal'),
- # movssMergeLatency, memRenamingExcluded, memRenamingRulesForAll, sharedThroughputKeys
+ # movssMergeLatency, sharedThroughputKeys, memRenamingSimpleAddress
+ 'Y1-rip': (KNOWN_INSTR, 'm.index.is_none() && m.base.as_deref() != Some("RIP")', 'm.index.is_none()', 'a load relative to RIP is renamed'),
  'Y1-movss': (KNOWN_INSTR, 'if config.movss_merge_latency == 0\n', 'if true\n', 'movssMergeLatency does nothing'),
- 'Y2-excluded': (KNOWN_INSTR, 'config.mem_renaming_excluded.iter().any(|x| x == iclass)', 'false', 'memRenamingExcluded does nothing'),
- 'Y3-for-all': (SEARCH, 'for_all: config.mem_renaming_rules_for_all,', 'for_all: false,', 'memRenamingRulesForAll does nothing'),
  'Y4-shared': (GET_INSTRS, 'if prefixes.iter().any(|p| instruction.instr_str.starts_with(p.as_str())) {', 'if false && prefixes.is_empty() {', 'sharedThroughputKeys does nothing'),
  # off on every CPU (only wuica:round17_parameters covers them)
  # found by the comparison with the joined reference
@@ -244,16 +194,12 @@ BREAKS = {
  'J2-mmx-map': (PREP_CLASSES, '(Some(n), _) => number(n).map(|n: u8| FIRST_MMX + n),', '(Some(_), _) => None::<u8>,', 'vecRegMap: the MMX registers take no register'),
  'J3-gpr-to-mmx': (PREP_INSTR, '&& instr.input_mem_operands.is_empty()\n}', '&& !instr.instr_str.contains("(M")\n}', 'a move from a general-purpose to an MMX register is no such move'),
  'J4-distance': (REN, '(sbe, overlap_offset) = (store, distance);', 'if canonical_only {\n                (sbe, overlap_offset) = (store, distance);\n            }', 'the distance between equal operands is 0, although RSP moved'),
- 'J5-hidden-zen': (REN, '.is_some() || cfg.store_write_buffer.is_some() {\n            let bytes', '.is_some() {\n            let bytes', 'ZEN3: no store is found behind a younger one to its address'),
+ 'J5-hidden-zen': (REN, 'if cfg.store_forward_fail_commit.is_some() || cfg.store_write_buffer.is_some() {\n            let bytes', 'if cfg.store_forward_fail_commit.is_some() {\n            let bytes', 'ZEN3: no store is found behind a younger one to its address'),
  'J7-scatter': (PREP_COSTS, 'None if p.is_store_data_uop && instr_str.contains("SCATTER") => scatter_element_width(instr_str),', '', 'accessWeights: a store of a scatter counts as its register'),
- 'J8-divide-order': (UOP_PROPS, 'self.non_mem_pcs[..=i].rotate_right(1);', 'self.non_mem_pcs.swap(0, i);', 'intDividerPortCyclesBySize: the first uop goes to the place of the divider uop'),
  'J9-serial': (REN, 'if flags & pf::FIRST_SERIALIZING != 0 && !self.rob_is_executed(self.regs.clock) {', 'if flags & pf::FIRST_SERIALIZING != 0 && !self.rob_is_executed(self.regs.clock) {\n                (self.rn.microcode_inst, self.rn.microcode_cycles) = match self.prep.info[ii].microcode_dispatch.0 {\n                    c if c > 0 && self.rn.microcode_inst != self.uops[first_unfused_uop as usize].instr_instance => (self.uops[first_unfused_uop as usize].instr_instance, c),\n                    _ => (self.rn.microcode_inst, self.rn.microcode_cycles - (self.rn.microcode_cycles > 0) as i64),\n                };', 'the cycles of CPUID run while it waits'),
  'J11-two-addresses': (COMMIT, 'operands.iter().map(|o| uses.of_address(o.mem_addr)).collect();', 'operands.iter().map(|o| list.instrs[o.instr].input_mem_operands.iter().filter_map(|&m| match &list.operands[m as usize] { Operand::Mem { mem_addr } => Some(uses.of_address(mem_addr)), _ => None }).flatten().chain(uses.of_address(o.mem_addr)).collect()).collect();', 'storeCommitBlocksLoads: the stream of a store also has the registers of the other address of its instruction'),
  'J12-no-width': (ADDRESSES, 'instr.access_width().map_or(0, |_| width(instr))', 'width(instr)', 'loadBanks: a store without a width in its name has 4 bytes'),
- 'J13-movbe': (REN, 'info.stores_plain && ', 'info.is_plain_mov && ', 'memRenamingFoldedOnlyMov: MOVBE stores the value of the renamer'),
  'J14-sync-add': (BYPASS_TABLE, 'if is_stack_sync { from & self.any_register } else { from }', 'from', 'fastAddBypassDelay: the stack-synchronization uop counts as the fast add behind it'),
- 'J15-odd-entry': (FRONT, '                    if let (Some(run), true) = (&mut self.fe.dsb_run, loop_branch) {', '                    if let (Some(run), true) = (&mut self.fe.dsb_run, false) {', 'microcodeAfterOddCycles: never after the loop branch'),
- 'J16-odd-extra': (FRONT, '                if entry.requires_extra_entry && remaining_slots < 2 {\n                    return Ok(());', '                if entry.requires_extra_entry && remaining_slots < 2 {\n                    if let Some(run) = &mut self.fe.dsb_run {\n                        run.joined_taken_branch = true;\n                    }\n                    return Ok(());', 'microcodeAfterOddCycles: an entry that does not fit counts as read'),
  'J10-popcnt-line': (ADDRESSES, ' && !instr.instr_str.starts_with("POPCNT"))\n            {', ')\n            {', 'splitLoadCycles: POPCNT counts as a POP'),
 }
 

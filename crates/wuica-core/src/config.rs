@@ -96,13 +96,6 @@ pub struct UArchConfig {
     /// (`intDividerPort`)
     #[serde(rename = "intDividerPort", default)]
     pub int_divider_port: String,
-    /// cycles for which a uop of the integer divider blocks its port with a 32-bit or 64-bit divisor (`intDividerPortCycles`)
-    #[serde(rename = "intDividerPortCycles", default)]
-    pub int_divider_port_cycles: i64,
-    /// if not empty, instead of `intDividerPortCycles`: these cycles for a divisor of 8 or 16, of 32 and of 64 bits (0: a normal uop); the
-    /// uop that uses the divider is then one of the uops of the divider's port (`intDividerPortCyclesBySize`)
-    #[serde(rename = "intDividerPortCyclesBySize", default)]
-    pub int_divider_port_cycles_by_size: Vec<i64>,
     /// ADC and SBB with a memory destination and a register source: uop 1 adds the loaded value and the register; uop 2 adds the carry and
     /// writes the store data; the uops of the store follow; uop 3 is the last one, has the inputs of uop 2 and writes the flags
     /// (`adcMemLateCarry`)
@@ -124,28 +117,19 @@ pub struct UArchConfig {
     pub memory_renaming: Option<String>,
     #[serde(rename = "memRenamingWidths")]
     pub mem_renaming_widths: Option<Vec<u32>>,
-    #[serde(rename = "memRenamingExcluded")]
-    pub mem_renaming_excluded: Vec<String>,
     #[serde(rename = "memRenamingFoldedCheck")]
     pub mem_renaming_folded_check: bool,
-    #[serde(rename = "storeForwardFailDelay")]
-    pub store_forward_fail_delay: i64,
+    /// a load whose address has an index register or is relative to RIP is not renamed
+    #[serde(rename = "memRenamingSimpleAddress", default)]
+    pub mem_renaming_simple_address: bool,
     #[serde(rename = "loadValueNumbering")]
     pub load_value_numbering: bool,
     #[serde(rename = "loadLineSlots")]
     pub load_line_slots: Option<u32>,
-    #[serde(rename = "rmwForwardDelayOverride")]
-    pub rmw_forward_delay_override: Option<i64>,
     #[serde(rename = "simpleRMWForwardDelay")]
     pub simple_rmw_forward_delay: i64,
     #[serde(rename = "storeForwardDelay")]
     pub store_forward_delay: i64,
-    #[serde(rename = "storeLineRestrictedPorts")]
-    pub store_line_restricted_ports: String,
-    #[serde(rename = "vectorStoreDataPorts")]
-    pub vector_store_data_ports: String,
-    #[serde(rename = "narrowStorePenalty")]
-    pub narrow_store_penalty: i64,
     /// (block size, unit, window, delay): the cycles per iteration in which the stores of a loop leave the store queue
     /// (`storeCommitRule`, see [`crate::store_commit`])
     #[serde(rename = "storeCommitRule", default)]
@@ -206,45 +190,14 @@ pub struct UArchConfig {
     /// the next cycle, never as the second block of the same cycle (`dsbTakenBranchEndsCycle`)
     #[serde(rename = "dsbTakenBranchEndsCycle", default)]
     pub dsb_taken_branch_ends_cycle: bool,
-    /// `lsdStackAndHigh8`: if true, the loop stream detector also takes loops with instructions that change RSP implicitly (PUSH, POP)
-    /// and loops that write a high 8-bit register (AH); only microcode keeps a loop out of it
-    #[serde(rename = "lsdStackAndHigh8", default)]
-    pub lsd_stack_and_high8: bool,
-    /// `memRenamingNotFromVector`: a load does not get its value at rename from a store that writes (a part of) a vector register
-    #[serde(rename = "memRenamingNotFromVector", default)]
-    pub mem_renaming_not_from_vector: bool,
-    /// `storeForwardEarly`: a forwarded value is ready one cycle before `storeForwardDelay`, unless it goes from a vector store into a
-    /// vector register or into a vector operation (a load that is a part of another instruction, or a load of 32 bytes)
-    #[serde(rename = "storeForwardEarly", default)]
-    pub store_forward_early: bool,
-    /// a stored value that the renamer computed (add rax, 1) reaches only a 64-bit MOV, MOVBE or POP by memory renaming
-    /// (`memRenamingFoldedOnlyMov`)
-    #[serde(rename = "memRenamingFoldedOnlyMov", default)]
-    pub mem_renaming_folded_only_mov: bool,
     /// microcoded instructions that hold the front end longer than their uops need: (prefix of the instruction string, extra cycles after
     /// the uop cache, extra cycles after the decoders) (`microcodeExtraCycles`)
     #[serde(rename = "microcodeExtraCycles", default)]
     pub microcode_extra_cycles: Vec<(String, i64, i64)>,
-    /// (beginnings of the instruction string, latency, divider cycles): a DIV of these forms whose RDX is the remainder of a DIV of the
-    /// same entry, also through register copies (division of a multiword number), has a full-size quotient: its latencies grow by the
-    /// second value and it keeps the divider busy for the third (`divCarriedRemainder`)
-    #[serde(rename = "divCarriedRemainder", default)]
-    pub div_carried_remainder: Vec<(Vec<String>, i64, i64)>,
     /// `renameImmediateFolding`: additional latency for a shift or rotate that reads a register whose value was computed by the
     /// renamer (`foldedShiftDelay`; 0 in data exported before the field existed)
     #[serde(rename = "foldedShiftDelay", default)]
     pub folded_shift_delay: i64,
-    /// beginnings of the instruction strings (without a leading V) of further instructions that get a value computed by the renamer
-    /// `foldedShiftDelay` cycles later (`foldedDelayInstrs`)
-    #[serde(rename = "foldedDelayInstrs", default)]
-    pub folded_delay_instrs: Vec<String>,
-    /// the flags of an instruction whose register result the renamer computes (add rax, 1) are ready this many cycles after its input
-    /// (`foldedFlagDelay`; 0: the flags are those of the instruction before)
-    #[serde(rename = "foldedFlagDelay", default)]
-    pub folded_flag_delay: i64,
-    /// a store has a value computed by the renamer ready this many cycles later (`foldedStoreDataDelay`)
-    #[serde(rename = "foldedStoreDataDelay", default)]
-    pub folded_store_data_delay: i64,
     /// the L1 data cache has 16 banks of 4 bytes (address bits 2 to 5) with two reads per cycle each (`loadBanks`; replaces the static
     /// rule of `loadLineSlots`, see bank_limited_loads). 1: the start addresses of all streams have the same alignment (mod 64); 2: loads
     /// with different address registers never share a bank
@@ -256,21 +209,6 @@ pub struct UArchConfig {
     /// a compare of a register with an indexed memory operand that is macro-fused with a branch is not unlaminated
     #[serde(rename = "fusedCompareNotUnlaminated", default)]
     pub fused_compare_not_unlaminated: bool,
-    /// 'mov r64, imm32' (sign-extended), 'add r64, imm32', 'sub r64, imm32' and 'lea r64, [base+disp32]' are done by the renamer if
-    /// -N <= imm < N, and only then (0: 'mov', 'add' and 'sub' never, 'lea' always)
-    #[serde(rename = "renamerImmediateLimit", default)]
-    pub renamer_immediate_limit: i64,
-    /// a 32-bit move or movzx of a register whose value was computed by the renamer ('add rax, 1') is executed
-    #[serde(rename = "foldedNarrowMoveExecutes", default)]
-    pub folded_narrow_move_executes: bool,
-    /// store-forwarding delay for the loads of load-op instructions (other uops, no memory output), `loadOpForwardDelay` (None:
-    /// `storeForwardDelay`; also in data exported before the field existed)
-    #[serde(rename = "loadOpForwardDelay", default)]
-    pub load_op_forward_delay: Option<i64>,
-    /// store-forwarding delay for the loads of read-modify-write RCL and RCR, `rotateCarryRMWForwardDelay` (None:
-    /// `rmwForwardDelay`; also in data exported before the field existed)
-    #[serde(rename = "rotateCarryRMWForwardDelay", default)]
-    pub rotate_carry_rmw_forward_delay: Option<i64>,
     /// if > 0: a load that crosses a 64-byte line occupies its load port for this many cycles, where the addresses of the loop make the
     /// crossing knowable (`splitLoadCycles`; 0 in data exported before the field existed)
     #[serde(rename = "splitLoadCycles", default)]
@@ -289,11 +227,6 @@ pub struct UArchConfig {
     /// from the same operands, with the latency of the high half (`mulHighSecondUop`)
     #[serde(rename = "mulHighSecondUop", default)]
     pub mul_high_second_uop: bool,
-    /// the change from the uop cache to the microcode sequencer takes one more cycle if the uop cache was read in an odd number of cycles
-    /// since the last microcoded instruction, one of these cycles joined the uops before and after a taken branch, and the last one delivered
-    /// more than one uop (`microcodeAfterOddCycles`; ICX)
-    #[serde(rename = "microcodeAfterOddCycles", default)]
-    pub microcode_after_odd_cycles: bool,
     /// AMD: if > 0, at most this many uops for the ports `fpSchedulerPorts` wait in the FP scheduler; younger ones wait in order in the
     /// non-scheduling queue and are not dispatched before they enter it (`fpSchedulerSize`; 0 in data exported before the field existed)
     #[serde(rename = "fpSchedulerSize", default)]
@@ -313,15 +246,9 @@ pub struct UArchConfig {
     /// flight, from issue until their registers are free again (`vecRegFileSize`; None in data exported before the field existed)
     #[serde(rename = "vecRegFileSize", default)]
     pub vec_reg_file_size: Option<i64>,
-    /// the same for general-purpose registers (`gprRegFileSize`)
-    #[serde(rename = "gprRegFileSize", default)]
-    pub gpr_reg_file_size: Option<i64>,
     /// a vector register freed at retirement can be allocated again this many cycles later (`vecRegFreeDelay`)
     #[serde(rename = "vecRegFreeDelay", default)]
     pub vec_reg_free_delay: i64,
-    /// the same for general-purpose registers (`gprRegFreeDelay`)
-    #[serde(rename = "gprRegFreeDelay", default)]
-    pub gpr_reg_free_delay: i64,
     /// if true: a load whose first byte lies inside an older store with the same base, index and scale but another displacement
     /// reads from that store (a forwarding failure if it is wider than the rest of the store); otherwise such a load is independent
     /// of the store (`storeForwardOverlap`; false in data exported before the field existed)
@@ -336,26 +263,14 @@ pub struct UArchConfig {
     /// or 512-bit one (`vectorStoreForwardDelay`; a tuple in the reference, None: no delay)
     #[serde(rename = "vectorStoreForwardDelay", default)]
     pub vector_store_forward_delay: Option<Vec<i64>>,
-    /// if > 0: the value of a load whose forwarding fails is ready no earlier than this many cycles after that of the previous such
-    /// load (`storeForwardFailInterval`)
-    #[serde(rename = "storeForwardFailInterval", default)]
-    pub store_forward_fail_interval: i64,
     /// (visible, latency, repeat): if set, a load whose forwarding fails waits until the youngest store that wrote some of its bytes is
-    /// written to the cache, and `storeForwardFailInterval` is not used. The stores are written to the cache in program order after they
+    /// written to the cache. The stores are written to the cache in program order after they
     /// retire: one per cycle, or two neighbors to one line. A load dispatched `visible` or more cycles after that write takes its normal
     /// latency. The value of one dispatched before is ready `latency` cycles after the write, but no earlier than `repeat` cycles
-    /// after it would have been ready without the store, and no earlier than `storeForwardDelay` + `storeForwardFailDelay` cycles after
+    /// after it would have been ready without the store, and no earlier than `storeForwardDelay` cycles after
     /// the data of the store (`storeForwardFailCommit`)
     #[serde(rename = "storeForwardFailCommit", default)]
     pub store_forward_fail_commit: Option<(i64, i64, i64)>,
-    /// with `storeForwardFailCommit`: a store that is written to the cache in the cycle in which it retires, because no older store
-    /// waits, is written alone (`firstStoreWrittenAlone`)
-    #[serde(rename = "firstStoreWrittenAlone", default)]
-    pub first_store_written_alone: bool,
-    /// with `storeForwardFailCommit`: if set, only this many loads that wait for the same store are repeated when it is written; the values
-    /// of the others are ready `repeat` cycles later (`storeForwardFailLoads`)
-    #[serde(rename = "storeForwardFailLoads", default)]
-    pub store_forward_fail_loads: Option<u32>,
     /// with `storeForwardFailCommit`: if set, a load of 2 to 8 bytes for general-purpose operands (not sign-extending), or of 16 bytes
     /// to an XMM register or operand, gets the bytes of a narrower youngest store that begins at its first byte (with 16 bytes: a store
     /// of at least 4) from the store, and the others from the cache. Its value is ready `storeForwardDelay` plus this many cycles after the
@@ -363,15 +278,8 @@ pub struct UArchConfig {
     /// youngest of these stores (`storeForwardPartialDelay`)
     #[serde(rename = "storeForwardPartialDelay", default)]
     pub store_forward_partial_delay: Option<i64>,
-    /// if set: a store-data uop can retire this many cycles after its dispatch, at least 1 (else 2, as every uop) (`storeDataFinish`)
-    #[serde(rename = "storeDataFinish", default)]
-    pub store_data_finish: Option<i64>,
-    /// how much later a load has its value if it comes from a store of 32 bytes; the second value of `vectorStoreForwardDelay` is then not
-    /// used (`wideStoreForwardDelay`)
-    #[serde(rename = "wideStoreForwardDelay", default)]
-    pub wide_store_forward_delay: i64,
     /// (block, unit, entries, latency, repeat, partial, visible, linger): if set, a load whose forwarding fails waits until the youngest
-    /// store that wrote some of its bytes has entered the write buffer (`sim::write_buffer`); `storeForwardFailInterval` is not used, and
+    /// store that wrote some of its bytes has entered the write buffer (`sim::write_buffer`);
     /// `storeForwardFailCommit` must not be set. A load dispatched `visible` or more cycles after that takes its normal latency. The value
     /// of one dispatched before is ready `latency` cycles after the store has entered the buffer (the second pair of loads that wait for the
     /// same store one cycle later, and so on), but no earlier than `repeat` cycles after it would have been ready without the store, and
@@ -384,15 +292,6 @@ pub struct UArchConfig {
     /// bytes of the load if they are more, counted from the first byte of the store (`storeForwardWideCross`)
     #[serde(rename = "storeForwardWideCross", default)]
     pub store_forward_wide_cross: bool,
-    /// with `storeForwardFailCommit`: the youngest store that wrote a byte of the load is also found behind a younger store to the same
-    /// address that wrote none of them (`storeForwardHiddenStores`)
-    #[serde(rename = "storeForwardHiddenStores", default)]
-    pub store_forward_hidden_stores: bool,
-    /// code with ZMM registers: when port 1 is taken from an entry of the port data, the entry keeps its place in the order (else it goes
-    /// behind the others, and an instruction of two uops with different ports, as VCVTSI2SD, swaps the parts of its uops)
-    /// (`zmmPortsKeepOrder`)
-    #[serde(rename = "zmmPortsKeepOrder", default)]
-    pub zmm_ports_keep_order: bool,
     /// if set: the ports of conditional and unconditional branches (their uops without a memory port), replacing those of the
     /// instruction data (`branchPorts`)
     #[serde(rename = "branchPorts", default)]
@@ -455,9 +354,6 @@ pub struct UArchConfig {
     /// separately, and an instruction or fused pair that crosses a boundary is in both; `linesPerGroup`)
     #[serde(rename = "linesPerGroup", default)]
     pub lines_per_group: i64,
-    /// if != 0: an issue group has at most this many branches (a fused pair is one; `branchesPerGroup`)
-    #[serde(rename = "branchesPerGroup", default)]
-    pub branches_per_group: i64,
     /// if true: some instructions of one fused micro-op without vector registers take two issue slots, both in the same cycle: those
     /// whose memory operand has a base and an index register, except loads by MOVZX and by 32- or 64-bit MOV, prefetches and NOP;
     /// read-modify-writes; and CMOVcc from memory (`twoSlotIndexedMem`)
@@ -470,15 +366,6 @@ pub struct UArchConfig {
     pub load_queue_size: i64,
     #[serde(rename = "loadQueueHold", default)]
     pub load_queue_hold: i64,
-    /// AMD: the ALU slots that widening multiplies and moves from vector to general-purpose registers lose (`extraUops`) coincide with those
-    /// of the instructions that `microcodeDispatch` dispatches for more than one cycle: one multiply or move for each such cycle
-    /// (`aluSlotMicrocodeCovers`)
-    #[serde(rename = "aluSlotMicrocodeCovers", default)]
-    pub alu_slot_microcode_covers: bool,
-    /// AMD, if true: of the moves from a general-purpose to a vector register (MOVD, MOVQ, PINSRx, CVTSI2Sx), only one per cycle is bound to
-    /// a queue (`gprToVecOnePerCycle`, with `queueBinding`)
-    #[serde(rename = "gprToVecOnePerCycle", default)]
-    pub gpr_to_vec_one_per_cycle: bool,
     /// AMD, if true: the uop on FP2 of a move from a general-purpose to a vector register takes the pipe, but no entry in an FP scheduler
     /// (`gprToVecNoFpEntry`)
     #[serde(rename = "gprToVecNoFpEntry", default)]
@@ -514,16 +401,10 @@ pub struct UArchConfig {
     /// (instruction string, latency): every register-to-register latency of these forms (`regLatencyOverrides`)
     #[serde(rename = "regLatencyOverrides", default)]
     pub reg_latency_overrides: Vec<(String, i64)>,
-    /// cycles added to the second source of SHA1RNDS4 when its producer is another instruction (`shaSrcBypassDelay`)
-    #[serde(rename = "shaSrcBypassDelay", default)]
-    pub sha_src_bypass_delay: i64,
     /// per-set capacity of the uop cache: the number of sets (None: no limit). A 64-byte block of the loop body goes to the set
-    /// its block index selects, and its 6-uop entries count against `DSBSetWays` (`DSBSets`)
+    /// its block index selects, and its 6-uop entries count against the 6 of a set (`DSBSets`)
     #[serde(rename = "DSBSets", default)]
     pub dsb_sets: Option<i64>,
-    /// entries per set of the uop cache (`DSBSetWays`)
-    #[serde(rename = "DSBSetWays", default = "default_dsb_set_ways")]
-    pub dsb_set_ways: i64,
     /// entries of an overfilled set that stay cached (`DSBSetRetain`)
     #[serde(rename = "DSBSetRetain", default)]
     pub dsb_set_retain: i64,
@@ -562,10 +443,6 @@ pub struct UArchConfig {
     /// entry; a result of the multiply-add unit or an AES round arrives one cycle earlier than its latency says
     #[serde(rename = "vecBypassCosts", default)]
     pub vec_bypass_costs: Option<[[i64; 6]; 7]>,
-    /// instructions (first words without a leading V) whose vector source that the code never writes is taken to be set by a zeroing
-    /// idiom before it (`zeroLiveInOperands`)
-    #[serde(rename = "zeroLiveInOperands", default)]
-    pub zero_live_in_operands: Vec<String>,
     /// only results of different classes conflict: FMA (VFM..., VFNM...) and other uops (`wbFmaOnly`)
     #[serde(rename = "wbFmaOnly", default)]
     pub wb_fma_only: bool,
@@ -603,24 +480,9 @@ pub struct UArchConfig {
     /// [`crate::canonical`]). Only the four newest CPUs use it: the 12 original Intel configurations stay as in uiCA.
     #[serde(rename = "canonicalAddresses", default)]
     pub canonical_addresses: bool,
-    /// whether memory renaming applies to a load whose store only `canonicalAddresses` finds (`canonicalMatchRenamed`)
-    #[serde(rename = "canonicalMatchRenamed", default = "default_true")]
-    pub canonical_match_renamed: bool,
-    /// the address forms for which memory renaming finds the store: 'all', 'noIndexedRMW' (not a load of a read-modify-write
-    /// instruction with an index register) or 'baseDisp' (only a base register and a displacement, in load and store)
-    /// (`memRenamingAddressForms`)
-    #[serde(rename = "memRenamingAddressForms", default = "default_address_forms")]
-    pub mem_renaming_address_forms: String,
     /// memory renaming only finds the last store of a store instruction (`memRenamingLatestStore`)
     #[serde(rename = "memRenamingLatestStore", default)]
     pub mem_renaming_latest_store: bool,
-    /// if set: memory renaming only finds a store with at most this many stores between it and the load (`memRenamingMaxStores`)
-    #[serde(rename = "memRenamingMaxStores", default)]
-    pub mem_renaming_max_stores: Option<u64>,
-    /// the three conditions above hold for every renamed load, not only for those whose store only `canonicalAddresses` finds
-    /// (`memRenamingRulesForAll`)
-    #[serde(rename = "memRenamingRulesForAll", default)]
-    pub mem_renaming_rules_for_all: bool,
     /// a register operand that an instruction only writes (according to XED) is not an input if uops.info measured a latency of 0 from
     /// its old value to all outputs, unless the form merges under a mask: POPCNT, LZCNT and TZCNT of 32 and 64 bits, the mask blends
     /// (`zeroLatencyDestNotRead`; ZEN3's table has no such latencies)
@@ -630,11 +492,6 @@ pub struct UArchConfig {
     /// cycles; after that, the port waits for it (None: no limit; `wbMaxOvertakes`)
     #[serde(rename = "wbMaxOvertakes", default)]
     pub wb_max_overtakes: Option<i64>,
-    /// an instruction without a uop that writes flags (SUB or XOR of a register with itself; on ZEN3 also CMP, on ADL-P also CLC) gives them
-    /// at once; else a reader waits for the flags of the instruction before it, as in uiCA (`idiomWritesFlags`). For ADD, SUB, INC and DEC
-    /// that the renamer computes see `foldedFlagDelay`
-    #[serde(rename = "idiomWritesFlags", default)]
-    pub idiom_writes_flags: bool,
     /// `fastAddBypassDelay`: if true, a consumer that is not a fast FP add/sub gets all of its inputs that much later when any of its
     /// register inputs was written by one; if false, only the input that the add/sub wrote is late (`fastAddDelaysAllInputs`)
     #[serde(rename = "fastAddDelaysAllInputs", default)]
@@ -692,10 +549,6 @@ pub struct UArchConfig {
     pub gm_split_wide_ab: Option<bool>,
 }
 
-fn default_dsb_set_ways() -> i64 {
-    6
-}
-
 fn default_op_cache_ways() -> i64 {
     8
 }
@@ -710,14 +563,6 @@ fn default_decode_bytes() -> i64 {
 
 fn default_decode_long_instr_bytes() -> i64 {
     8
-}
-
-fn default_true() -> bool {
-    true
-}
-
-fn default_address_forms() -> String {
-    "all".to_string()
 }
 
 impl UArchConfig {
@@ -764,9 +609,9 @@ pub(crate) mod tests {
         "simplePortAssignment": false, "isAMD": false, "loadPorts": "23", "storeAddrPorts": "78", "storeDataPorts": "49",
         "fusiblePorts": "237", "dividerPort": "0", "loadLatency": 5, "portNames": {}, "experimental": false, "portAssignment": null,
         "renameImmediateFolding": false, "takenBranchPort": null, "memoryRenaming": null, "memRenamingWidths": null,
-        "memRenamingExcluded": [], "memRenamingFoldedCheck": false, "storeForwardFailDelay": 0, "loadValueNumbering": false,
-        "loadLineSlots": null, "rmwForwardDelayOverride": null, "simpleRMWForwardDelay": 0, "storeForwardDelay": 4,
-        "storeLineRestrictedPorts": "", "vectorStoreDataPorts": "", "narrowStorePenalty": 0, "opCacheEntryOps": 0,
+        "memRenamingFoldedCheck": false, "loadValueNumbering": false,
+        "loadLineSlots": null, "simpleRMWForwardDelay": 0, "storeForwardDelay": 4,
+        "opCacheEntryOps": 0,
         "opCacheEntryFields": 0, "dataFrom": null, "sameRegMoveEliminated": false, "rmwForwardDelay": 4
     }"#;
 
@@ -783,25 +628,24 @@ pub(crate) mod tests {
         let first = json!({
             "memOpsPerGroup": 0, "aguGroupPort": "", "twoSlotIndexedMem": false,
             "loadQueueSize": 0, "loadQueueHold": 0, "microcodeDispatch": [],
-            "divCarriedRemainder": [], "storeForwardAppend": false, "portRankWindow": 0, "portRankEliminated": false,
+            "storeForwardAppend": false, "portRankWindow": 0, "portRankEliminated": false,
             "splitLoadAllocatesReg": false, "internalUopAllocatesReg": false, "loadBufferSize": null, "storeBufferSize": null,
             "gprReadPorts": 0, "wbFlags": false, "wbFirstResult": false, "wbNoLoopBranch": false, "loadBanks": 0,
-            "movzxLow4NotEliminated": false, "foldedNarrowMoveExecutes": false, "fusedCompareNotUnlaminated": false,
-            "renamerImmediateLimit": 0, "storeForwardFailCommit": null, "firstStoreWrittenAlone": false,
-            "storeForwardFailLoads": null, "storeForwardPartialDelay": null, "intDividerPort": "", "intDividerPortCycles": 0,
+            "movzxLow4NotEliminated": false, "fusedCompareNotUnlaminated": false,
+            "storeForwardFailCommit": null,
+            "storeForwardPartialDelay": null, "intDividerPort": "",
             "clusterBypassDelay": 0, "unlaminatedPerCycle": 0, "storeCommitBlocksLoads": false,
-            "fpSchedulers": [], "vecBypassCosts": null, "zeroLiveInOperands": []
+            "fpSchedulers": [], "vecBypassCosts": null,
         });
         let second = json!({
-            "microcodeAlone": false, "vecRegMap": false, "storeWriteBuffer": null, "wideStoreForwardDelay": 0, "storeDataFinish": null,
-            "queueBinding": [], "aluSlotMicrocodeCovers": false, "gprToVecOnePerCycle": false, "gprToVecNoFpEntry": false,
-            "idiomWritesFlags": false, "storeForwardWideCross": false, "storeForwardHiddenStores": false, "dsbTakenBranchEndsCycle": false,
-            "microcodeExtraCycles": [], "lsdStackAndHigh8": false, "memRenamingNotFromVector": false, "storeForwardEarly": false,
-            "foldedDelayInstrs": [], "foldedFlagDelay": 0, "foldedStoreDataDelay": 0, "memRenamingFoldedOnlyMov": false,
+            "microcodeAlone": false, "vecRegMap": false, "storeWriteBuffer": null,
+            "queueBinding": [], "gprToVecNoFpEntry": false,
+            "storeForwardWideCross": false, "dsbTakenBranchEndsCycle": false,
+            "microcodeExtraCycles": [],
             "adcMemLateCarry": false, "activityWindow": 0, "activityUnits": 0, "accessWeights": [], "retireDelay": 0,
-            "opCacheLinesAhead": 0, "linesPerGroup": 0, "branchesPerGroup": 0,
-            "microcodeAfterOddCycles": false, "intDividerPortCyclesBySize": [], "mulHighSecondUop": false,
-            "noStackSyncUops": false, "zmmPortsKeepOrder": false
+            "opCacheLinesAhead": 0, "linesPerGroup": 0,
+            "mulHighSecondUop": false,
+            "noStackSyncUops": false,
         });
         for (name, value) in first.as_object().unwrap().iter().chain(second.as_object().unwrap()) {
             assert_eq!(config.get(name), Some(value), "{name}");
@@ -813,16 +657,14 @@ pub(crate) mod tests {
         let costs = json!([[0, 0, 0, 1, 2, 3], [0, 0, 0, 2, 2, 3], [0, 0, 0, 1, 2, 0], [0, 0, 1, 1, 2, 1], [0, 0, 1, 1, 2, 2], [0, 0, 0, 1, 1, 0], [1, 1, 1, 3, 1, 4]]);
         let config = config_with(json!({
             "fpSchedulers": [["kmo", 32], ["lnp", 32]], "microcodeDispatch": [[["SHLD (R", "SHRD (R"], 1, 1]], "storeForwardFailCommit": [7, 14, 7],
-            "divCarriedRemainder": [[["DIV (R64"], 9, 12]], "vecBypassCosts": costs, "zeroLiveInOperands": ["PSADBW"],
+            "vecBypassCosts": costs,
             "storeWriteBuffer": [32, 4, 5, 17, 7, 2, 7, 5], "microcodeExtraCycles": [["XCHG (M", 9, 1]], "queueBinding": [3, 3, 24],
             "accessWeights": [[1, 2, 3, 4, 5, 0], [6, 7, 8, 9, 10, 11]],
         }));
         assert_eq!(config.fp_schedulers, [("kmo".to_string(), 32), ("lnp".to_string(), 32)]);
         assert_eq!(config.microcode_dispatch, [(vec!["SHLD (R".to_string(), "SHRD (R".to_string()], 1, 1)]);
-        assert_eq!(config.div_carried_remainder, [(vec!["DIV (R64".to_string()], 9, 12)]);
         assert_eq!(config.store_forward_fail_commit, Some((7, 14, 7)));
         assert_eq!(config.vec_bypass_costs.unwrap()[6], [1, 1, 1, 3, 1, 4]);
-        assert_eq!(config.zero_live_in_operands, ["PSADBW"]);
         assert_eq!(config.store_write_buffer, Some((32, 4, 5, 17, 7, 2, 7, 5)));
         assert_eq!(config.microcode_extra_cycles, [("XCHG (M".to_string(), 9, 1)]);
         assert_eq!(config.queue_binding, [3, 3, 24]);

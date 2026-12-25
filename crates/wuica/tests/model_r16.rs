@@ -1,6 +1,5 @@
 //! The parameters of model round 16 (see docs/PORTING.md, "Model rounds"): memory operands compared by their address
-//! (`canonicalAddresses`), and which loads memory renaming serves (`canonicalMatchRenamed`, `memRenamingAddressForms`,
-//! `memRenamingLatestStore`, `memRenamingMaxStores`, `memRenamingRulesForAll`). Two sets of cases that the reference (the fork's
+//! (`canonicalAddresses`), and which loads memory renaming serves (`memRenamingLatestStore`). Two sets of cases that the reference (the fork's
 //! `addr-match`) ran, each in a new process, both made by `tools/gen_model_r16_cases.py`:
 //!
 //! - `model_r16.jsonl.gz`: blocks with one parameter switched on in a configuration that does not have it, or switched off or given

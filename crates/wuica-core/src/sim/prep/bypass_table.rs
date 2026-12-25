@@ -35,7 +35,6 @@ pub(crate) mod unit {
     pub const AES_512: u32 = 1 << 13;
     /// ADDPS, SUBSD, ...: they pass their results to each other faster than to others
     pub const FAST_ADD: u32 = 1 << 10;
-    pub const SHA1RNDS4: u32 = 1 << 11;
     /// any vector instruction
     pub const VECTOR: u32 = 1 << 12;
 }
@@ -49,7 +48,6 @@ fn units(instr_str: &str) -> u32 {
         (is_aes(instr_str), AES),
         (is_aes(instr_str) && has(instr_str, "ZMM"), AES_512),
         (is_fast_add(instr_str), FAST_ADD),
-        (instr_str.starts_with("SHA1RNDS4"), SHA1RNDS4),
         (is_vec_op(instr_str), VECTOR),
     ] {
         if is_one {
@@ -91,8 +89,6 @@ pub(crate) enum When {
     /// the producer, or the consumer, is on port 0 or 1
     ProducerOnPort01,
     ConsumerOnPort01,
-    /// the consumer does not also write the register
-    OnlyRead,
 }
 
 /// what the simulation needs of a row
@@ -172,12 +168,6 @@ fn rows(cfg: &UArchConfig) -> Vec<Row<'_>> {
     if c != 0 {
         t.push(Row::new(any(AES), any(VECTOR).but_not(AES), c).any_register());
         t.push(Row::new(any(VECTOR).but_not(AES), any(AES), c).any_register());
-    }
-
-    // shaSrcBypassDelay (ICX): into the second source of SHA1RNDS4
-    let c = cfg.sha_src_bypass_delay;
-    if c != 0 {
-        t.push(Row::new(all_but(SHA1RNDS4), any(SHA1RNDS4), c).when(When::OnlyRead).any_register());
     }
 
     // clusterBypassDelay (ADL-P): between the multipliers and the units of 1 cycle

@@ -21,10 +21,9 @@ const WINDOW = Object.freeze({
   L: ['load buffer', 'lost: the load buffer was full'],
   T: ['store buffer', 'lost: the store buffer was full'],
   V: ['vector registers', 'lost: no vector register was free'],
-  G: ['registers', 'lost: no general-purpose register was free'],
 });
 export function windowPart(causes) {
-  const n = { R: 0, L: 0, T: 0, V: 0, G: 0 };
+  const n = { R: 0, L: 0, T: 0, V: 0 };
   for (const c of causes ?? '') if (c in n) n[c]++;
   const most = Object.keys(n).reduce((a, b) => (n[b] > n[a] ? b : a));
   return WINDOW[most] ?? SLOT_PARTS[2].slice(1);

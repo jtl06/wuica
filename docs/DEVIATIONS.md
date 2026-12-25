@@ -1,6 +1,6 @@
 # Differences from upstream uiCA
 
-wuica is an exact port of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `power-limiter`, commit `d56f259`; the
+wuica is an exact port of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA), branch `power-limiter`, commit `a9cfbcf`; the
 fork is based on [andreas-abel/uiCA](https://github.com/andreas-abel/uiCA) `master` at `6ebeeab` (2024-01-14). This document
 lists every difference from upstream that changes a result or an error for an input that upstream also accepts: what upstream
 does, what the fork and wuica do, and why. The fork's `CHANGES.md` lists all of its changes, including those that change no

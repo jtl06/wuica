@@ -89,7 +89,6 @@ pub(crate) struct Scheduler {
     /// the uops that wait for the integer divider, and the cycle in which it is free again (`intDividerPort`)
     ready_int_div_uops: BinaryHeap<Reverse<u32>>,
     int_div_free: i64,
-    int_div_port_free: i64,
     /// the port indices in the order in which `dispatchUops` visits them: of the ports, or with `gprReadPorts` by their kind (not used
     /// with the budget, which has its own order)
     dispatch_order: Vec<u8>,
@@ -355,7 +354,6 @@ impl Scheduler {
             ready_div_uops: BinaryHeap::new(),
             ready_int_div_uops: BinaryHeap::new(),
             int_div_free: i64::MIN,
-            int_div_port_free: i64::MIN,
             dispatch_order,
             port_last_assigned: vec![-1; n_ports],
             n_ports_assigned: 0,
@@ -480,7 +478,7 @@ impl<'a> Sim<'a> {
                 let (u, next) = self.sched.uops_ready_in_cycle.next(node);
                 node = next;
                 let uop = &self.uops[u as usize];
-                if self.prep.props[uop.prop as usize].int_div != 0 {
+                if self.prep.props[uop.prop as usize].int_div {
                     self.sched.ready_int_div_uops.push(Reverse(u));
                 } else if self.prep.props[uop.prop as usize].div_cycles != 0 {
                     self.sched.ready_div_uops.push(Reverse(u));
@@ -622,9 +620,6 @@ impl<'a> Sim<'a> {
                     }
                 }
                 if is_store_data {
-                    if let (Some(n), false) = (self.cfg.store_data_finish, is_store_addr) {
-                        finish_time = (dispatched + n) as f64;
-                    }
                     let data_ready = dispatched + 1;
                     self.rn.sbes[sbe as usize].data_ready_cycle = Some(data_ready);
                     if data_ready as f64 > finish_time {

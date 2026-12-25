@@ -57,7 +57,7 @@ const U = { ...P, bottlenecks: [], tp: 24 };
 const issue = (slots, cause = '') => ({ issue: { width: 4, cycles: 24, iterations: 1, slots: { issued: 0, frontEnd: 0, rob: 0, rs: 0, other: 0, ...slots }, cause } });
 check(j(reasonKinds({ ...U, tp: 8 })) === '["Ports"]' && j(reasonKinds(U)) === '["stalls"]' && line(U, { pending: true }) === 'stalls| …', 'nothing named: the nearest limit, or the stalls');
 check(j(reasonKinds({ ...U, tp: 8, failedForwards: [{ row: 0, address: '[rsp]' }] })) === '["stalls"]', 'failed store forwarding: the stalls');
-for (const [cause, text] of [['R', 'ROB full'], ['L', 'load buffer full'], ['T', 'store buffer full'], ['V', 'no free vector register'], ['G', 'no free register']]) {
+for (const [cause, text] of [['R', 'ROB full'], ['L', 'load buffer full'], ['T', 'store buffer full'], ['V', 'no free vector register']]) {
   const t = line(U, { details: issue({ issued: 24, rob: 72 }, `..${cause.repeat(5)}FF`) });
   check(t === `stalls| ${text}, 75% of the issue slots lost`, `stalls: cause ${cause}`, t);
 }

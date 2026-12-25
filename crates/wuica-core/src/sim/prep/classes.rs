@@ -58,16 +58,11 @@ pub(super) fn string_flags(instr_str: &str) -> u32 {
     f
 }
 
-/// The register file that an output register operand counts toward (`ReorderBuffer.addUops`): [`pf::WRITES_VEC`] if `'MM' in reg`
-/// (also TMM), else [`pf::WRITES_GPR`] unless the name starts with K, ST or TMM or is RFLAGS, RIP, MXCSR or an x87 control
-/// register; the tests on the names are those of the reference, literally.
+/// [`pf::WRITES_VEC`] for an output register operand that counts toward the vector register file (`ReorderBuffer.addUops`): `'MM' in
+/// reg`, literally as in the reference (also TMM)
 pub(crate) fn reg_file_kind(reg: &str) -> u32 {
     if has(reg, "MM") {
         pf::WRITES_VEC
-    } else if !(reg.starts_with('K') || reg.starts_with("ST") || reg.starts_with("TMM"))
-        && !matches!(reg, "RFLAGS" | "RIP" | "MXCSR" | "X87CONTROL" | "X87STATUS" | "X87TAG")
-    {
-        pf::WRITES_GPR
     } else {
         0
     }
@@ -319,7 +314,6 @@ mod tests {
         for (reg, number) in [("XMM0", 0), ("YMM15", 15), ("ZMM31", 31), ("MM1", 33), ("MM7", 39), ("RAX", NO_VREG), ("K1", NO_VREG)] {
             assert_eq!(vec_reg_number(reg), number, "{reg}");
         }
-        // foldedDelayInstrs, gprToVecOnePerCycle
         assert!(starts_with_one_of("VMOVD (XMM, R32)", &["MOVQ ", "MOVD "]));
         assert!(!starts_with_one_of("MOVDQA (XMM, XMM)", &["MOVQ ", "MOVD "]));
     }

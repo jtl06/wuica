@@ -36,26 +36,26 @@ window of 500 cycles, the development rows of wuica at wuica's default of 1,000 
 | | | upstream uiCA, `ICL` | 579 | 62.4% |
 | held out | ZEN3 | wuica | 558 | 71.7% |
 | | | llvm-mca 22, `znver3` | 558 | 45.2% |
-| development | ADL-E | wuica | 829 | 75.7% |
-| development | ADL-P | wuica | 874 | 96.4% |
+| development | ADL-E | wuica | 829 | 76.0% |
+| development | ADL-P | wuica | 874 | 96.6% |
 | | | llvm-mca 22, `alderlake` | 874 | 54.6% |
-| development | ICX | wuica | 1029 | 93.6% |
+| development | ICX | wuica | 1029 | 93.4% |
 | | | llvm-mca 22, `icelake-server` | 1029 | 55.6% |
-| development | ZEN3 | wuica | 961 | 87.1% |
+| development | ZEN3 | wuica | 961 | 88.7% |
 | | | llvm-mca 22, `znver3` | 961 | 44.8% |
 
-The development rows of wuica are of round 17; ADL-E's is of round 16, which round 17 changes in a few instructions only.
+The development rows of wuica are of the current model (round 18 and "Fewer rules" below).
 
 **The third set** has 1,895 loops of 149 other libraries, measured on the same machines in December 2026 and split in the same way
 ([PORTING.md](PORTING.md#the-third-set-of-real-loops)). Its held-out half was scored on December 23, 2026, after the models of
-round 17 were frozen. Round 18 changed the models afterwards, from probe loops only; it was not scored on these loops, so the
-held-out column is that of round 17, and the development column that of round 18. All at the default window of 1,000 cycles.
+round 17 were frozen. Round 18 and "Fewer rules" (below) changed the models afterwards; they were not scored on these loops, so
+the held-out column is that of round 17, and the development column that of the current model. All at the default window of 1,000 cycles.
 
 | Model | Development loops | Within 10 % | Held-out loops | Within 10 % |
 |---|---:|---:|---:|---:|
-| ADL-P | 719 | 97.2% | 768 | 95.4% |
-| ICX | 825 | 95.6% | 912 | 94.5% |
-| ZEN3 | 791 | 88.2% | 816 | 85.7% |
+| ADL-P | 719 | 97.1% | 768 | 95.4% |
+| ICX | 825 | 95.8% | 912 | 94.5% |
+| ZEN3 | 791 | 87.7% | 816 | 85.7% |
 
 Counting every held-out loop once instead of every library:
 
@@ -123,15 +123,14 @@ uiCA's default window and its result. Every comparison with the reference (the f
 the reference's window, 500 cycles unless the case names another. The simulation runs about twice as many cycles: predicting
 the 1,180 loops on SKL with `batch_tp` took 2.9 s of CPU time instead of 2.5 s (on the development Mac, a `check-fast` build, the loading of the tables included).
 
-The development loops of the first table at three windows (within 10 %, averaged per library, and in loops; round 17, ADL-E
-round 16):
+The development loops of the first table at three windows (within 10 %, averaged per library, and in loops; the current model):
 
 | Model | Loops | 500 cycles | 1,000 cycles (default) | 3,000 cycles |
 |---|---:|---:|---:|---:|
-| ADL-E | 829 | 74.2% (610) | 75.7% (620) | 76.1% (622) |
-| ADL-P | 874 | 96.0% (836) | 96.4% (840) | 96.3% (838) |
-| ICX | 1029 | 93.2% (953) | 93.6% (959) | 94.1% (965) |
-| ZEN3 | 961 | 86.7% (820) | 87.1% (826) | 86.0% (818) |
+| ADL-E | 829 | 74.6% (615) | 76.0% (624) | 76.3% (625) |
+| ADL-P | 874 | 96.6% (838) | 96.6% (840) | 96.6% (838) |
+| ICX | 1029 | 93.0% (951) | 93.4% (956) | 93.9% (962) |
+| ZEN3 | 961 | 88.4% (837) | 88.7% (846) | 87.5% (833) |
 
 The predictions come from `crates/wuica/examples/batch_tp.rs` (`DATA_DIR ARCH [MIN_CYCLES]`; without `MIN_CYCLES`, the default
 window) at each loop's own alignment. The accuracy gate and the tables of the older test sets below stay at 500 cycles: they
@@ -159,6 +158,38 @@ are printed loop by loop but not gated. A second test does the same for the deve
 1,000 cycles, with `real_loops_expected.json`. The gate takes about 2 s (22,905 predictions on all cores of the development
 Mac).
 
+## Fewer rules
+
+After round 18, 41 parameters of the four models were taken out and 157 are left ([DESIGN.md](DESIGN.md#model-round-17) lists them
+and says how they were chosen). Two were added or moved: ADL-P's loads with an index or RIP in the address are not renamed
+(`memRenamingSimpleAddress`), and ADL-E has the same rule for loads that fail to forward as ADL-P and ICX, with values measured on
+the E-core instead of two copied from the P-core. One stays as a behavior without a parameter: a load finds the store that has its
+bytes behind a younger, narrower one. Different from the original Intel models are now:
+
+| | ADL-P | ZEN3 | ICX | ADL-E |
+|---|---:|---:|---:|---:|
+| parameters, before | 84 | 70 | 54 | 40 |
+| parameters, after | 63 | 58 | 42 | 36 |
+| both sets of real loops, development, within 10 %, before | 96.9% | 88.7% | 94.1% | 75.7% |
+| after | 96.8% | 88.5% | 94.1% | 76.0% |
+
+The guard sets of the accuracy gate move by up to 0.7 points within 10 % (ICX, `holdout8`: 90.7 to 90.0 %), most by 0.1 or less. No
+held-out loop was scored.
+
+**What it gave up.** Some of these rules were seen clearly in probes, but hardly any real loop needs them. Without them these loops
+are predicted worse (the mean error of the probe loops that the rule changes by more than 5 %, before and after):
+
+| Rule | Model | Probe loops | Before | After |
+|---|---|---:|---:|---:|
+| two branches at most in a dispatch group | ZEN3 | 74 | 3% | 18% |
+| a DIV whose high half is the remainder of the one before takes longer | ZEN3 | 96 | 6% | 30% |
+| a cycle more behind a store of 32 bytes | ZEN3 | 67 | 4% | 13% |
+| store data can retire a cycle after its dispatch | ZEN3 | 59 | 1% | 16% |
+| ALU slots lost twice next to microcode count once | ZEN3 | 50 | 5% | 20% |
+| a cycle more to the microcode sequencer in some loops | ICX | 152 | 2% | 12% |
+| the integer divider is busy longer, by size | ICX, ADL-P | 69 | 2% | 9% |
+| loads that wait for the same store delay each other | ADL-P | 23 | 3% | 27% |
+
 ## Round 18: rules seen in the hardware instead of fitted ones
 
 Round 17 had four accounts, in ADL-P and ICX, whose numbers were fitted to throughputs. Round 18 looked at the cycles instead (edge
@@ -174,7 +205,8 @@ down to a fixed rate. The rule replaces the accounts ([DESIGN.md](DESIGN.md#mode
 
 ZEN3 has no such limiter. Its missed probes led to a rule about the 64-byte lines of the code: the op cache's entries are filled
 across lines, but the front end takes one new line per cycle, and a dispatch group has instructions of at most two lines and at
-most two branches. On 444 random loops at different offsets, predicted before they were measured, the share within 5 % goes from
+most two branches (the branches were taken out again, see "Fewer rules"). On 444 random loops at different offsets, predicted before
+they were measured, the share within 5 % goes from
 63.5 to 84.9 %, and the mean error from 8.7 to 2.1 %; on the 791 development loops of the third set within 5 % from 69.0 to 72.6
 %, although 74 of them get worse and 116 better. The older sets of random loops and BHive blocks gain up to 0.7 points within 10
 %. Known to be incomplete: a dispatch group seems to take only four ALU uops, which the probes show and real loops contradict,
@@ -303,7 +335,8 @@ scalar chains (the prefix sum: measured 1.00, predicted 1.27 before and 1.00 now
 - Loops with one or two microcoded instructions often run 1 to 2 cycles faster than predicted, loops with MASKMOVDQU slower
   (mostly 0.4 to 5 cycles). `vpscatterdq` with ZMM takes 12.0 cycles, predicted 9.0.
 
-**ADL-E** was not worked on in round 17: its open errors are those of rounds 15 and 16.
+**ADL-E** was not worked on in round 17: its open errors are those of rounds 15 and 16. A chain through a load that fails to
+forward is 3 cycles too slow (`mov rax,[rsi]; add rax,1; mov [rsi],eax`: measured 12.0, predicted 15.0).
 
 **All four.** Pointers whose relation is set outside the loop, as after `lea rdi, [rsi+8]` in front of it, count as unrelated;
 so does a stride in a register. 8- and 16-bit register writes other than of a constant give an unknown value.

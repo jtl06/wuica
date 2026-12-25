@@ -14,7 +14,6 @@ mod fasthash;
 pub use fasthash::{LookupMap, LookupSet};
 pub mod instr_builder;
 pub mod jsoncmp;
-mod mem_rename;
 pub mod memchain;
 pub mod model;
 mod reg_use;

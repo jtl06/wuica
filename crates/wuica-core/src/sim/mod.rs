@@ -240,11 +240,9 @@ pub(crate) struct SUop {
     pub forward_fails: bool,
     /// `storeForwardPartialDelay`: with `forward_fails`, the load gets its first bytes from the store and the others from the cache
     pub partial_forward: bool,
-    /// `storeForwardEarly`: a load that gets the value of its store one cycle earlier
-    pub early_forward: bool,
     pub lat_reduced_due_to_fast_ptr_chasing: bool,
     /// `foldedInputs`: bit i is set if renamed input operand i holds a value computed by the renamer (`renameImmediateFolding`) and the
-    /// instruction gets it later (`foldedShiftDelay`, `foldedFlagDelay`, `foldedStoreDataDelay`)
+    /// instruction gets it later (`foldedShiftDelay`)
     pub folded_in: u32,
     /// `vecBypassCosts`: the renamed operand that the destination register held before (else NONE)
     pub old_dest: u32,
@@ -330,10 +328,8 @@ pub(crate) struct Holds {
     /// entries of the load buffer and of the store buffer
     pub loads: u16,
     pub stores: u16,
-    /// registers of the vector and of the general-purpose register file (0 or 1 each; with `vecRegMap`, `vec` tells whether the fused uop
-    /// changes the map)
+    /// registers of the vector register file (0 or 1); with `vecRegMap`: whether the fused uop changes the map
     pub vec: u8,
-    pub gpr: u8,
 }
 
 /// The simulation state of a laminated-domain uop (`LaminatedUop`).
@@ -575,7 +571,7 @@ pub(crate) struct Sim<'a> {
 
     pub idq: VecDeque<u32>,
     pub rob: VecDeque<u32>,
-    /// the register files of the reorder buffer (`vecRegFileSize`, `gprRegFileSize`)
+    /// the register files of the reorder buffer (`vecRegFileSize`)
     pub regs: frontend::RegFiles,
     pub retire_queue: VecDeque<u32>,
     pub fe: frontend::FrontEnd,
@@ -661,8 +657,7 @@ impl<'a> Sim<'a> {
         let ro = self.ren_ops[ren_op as usize];
         let u = ro.uop as usize;
         let prop = &self.prep.props[self.uops[u].prop as usize];
-        let (is_load, forward_delay, forward_fail_delay, mem_renaming) =
-            (prop.has(pf::LOAD), prop.forward_delay, prop.forward_fail_delay, prop.has(pf::MEM_RENAMING));
+        let (is_load, forward_delay, mem_renaming) = (prop.has(pf::LOAD), prop.forward_delay, prop.has(pf::MEM_RENAMING));
         let sbe = self.uops[u].store_buffer_entry;
 
         if is_load && sbe != NONE && mem_renaming && !self.uops[u].mem_renaming_blocked {
@@ -688,13 +683,11 @@ impl<'a> Sim<'a> {
                 }
                 if waits_for != NONE {
                     let sb = &self.rn.sbes[waits_for as usize];
-                    let (true, Some(d)) = (sb.written != UNSET, sb.data_ready_cycle) else { return None };
+                    if sb.written == UNSET {
+                        return None;
+                    }
                     if dispatched < sb.written + visible {
-                        ready = ready.max(dispatched + lat + repeat).max(sb.written + latency).max(d + forward_delay + forward_fail_delay);
-                        if self.cfg.store_forward_fail_loads.is_some_and(|n| sb.waiting_loads >= n) {
-                            ready += repeat;
-                        }
-                        self.rn.sbes[waits_for as usize].waiting_loads += 1;
+                        ready = ready.max(dispatched + lat + repeat).max(sb.written + latency);
                     }
                 }
                 self.ren_ops[ren_op as usize].ready = ready;
@@ -704,27 +697,7 @@ impl<'a> Sim<'a> {
                 return None; // (until `finish_blocked_load`)
             }
             let (Some(a), Some(d)) = (sb.address_ready_cycle, sb.data_ready_cycle) else { return None };
-            let mut mem_ready = a.max(d) + forward_delay;
-            if sb.width == Some(256) {
-                mem_ready += self.cfg.wide_store_forward_delay;
-            }
-            if self.uops[u].early_forward {
-                mem_ready -= 1;
-            }
-            if self.uops[u].forward_fails {
-                mem_ready += forward_fail_delay;
-            }
-            let mut r = (dispatched + lat).max(mem_ready);
-            let interval = self.cfg.store_forward_fail_interval;
-            if interval != 0 && self.uops[u].forward_fails {
-                // failSerial (storeForwardFailInterval): the loads whose forwarding fails share one cell, updated when the ready
-                // cycle of one of their output operands is first computed
-                if let Some(last) = self.rn.fail_serial_last {
-                    r = r.max(last + interval);
-                }
-                self.rn.fail_serial_last = Some(r);
-            }
-            ready = r;
+            ready = (dispatched + lat).max(a.max(d) + forward_delay);
         } else {
             ready = dispatched + lat;
         }

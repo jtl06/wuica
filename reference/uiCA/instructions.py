@@ -111,30 +111,10 @@ class Instr:
        return "Instr: " + str(self.__dict__)
 
    def canBeUsedByLSD(self, uArchConfig):
-      if uArchConfig.lsdStackAndHigh8:
-         return not self.uopsMS
       return not (self.uopsMS or self.implicitRSPChange or any((op.reg in High8Regs) for op in self.outputRegOperands))
 
    def isLastDecodedInstr(self):
       return (self.isNextToLastInstr and self.macroFusedWithNextInstr) or self.isLastInstr
-
-# MicroArchConfig.divCarriedRemainder: whether RDX before instructions[i] is the remainder of a division by one of the forms
-def isCarriedRemainder(instructions, i, forms):
-   reg = 'RDX'
-   for _ in range(len(GPRegs)): # each copy leads to another register
-      for d in range(1, len(instructions) + 1):
-         writer = instructions[i - d]
-         if any(getCanonicalReg(op.reg) == reg for op in writer.outputRegOperands):
-            break
-      else:
-         return False
-      if writer.instrStr.startswith(forms):
-         return reg == 'RDX'
-      if not re.match(r'MOV_8[9B] \((R64, R64|R32, R32)\)', writer.instrStr):
-         return False
-      i = (i - d) % len(instructions)
-      reg = getCanonicalReg(writer.inputRegOperands[0].reg)
-   return False
 
 # MicroArchConfig.twoSlotIndexedMem: instructions of one macro-op with a memory operand and without a vector register that take two issue slots:
 # read-modify-writes and CMOV from memory with any address; others if the address has a base and an index, except MOVZX and 32- and 64-bit MOV from
@@ -216,13 +196,6 @@ def registerVersions(instructions):
          v, o = state.get('RSP', (0, 0))
          state['RSP'] = (v, o + instr.implicitRSPChange)
    return before, state
-
-def addressLineKey(memAddr, regState):
-   # (registers with their versions, scale, cache line of the offset) of an address, given the register state before the instruction
-   base, index, scale = memAddr.get('base'), memAddr.get('index'), memAddr.get('scale')
-   vb, ob = regState.get(getCanonicalReg(base), (0, 0)) if base else (None, 0)
-   vi, oi = regState.get(getCanonicalReg(index), (0, 0)) if index else (None, 0)
-   return (base and getCanonicalReg(base), vb, index and getCanonicalReg(index), vi, scale, (ob + (scale or 0) * oi + (memAddr.get('disp') or 0)) // 64)
 
 def bankLimitedLoads(instructions, uArchConfig):
    # MicroArchConfig.loadBanks: the instructions with a load whose bank is read by more than two thirds of the loads of the loop. A load has a fixed bank
@@ -455,30 +428,11 @@ def getInstructions(disas, uArchConfig: MicroArchConfig, archData, alignmentOffs
                # 'movzx r9d, bl; movzx ebx, r9b; or rbx, r8' runs at 1 cycle per iteration)
                mayBeEliminated = not (uArchConfig.movzxLow4NotEliminated and (instrData['string'] in ['MOVZX (R64, R8l)', 'MOVZX (R32, R8l)'])
                                          and (instrInputRegOperands[0][1] in ['SPL', 'BPL', 'SIL', 'DIL', 'R12B', 'R13B', 'R14B', 'R15B']))
-               if (not mayBeEliminated) or uArchConfig.foldedNarrowMoveExecutes:
+               if not mayBeEliminated:
                   # the latency if it is executed
                   latData = dict(latData)
                   latData[(instrInputRegOperands[0][0], instrOutputRegOperands[0][0])] = 1
             movePortsNotInTable = mayBeEliminated and (not portData)
-            if uArchConfig.foldedNarrowMoveExecutes and movePortsNotInTable and (getRegSize(instrOutputRegOperands[0][1]) == 32):
-               from instrData.uArchInfo import ALUPorts
-               portData = {''.join(ALUPorts[uArchConfig.name]): 1}
-            if (uArchConfig.renamerImmediateLimit and instrD['iform'].startswith('MOV_GPRv_IMMz') and (immediate is not None)
-                  and (getRegSize(instrOutputRegOperands[0][1]) == 64) and (-uArchConfig.renamerImmediateLimit <= immediate < uArchConfig.renamerImmediateLimit)):
-               uops = 0
-               portData = {}
-            if (uArchConfig.renamerImmediateLimit and (instrD['iform'] in ('ADD_GPRv_IMMz', 'ADD_OrAX_IMMz', 'SUB_GPRv_IMMz', 'SUB_OrAX_IMMz'))
-                  and (getRegSize(instrOutputRegOperands[0][1]) == 64) and (-uArchConfig.renamerImmediateLimit <= immediate < uArchConfig.renamerImmediateLimit)):
-               # as with an 8-bit immediate
-               uops = 0
-               portData = {}
-               latData = {k: (0 if (k == (instrInputRegOperands[0][0], instrOutputRegOperands[0][0])) else l) for k, l in latData.items()}
-            if (uArchConfig.renamerImmediateLimit and (instrData['string'] == 'LEA_B_D32 (R64)')
-                  and not any(-uArchConfig.renamerImmediateLimit <= (m.get('disp') or 0) < uArchConfig.renamerImmediateLimit for m in instrD['memOperands'].values())):
-               from instrData.uArchInfo import ALUPorts
-               uops = 1
-               portData = {''.join(ALUPorts[uArchConfig.name]): 1}
-               latData = {k: 1 for k in latData}
             if (uArchConfig.experimental and isRegMove and sameReg and uArchConfig.sameRegMoveEliminated
                   and instrD['iform'].split('_')[0] == 'MOV'):
                # e.g., 'mov eax, eax' on Zen 3
@@ -634,11 +588,7 @@ def getInstructions(disas, uArchConfig: MicroArchConfig, archData, alignmentOffs
 
             if zmmRegistersInUse and any(('MM' in reg) for reg in instrD['regOperands'].values()):
                # if an instruction uses zmm registers, port 1 is not available for other vector instructions
-               allPortData = portData
-               portData = {} if uArchConfig.zmmPortsKeepOrder else dict(portData) # a copy: the table's own entry must not change for later simulations in this process
-               for p, u in (allPortData.items() if uArchConfig.zmmPortsKeepOrder else ()):
-                  newP = p.replace('1', '') or p # MicroArchConfig.zmmPortsKeepOrder
-                  portData[newP] = portData.get(newP, 0) + u
+               portData = dict(portData) # a copy: the table's own entry must not change for later simulations in this process
                for p, u in list(portData.items()):
                   if ('1' in p) and (p != '1'):
                      del portData[p]
@@ -700,9 +650,10 @@ def getInstructions(disas, uArchConfig: MicroArchConfig, archData, alignmentOffs
                             and all(getCanonicalReg(r) in GPRegs for _, r in instrOutputRegOperands))
                instruction.memRenaming = (bool(memLat) and (min(memLat) <= 1)) or isGPRLoad
             if instruction.memRenaming and instrInputMemOperands and (not instrOutputMemOperands):
-               if ((uArchConfig.memRenamingWidths and (accessWidth(instruction) not in uArchConfig.memRenamingWidths))
-                     or (instrD['iform'].split('_')[0] in uArchConfig.memRenamingExcluded)):
+               if uArchConfig.memRenamingWidths and (accessWidth(instruction) not in uArchConfig.memRenamingWidths):
                   instruction.memRenaming = False
+            if uArchConfig.memRenamingSimpleAddress and any(m.get('index') or (m.get('base') == 'RIP') for _, m in instrInputMemOperands):
+               instruction.memRenaming = False
             break
 
       if instruction is None:
@@ -784,32 +735,7 @@ def getInstructions(disas, uArchConfig: MicroArchConfig, archData, alignmentOffs
                instr.portData[newPc] = instr.portData.get(newPc, 0) + n
 
    regBefore = None
-   if uArchConfig.storeLineRestrictedPorts:
-      # two stores of an iteration write the same line if their address registers hold the same values (register versions, see
-      # registerVersions; e.g., 'inc [rsp+rdx*4]' twice with 'movzx edx, al' between them: different lines)
-      regBefore, _ = registerVersions(instructions)
-      stores = [(instr, addressLineKey(memOp.memAddr, regBefore[i])) for i, instr in enumerate(instructions) for memOp in instr.outputMemOperands]
-      for instr, line in stores:
-         if any((l == line) for i2, l in stores if i2 is not instr):
-            continue
-         instr.portData = dict(instr.portData)
-         for pc, n in list(instr.portData.items()):
-            if all(p in uArchConfig.storeDataPorts for p in pc):
-               # also vector stores (perf, Ryzen 7 7735U: 'mov [rsi+1024], rax; movups [rsi+2048], xmm8': 2 cycles per iteration;
-               # [rsi+2048] and [rsi+2064]: 1 cycle; one more integer store to another line: 3 cycles)
-               del instr.portData[pc]
-               newPc = ''.join(p for p in uArchConfig.storeDataPorts if p not in uArchConfig.storeLineRestrictedPorts and p not in uArchConfig.vectorStoreDataPorts)
-               instr.portData[newPc] = instr.portData.get(newPc, 0) + n
-
    if uArchConfig.isAMD:
-      if uArchConfig.aluSlotMicrocodeCovers:
-         # MicroArchConfig.aluSlotMicrocodeCovers
-         nCycles = [next((d for forms, d, _ in uArchConfig.microcodeDispatch if instr.instrStr.startswith(forms)), 0) for instr in instructions]
-         for instr in [instr for instr in instructions if instr.extraUops in ('mul', 'move')][:sum(d for d in nCycles if d > 1)]:
-            if instr.extraUops == 'mul':
-               instr.portData = {pc: (1 if (pc == 'abcd') else n) for pc, n in instr.portData.items() if pc != 'ad'}
-            else:
-               instr.portData = {pc: n for pc, n in instr.portData.items() if not set(pc) <= set('abcd')}
       # The ALU slots that a move from a vector to a general-purpose register loses (AMD_V2G_ALU_UOPS in convertXML.py) coincide with those of a
       # widening multiply (n pairs of 'movq rax, xmm14' and 'mul r15' next to k LEA: (k + 1 + 5 n) / 4 cycles, as without the moves)
       nMuls = sum(instr.extraUops == 'mul' for instr in instructions)
@@ -820,12 +746,6 @@ def getInstructions(disas, uArchConfig: MicroArchConfig, archData, alignmentOffs
       instr.microcodeDispatch = next(((nCycles, nSlots) for forms, nCycles, nSlots in uArchConfig.microcodeDispatch if instr.instrStr.startswith(forms)), None)
       if uArchConfig.microcodeAlone and (instr.microcodeDispatch is None) and (instr.retireSlots > uArchConfig.microcodeOps):
          instr.microcodeDispatch = (-(-instr.retireSlots // uArchConfig.microcodeWidth), 0)
-
-   for forms, latency, divCycles in uArchConfig.divCarriedRemainder:
-      for i, instr in enumerate(instructions):
-         if instr.instrStr.startswith(forms) and isCarriedRemainder(instructions, i, forms):
-            instr.latencies = {k: l + latency for k, l in instr.latencies.items()}
-            instr.divCycles = divCycles
 
    if uArchConfig.twoSlotIndexedMem:
       for instr in instructions:
@@ -841,16 +761,6 @@ def getInstructions(disas, uArchConfig: MicroArchConfig, archData, alignmentOffs
       if regBefore is None:
          regBefore, _ = registerVersions(instructions)
       splitLoadPatterns(instructions, regBefore, registerVersions(instructions)[1])
-
-   if uArchConfig.narrowStorePenalty:
-      def line(memAddr):
-         return (memAddr.get('base'), memAddr.get('index'), memAddr.get('scale'), (memAddr.get('disp') or 0) // 64)
-      lines = set(line(memOp.memAddr) for instr in instructions for memOp in instr.outputMemOperands)
-      narrow = [instr for instr in instructions if instr.outputMemOperands and re.search(r'\(M(8|16)\b', instr.instrStr)]
-      if narrow and len(lines) >= 2:
-         # modeled as a throughput limit for one of the narrow stores (with its own key, see Scheduler)
-         narrow[0].TP = max(narrow[0].TP or 0, len(lines) + uArchConfig.narrowStorePenalty)
-         narrow[0].TPKey = ('narrowStore', id(narrow[0]))
 
    if len(instructions) > 0:
       instructions[-1].isLastInstr = True

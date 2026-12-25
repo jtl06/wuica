@@ -81,20 +81,9 @@ fn uses_fma_unit(instr_str: &str, p: &UopProperties) -> bool {
     matches!(vec_class(instr_str).0, vc::FMA | vc::AES) && p.possible_ports.as_deref().unwrap_or(&[]).iter().any(|q| q == "0")
 }
 
-/// `intDividerPort`: the cycles for which a uop of the integer divider blocks its port (one for 8-bit and 16-bit divisors); 0 for all other uops
-pub(super) fn int_div(cfg: &UArchConfig, instr_str: &str, div_cycles: i64) -> i64 {
-    let Some(divisor) = instr_str.strip_prefix('I').unwrap_or(instr_str).strip_prefix("DIV (") else { return 0 };
-    if div_cycles == 0 || cfg.int_divider_port.is_empty() {
-        0
-    } else if let &[small, r32, r64] = &cfg.int_divider_port_cycles_by_size[..] {
-        // (1: the port is only taken in the cycle of the uop itself)
-        let is = |sizes: &[&str]| sizes.iter().any(|p| divisor.starts_with(p));
-        (if is(&["R8", "M8", "R16", "M16"]) { small } else if is(&["R32", "M32"]) { r32 } else { r64 }) + 1
-    } else if ["R8", "M8", "R16", "M16"].iter().any(|p| divisor.starts_with(p)) {
-        1
-    } else {
-        cfg.int_divider_port_cycles.max(1)
-    }
+/// `intDividerPort`: whether the uop uses the integer divider
+pub(super) fn int_div(cfg: &UArchConfig, instr_str: &str, div_cycles: i64) -> bool {
+    div_cycles != 0 && !cfg.int_divider_port.is_empty() && instr_str.strip_prefix('I').unwrap_or(instr_str).starts_with("DIV (")
 }
 
 #[cfg(test)]
@@ -105,23 +94,17 @@ mod tests {
 
     /// `intDividerPort`
     #[test]
-    fn port_cycles_of_the_integer_divider() {
-        let on = config_with(serde_json::json!({"intDividerPort": "1", "intDividerPortCycles": 2}));
+    fn uops_of_the_integer_divider() {
+        let on = config_with(serde_json::json!({"intDividerPort": "1"}));
         let off = config_with(serde_json::json!({}));
-        for (s, div_cycles, cycles) in [
-            ("DIV (R64)", 10, 2),
-            ("IDIV (M32)", 6, 2),
-            ("DIV (R16)", 6, 1),
-            ("IDIV (M8)", 6, 1),
-            ("DIV (R64)", 0, 0), // (a uop that does not use the divider)
-            ("DIVPS (XMM, XMM)", 3, 0),
+        for (s, div_cycles, uses_it) in [
+            ("DIV (R64)", 10, true),
+            ("IDIV (M8)", 6, true),
+            ("DIV (R64)", 0, false), // (a uop that does not use the divider)
+            ("DIVPS (XMM, XMM)", 3, false),
         ] {
-            assert_eq!(int_div(&on, s, div_cycles), cycles, "{s}");
-            assert_eq!(int_div(&off, s, div_cycles), 0, "{s}");
-        }
-        let by_size = config_with(serde_json::json!({"intDividerPort": "1", "intDividerPortCyclesBySize": [0, 1, 5]}));
-        for (s, div_cycles, cycles) in [("DIV (R16)", 6, 1), ("IDIV (M32)", 6, 2), ("DIV (R64)", 10, 6), ("DIV (R64)", 0, 0)] {
-            assert_eq!(int_div(&by_size, s, div_cycles), cycles, "{s}");
+            assert_eq!(int_div(&on, s, div_cycles), uses_it, "{s}");
+            assert!(!int_div(&off, s, div_cycles), "{s}");
         }
     }
 
@@ -135,7 +118,6 @@ mod tests {
             div_cycles: 0,
             is_load_uop: kind == "load",
             forward_delay: 0,
-            forward_fail_delay: 0,
             is_store_address_uop: false,
             mem_addr: None,
             is_store_data_uop: kind == "store",

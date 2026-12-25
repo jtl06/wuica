@@ -15,16 +15,14 @@ BREAKS = {
  'C10-two-slots': (CACHE, 'n_uops.min(2)', 'n_uops', 'an instruction can take more than two slots'),
  'C11-field-slots': (CACHE, '(fields - cfg.op_cache_entry_fields + 1).div_euclid(2).max(0)', '(fields - cfg.op_cache_entry_fields).max(0)', 'each field beyond the free ones costs a slot'),
  'C12-field-round': (CACHE, 'fields - cfg.op_cache_entry_fields + 1)', 'fields - cfg.op_cache_entry_fields)', 'a single field beyond the free ones is free'),
- # the 64-byte lines of the code: opCacheLinesAhead, linesPerGroup, branchesPerGroup
+ # the 64-byte lines of the code: opCacheLinesAhead, linesPerGroup
  'L1-ahead': (CACHE, '(self.ahead + 1).min(cfg.op_cache_lines_ahead)', 'cfg.op_cache_lines_ahead', 'all lines are there at once'),
  'L2-most': (CACHE, '(self.ahead + 1).min(cfg.op_cache_lines_ahead)', 'self.ahead + 1', 'any number of lines is generated ahead'),
  'L3-crossing': (FRONT, 'self.inst_len(inst) + branch_len - 1).div_euclid(64)', '0 * (self.inst_len(inst) + branch_len)).div_euclid(64)', 'an instruction that crosses is only in its first line'),
  'L4-fused': (FRONT, '.map_or(0, |i| i.len);', '.map_or(0, |i| 0 * i.len);', 'the fused branch does not count for the lines'),
  'L5-group-lines': (CORE + 'sim/renamer.rs', 'n_lines > self.cfg.lines_per_group &&', 'n_lines > self.cfg.lines_per_group + 1 &&', 'one more line per group'),
- 'L6-group-first': (CORE + 'sim/renamer.rs', ' && group.lines != 0)', ')', 'the first instruction of a group can be too long for it'),
+ 'L6-group-first': (CORE + 'sim/renamer.rs', '&& group.lines != 0 {', '{', 'the first instruction of a group can be too long for it'),
  'L7-group-round': (CORE + 'sim/renamer.rs', '(round, line) > last_line {\n                n_lines', 'line > last_line.1 {\n                n_lines', 'the lines of the next iteration are those of this one'),
- 'L8-group-branches': (CORE + 'sim/renamer.rs', 'branches > self.cfg.branches_per_group)', 'branches > self.cfg.branches_per_group + 1)', 'one more branch per group'),
- 'L9-group-pair': (CORE + 'sim/renamer.rs', 'has(inf::BRANCH | inf::MACRO_FUSED_NEXT) as i64', 'has(inf::BRANCH) as i64', 'a fused pair is no branch'),
  # which entries are held
  'C13-ways': (CACHE, 'demand.iter().all(|&n| n <= ways)', 'demand.iter().all(|&n| n < ways)', 'a loop that fills a set exactly is followed'),
  'C14-lru': (CACHE, '                held.remove(at);\n', '                held.remove(at);\n                held.insert(0, i);\n                continue;\n', 'a hit makes an entry the oldest'),

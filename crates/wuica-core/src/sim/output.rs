@@ -394,13 +394,7 @@ impl Sim<'_> {
         let (cfg, p, sbes) = (self.cfg, &self.prep.props[u.prop as usize], &self.rn.sbes);
         let sbe = u.store_buffer_entry;
         let sb = &sbes[sbe as usize];
-        let mut delay = p.forward_delay + if u.forward_fails { p.forward_fail_delay } else { 0 };
-        if sb.width == Some(256) {
-            delay += cfg.wide_store_forward_delay;
-        }
-        if u.early_forward {
-            delay -= 1;
-        }
+        let delay = p.forward_delay;
         let mut r = StoreOfLoad { stores: vec![sbe], delay, waited: false, held: 0 };
         let Some(o) = out.filter(|o| u.dispatched != UNSET && o.ready != READY_UNSET) else { return r };
         let own = u.dispatched + o.lat - u.lat_reduced_due_to_fast_ptr_chasing as i64;

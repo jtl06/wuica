@@ -2,7 +2,7 @@
 CORE = 'crates/wuica-core/src/'
 CAN, RULES, OFFSET, TERMS = (CORE + 'canonical/' + f for f in ('mod.rs', 'rules.rs', 'offset.rs', 'terms.rs'))
 LINES, SEARCH, RENAMER = CORE + 'canonical/lines.rs', CORE + 'sim/store_search.rs', CORE + 'sim/renamer.rs'
-COND, FACILE = CORE + 'mem_rename.rs', CORE + 'facile.rs'
+FACILE = CORE + 'facile.rs'
 BREAKS = {
  # the address of an operand
  'F1-rip-origin': (RULES, 'sum.offset = Offset::new(end_address).add(Offset::new(disp));', 'sum.offset = Offset::new(disp);',
@@ -55,18 +55,11 @@ BREAKS = {
  'F31-reach': (SEARCH, 'distance < width(sbe) / 8', 'distance <= width(sbe) / 8', 'a store reaches one byte too far'),
  'F32-lines': (LINES, 'for k in 0..(first + n).div_ceil(64) {', 'for k in 0..1 {', 'a range of addresses is only looked up in its first line'),
  # memory renaming
- 'F34-latest': (COND, '(is_latest_store || !self.latest_store)', 'true', 'memRenamingLatestStore is ignored'),
- 'F35-max': (COND, 'n_stores_between <= max', 'n_stores_between < max', 'one store less may be in between'),
- 'F36-base-disp': (COND, 'AddressForms::BaseDisp => is_base_disp(address),\n            AddressForms::NoIndex => has_no_index(address),\n        }', 'AddressForms::BaseDisp => true,\n            AddressForms::NoIndex => has_no_index(address),\n        }', "'baseDisp' only asks about the store"),
- 'F37-base-disp-store': (COND, 'AddressForms::BaseDisp => is_base_disp(address),\n            AddressForms::NoIndex => has_no_index(address),\n            _ => true,', 'AddressForms::NoIndex => has_no_index(address),\n            _ => true,', "'baseDisp' only asks about the load"),
- 'F38-base-disp-rip': (COND, '.is_some_and(|b| b != "RIP")', '.is_some()', "RIP is a base register for 'baseDisp'"),
- 'F39-rmw': (COND, 'load.output_mem_operands.is_empty() || address.index.is_none()', 'true', "'noIndexedRMW' is ignored"),
- 'F40-for-all': (RENAMER, 'if canonical_only || order.for_all {', 'if canonical_only {', 'memRenamingRulesForAll is ignored'),
- 'F41-match-renamed': (RENAMER, '(!canonical_only || order.canonical_match_renamed)', 'true', 'canonicalMatchRenamed is ignored'),
+ 'F34-latest': (SEARCH, 'self.latest[store_uop.prop as usize] == sbe', 'true', 'memRenamingLatestStore is ignored'),
  # the dependency graph
  'F42-graph-rounds': (FACILE, 'n_prev_rounds: if canonical.is_some() { 8 } else { 2 },', 'n_prev_rounds: if canonical.is_some() { 7 } else { 2 },', 'the graph looks back 6 iterations, not 7'),
  'F43-graph-distance': (FACILE, 'distance: self.n_prev_rounds - w.round,', 'distance: (self.n_prev_rounds - w.round).min(1),', 'each edge spans one iteration at most'),
- 'F44-graph-renamed': (FACILE, 'if load.mem_renaming && config.canonical_match_renamed {', 'if false {', 'the graph has the chains of renamed loads'),
+ 'F44-graph-renamed': (FACILE, 'if load.mem_renaming {', 'if false {', 'the graph has the chains of renamed loads'),
 }
 
 if __name__ == '__main__':

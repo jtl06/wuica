@@ -11,7 +11,7 @@ use super::port_dicts::{port_add, replace_ports, Dict, PortDicts, PortVariant};
 use super::{iclass_of_iform, py_int, rw, Settings};
 use crate::config::UArchConfig;
 use crate::data::{InstrEntry, LatData, LatKind, PerfData};
-use crate::decoded::DecodedInstr;
+use crate::decoded::{DecodedInstr, MemAddr};
 use crate::model::{ExtraUops, Instr, Operand, TpKey};
 use crate::substr::has;
 use crate::x64::{canonical_reg, canonical_reg_cow, is_gp_reg};
@@ -37,8 +37,6 @@ pub(super) fn known_instr<'t>(
     // what the renamer does without a port
     let named = NamedOperands::new(dec.d, &values.lat_data, merged_dest);
     values.eliminate_moves(&named);
-    values.execute_folded_narrow_moves(&named);
-    values.add_immediates_in_renamer(&named);
 
     let instr_operands = build_operands(dec, entry, settings.config, &values.lat_data, values.may_be_eliminated, &named, operands);
 
@@ -298,43 +296,6 @@ impl<'a, 't> TableValues<'a, 't> {
         }
     }
 
-    /// `foldedNarrowMoveExecutes`: what the uop does if the renamer does not eliminate it
-    fn execute_folded_narrow_moves(&mut self, named: &NamedOperands) {
-        if self.config.folded_narrow_move_executes && self.may_be_eliminated && self.entry.string.contains("(R32, R") {
-            self.use_alu_ports_if_none();
-            self.lat_data.to_mut().set(named.input_regs[0].0, named.output_regs[0].0, None, 1);
-        }
-    }
-
-    /// `renamerImmediateLimit`: the renamer sets a register to an immediate below this limit, and adds it to one, without a uop.
-    fn add_immediates_in_renamer(&mut self, named: &NamedOperands) {
-        let (d, limit) = (self.d, self.config.renamer_immediate_limit);
-        if limit <= 0 || named.output_regs.len() != 1 {
-            return;
-        }
-        let in_range = |v: i64| -limit <= v && v < limit;
-        let s = self.entry.string.as_str();
-        // (C7 /0 id)
-        if d.iform == "MOV_GPRv_IMMz" && s.starts_with("MOV (R64") && in_range(last_imm32(&d.opcode)) {
-            self.uops = 0;
-            self.set_ports(Dict::new());
-        }
-        let is_add = matches!(s, "ADD (R64, I32)" | "ADD (RAX, I32)" | "SUB (R64, I32)" | "SUB (RAX, I32)");
-        if is_add && in_range(last_imm32(&d.opcode)) {
-            // as the form with an 8-bit immediate
-            self.uops = 0;
-            self.set_ports(Dict::new());
-            let reg = named.output_regs[0].0;
-            self.lat_data.to_mut().set(reg, reg, None, 0);
-        } else if s == "LEA_B_D32 (R64)" && !d.mem_operands.values().all(|m| in_range(m.disp.unwrap_or(0))) {
-            self.uops = 1;
-            self.set_ports(vec![(self.settings.alu_ports(), 1)]);
-            for e in self.lat_data.to_mut().entries.iter_mut() {
-                e.lat = 1;
-            }
-        }
-    }
-
     /// `complexDecoder`: instructions with more than one uop, and `pop rsp`/`pop r12` (`pop5CRequiresComplexDecoder`,
     /// `pop5CEndsDecodeGroup`)
     fn require_complex_decoder(&mut self) {
@@ -356,15 +317,7 @@ impl<'a, 't> TableValues<'a, 't> {
             return;
         }
         self.port_ref = self.dicts.copy(self.port_ref);
-        let dict = self.dicts.get_mut(self.port_ref);
-        if self.config.zmm_ports_keep_order {
-            // the instruction is split into the same uops with and without ZMM code
-            for (p, u) in std::mem::take(dict) {
-                port_add(dict, &if applies(&p) { p.replace('1', "") } else { p }, u);
-            }
-        } else {
-            replace_ports(dict, applies, |p| p.replace('1', ""));
-        }
+        replace_ports(self.dicts.get_mut(self.port_ref), applies, |p| p.replace('1', ""));
     }
 
     /// `noMicroFusion`: each uop has its own place in the decoders and in the reorder buffer.
@@ -518,25 +471,21 @@ impl<'a, 't> TableValues<'a, 't> {
             }
             _ => false,
         };
+        let is_simple = |m: &MemAddr| m.index.is_none() && m.base.as_deref() != Some("RIP");
+        if renamed && config.mem_renaming_simple_address && !named.input_mems.iter().all(|(_, m)| is_simple(m)) {
+            return false;
+        }
         if !renamed || !is_plain_load {
             return renamed;
         }
-        // memRenamingWidths, memRenamingExcluded: the loads that are not renamed
-        let width_excluded = config.mem_renaming_widths.as_ref().filter(|w| !w.is_empty()).is_some_and(|widths| {
+        // memRenamingWidths: the loads that are not renamed
+        !config.mem_renaming_widths.as_ref().filter(|w| !w.is_empty()).is_some_and(|widths| {
             // the width of the access is not in memRenamingWidths
             !instruction.access_width().is_some_and(|w| widths.iter().any(|&x| i64::from(x) == w))
-        });
-        let iclass = iclass_of_iform(&self.d.iform);
-        !(width_excluded || config.mem_renaming_excluded.iter().any(|x| x == iclass))
+        })
     }
 }
 
-/// the last four bytes of an instruction (hex digits) as a signed immediate
-fn last_imm32(opcode: &str) -> i64 {
-    let n = opcode.len();
-    let bytes: Vec<u8> = (n - 8..n).step_by(2).map(|i| u8::from_str_radix(&opcode[i..i + 2], 16).unwrap()).collect();
-    i64::from(i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-}
 /// `UnknownInstr`: an instruction that is not in the table
 pub(super) fn unknown_instr(d: &DecodedInstr) -> Instr {
     Instr {
@@ -613,16 +562,3 @@ const SERIALIZING_IFORMS: &[&str] = &[
     "WBINVD",
     "WRMSR",
 ];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `renamerImmediateLimit`
-    #[test]
-    fn the_last_four_bytes_are_the_immediate() {
-        for (opcode, imm) in [("4881C000FCFFFF", -1024), ("4805FF030000", 1023), ("48C7C000000080", i64::from(i32::MIN))] {
-            assert_eq!(last_imm32(opcode), imm, "{opcode}");
-        }
-    }
-}

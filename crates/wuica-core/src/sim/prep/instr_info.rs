@@ -1,9 +1,9 @@
 //! The attributes of the instructions ([`InstrInfo`]).
 
 use super::builder::{invalid, Builder, Current, PropRanges};
-use super::classes::{bare_mnemonic, is_narrow_load, is_vec_op, mnemonic_is, starts_with_one_of, vc, vec_class, vr};
+use super::classes::{bare_mnemonic, is_narrow_load, is_vec_op, starts_with_one_of, vc, vec_class, vr};
 use super::uop_props::set_flags;
-use super::{inf, AvKind, InstrInfo, Key, KEY_NONE, NONE};
+use super::{inf, AvKind, InstrInfo, Key, NONE};
 use crate::config::UArchConfig;
 use crate::model::{ExtraUops, Instr, InstrList, OpId, Operand};
 use crate::sim::{idx, op_cache, SimError};
@@ -40,7 +40,6 @@ impl Builder<'_> {
         let in_mem0 = self.first_input_mem(cur)?;
         let flags = self.instr_flags(instr, &regs);
         let extra_issue_slots = self.extra_issue_slots(instr, &regs);
-        let renamer_flags = self.renamer_flags(instr);
         let folded_input_reg = instr.folded_input_reg.as_deref().map(|r| self.prep.keys.intern(r));
         let (in_regs, out_regs) = self.add_regs(&regs);
         let vec_class = if config.vec_bypass_costs.is_some() { vec_class(s) } else { (vc::LOAD, vr::NONE) };
@@ -57,9 +56,8 @@ impl Builder<'_> {
             microcode_dispatch: microcode_dispatch(config, instr),
             microcode_extra_cycles: config.microcode_extra_cycles.iter().find(|e| s.starts_with(e.0.as_str())).map_or((0, 0), |e| (e.1, e.2)),
             swaps_names: s.starts_with("XCHG (") && instr.uops == 0 && regs.outputs.len() == 2,
-            renamer_flags,
             has_unqueued_uops: !config.queue_binding.is_empty() && has_unqueued_uops(config, list, instr),
-            gpr_to_vec: (config.gpr_to_vec_one_per_cycle || config.gpr_to_vec_no_fp_entry) && moves_gpr_to_vec(list, instr),
+            gpr_to_vec: config.gpr_to_vec_no_fp_entry && moves_gpr_to_vec(list, instr),
             n_available_simple_decoders: instr.n_available_simple_decoders,
             implicit_rsp_change: instr.implicit_rsp_change,
             first_prop: props.first,
@@ -76,8 +74,6 @@ impl Builder<'_> {
             out_regs,
             in_regs,
             folded_input_reg,
-            is_plain_mov: mnemonic_is(s, "MOV") || mnemonic_is(s, "MOVBE") || mnemonic_is(s, "POP") || mnemonic_is(s, "PUSH"),
-            stores_plain: mnemonic_is(s, "MOV") || mnemonic_is(s, "PUSH"),
             mem_width: instr.access_width(),
             renamable_store_width: instr.renamable_store_width(),
             mov_store_width,
@@ -87,7 +83,6 @@ impl Builder<'_> {
             dsb_required_entries: instr.uops_mite.max(1),
             vec_class,
             vec_out: s.split_once(" (").is_some_and(|(m, ops)| !m.contains("TEST") && ops.starts_with(['X', 'Y', 'Z'])),
-            zero_live_in: vec_class.1 != vr::NONE && config.zero_live_in_operands.iter().any(|x| x == bare_mnemonic(s)),
             old_dest_counts: vec_class.1 != vr::NONE && !bare_mnemonic(s).starts_with("BLENDV") && !bare_mnemonic(s).starts_with("PBLENDV"),
         })
     }
@@ -128,13 +123,13 @@ impl Builder<'_> {
 
     /// [`InstrInfo::flags`]
     fn instr_flags(&self, instr: &Instr, regs: &RegOperands) -> u32 {
-        let (config, rsp) = (self.config, self.rsp);
+        let rsp = self.rsp;
         let s = instr.instr_str.as_str();
         let (in_regs, out_regs) = (&regs.inputs, &regs.outputs);
         let is_fast_ptr_chasing_source =
             ["MOV (R64, M64)", "MOV (RAX, M64)", "MOV (R32, M32)", "MOV (EAX, M32)", "MOVSXD (R64, M32)", "POP (R64)"].contains(&s);
         let changes_stack_or_high8 = instr.implicit_rsp_change != 0 || out_regs.iter().any(|r| r.is_high8);
-        let can_be_used_by_lsd = !(instr.uops_ms != 0 || !config.lsd_stack_and_high8 && changes_stack_or_high8);
+        let can_be_used_by_lsd = instr.uops_ms == 0 && !changes_stack_or_high8;
         let reads_rsp_explicitly = in_regs.iter().chain(&regs.addr).any(|r| r.key == rsp && !r.is_implicit_stack_operand);
         set_flags(&[
                 (instr.macro_fused_with_prev_instr, inf::MACRO_FUSED_PREV),
@@ -180,20 +175,6 @@ impl Builder<'_> {
         i64::from(!one_slot && (base_and_index || rmw || s.starts_with("CMOV")))
     }
 
-    /// [`InstrInfo::renamer_flags`]
-    fn renamer_flags(&mut self, instr: &Instr) -> [Key; 2] {
-        let config = self.config;
-        let mut renamer_flags = [KEY_NONE; 2];
-        let folded = instr.folded_input_reg.is_some();
-        if folded && config.folded_flag_delay != 0 || !folded && config.idiom_writes_flags && instr.uops == 0 {
-            for (key, &op) in renamer_flags.iter_mut().zip(&instr.output_flag_operands) {
-                if let Some(Operand::Flag { flags }) = self.list.operands.get(op as usize) {
-                    *key = self.prep.keys.intern(flags);
-                }
-            }
-        }
-        renamer_flags
-    }
 }
 
 /// [`InstrInfo::av_kind`]

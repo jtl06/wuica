@@ -45,12 +45,12 @@ Words you will meet:
 - **`Sim`**: what changes. It has one array per kind of thing (uops, names, stores), and they refer to each other by index (`u32`);
   `NONE` means "no such thing" and `UNSET` "not yet known".
 - **Store buffer entry** (`sbe`): one store in flight; loads look for theirs among them.
-- A name in backticks in camelCase, such as `foldedFlagDelay`, is a model parameter. `config.rs` says what each one means.
+- A name in backticks in camelCase, such as `foldedShiftDelay`, is a model parameter. `config.rs` says what each one means.
 
 ## CPU models
 
 A CPU is a set of parameters (`UArchConfig` in `config.rs`; values in `data/uarch.json`) and a table of instructions
-(`data/arch/`). There are about 200 parameters, and half of them are used by one CPU only. A parameter that is off must cost nothing
+(`data/arch/`). There are about 150 parameters, and half of them are used by one CPU only. A parameter that is off must cost nothing
 and change nothing. [DESIGN.md](DESIGN.md) lists the current ones, [ACCURACY.md](ACCURACY.md) how well the models do.
 
 **To change a model:**

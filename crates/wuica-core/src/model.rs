@@ -74,8 +74,6 @@ pub struct UopProperties {
     pub is_load_uop: bool,
     #[serde(rename = "forwardDelay")]
     pub forward_delay: i64,
-    #[serde(rename = "forwardFailDelay")]
-    pub forward_fail_delay: i64,
     #[serde(rename = "isStoreAddressUop")]
     pub is_store_address_uop: bool,
     #[serde(rename = "memAddr")]

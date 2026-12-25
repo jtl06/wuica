@@ -30,7 +30,6 @@ pub(super) fn uop_properties(
         div_cycles: 0,
         is_load_uop: false,
         forward_delay: 0,
-        forward_fail_delay: 0,
         is_store_address_uop: false,
         mem_addr: None,
         is_store_data_uop: false,
@@ -144,7 +143,6 @@ impl<'a, 'o> UopBuilder<'a, 'o> {
         // nonMemUopProps need to come after loadUopProps, and storeUopProps after nonMemUopProps because of PseudoOps and micro-fusion
         let mut list = self.load_uops();
         let store_uops = self.store_uops();
-        self.put_divider_uop_first();
         let mut behind_store = None;
         if self.is_register_and_flags_pair() {
             list.extend(self.register_and_flags_uops());
@@ -205,7 +203,6 @@ impl<'a, 'o> UopBuilder<'a, 'o> {
                 is_load_uop: true,
                 mem_addr,
                 forward_delay: self.forward_delay(),
-                forward_fail_delay: self.config.store_forward_fail_delay,
                 ..uop_properties(ports(self.load_pcs[i]), instr.mem_addr_operands.clone(), output_operands)
             });
         }
@@ -239,9 +236,6 @@ impl<'a, 'o> UopBuilder<'a, 'o> {
         if !instr.output_mem_operands.is_empty() {
             return self.rmw_forward_delay();
         }
-        if let Some(d) = config.load_op_forward_delay.filter(|_| !self.non_mem_pcs.is_empty()) {
-            return d;
-        }
         let mut delay = config.store_forward_delay;
         if let Some(delays) = config.vector_store_forward_delay.as_ref().filter(|d| !d.is_empty()) {
             // forwarding into a vector register (vectorStoreForwardDelay): [xmm, ymm] by the widest vector output register
@@ -249,7 +243,7 @@ impl<'a, 'o> UopBuilder<'a, 'o> {
                 instr.output_reg_operands.iter().map(|&op| reg_of(self.operands, op)).filter(|r| r.contains("MM")).collect();
             if !vec_out.is_empty() {
                 let wide = vec_out.iter().any(|r| r.starts_with("YMM") || r.starts_with("ZMM"));
-                delay += delays[usize::from(wide && config.wide_store_forward_delay == 0)];
+                delay += delays[usize::from(wide)];
             }
         }
         delay
@@ -257,16 +251,8 @@ impl<'a, 'o> UopBuilder<'a, 'o> {
 
     /// `forwardDelay` for the load of an instruction that also stores (read-modify-write)
     fn rmw_forward_delay(&self) -> i64 {
-        let config = self.config;
-        // `ROTATE_CARRY_RMW_RE.match(instr.instrStr)`: r'^(RCL|RCR)[ _]'
-        let is_rotate_carry = ["RCL", "RCR"]
-            .iter()
-            .any(|m| self.instr.instr_str.strip_prefix(m).is_some_and(|r| r.starts_with(' ') || r.starts_with('_')));
-        match config.rotate_carry_rmw_forward_delay {
-            Some(d) if is_rotate_carry => d,
-            _ if self.non_mem_pcs.len() == 1 && !self.instr.mem_renaming => config.rmw_forward_delay + config.simple_rmw_forward_delay,
-            _ => config.rmw_forward_delay,
-        }
+        let is_simple = self.non_mem_pcs.len() == 1 && !self.instr.mem_renaming;
+        self.config.rmw_forward_delay + if is_simple { self.config.simple_rmw_forward_delay } else { 0 }
     }
 
     /// `storeUopProps`: a store-address and a store-data uop for each store
@@ -293,17 +279,6 @@ impl<'a, 'o> UopBuilder<'a, 'o> {
             });
         }
         uops
-    }
-
-    /// `intDividerPortCyclesBySize`: the uop that uses the divider (the base uop) is one of the uops of the divider's port
-    fn put_divider_uop_first(&mut self) {
-        let config = self.config;
-        if config.int_divider_port_cycles_by_size.is_empty() || self.instr.div_cycles == 0 || !matches!(self.mnemonic(), "DIV" | "IDIV") {
-            return;
-        }
-        if let Some(i) = self.non_mem_pcs.iter().position(|&pc| pc == config.int_divider_port) {
-            self.non_mem_pcs[..=i].rotate_right(1); // (the others stay in their order)
-        }
     }
 
     /// The instruction has `n` uops, no memory operand, and reads and writes both registers and flags.

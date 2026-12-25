@@ -173,30 +173,20 @@ impl AddressSet {
     }
 }
 
-/// see `microcodeAfterOddCycles`
-#[derive(Default)]
-struct DsbRun {
-    cycles: i64,
-    joined_taken_branch: bool,
-    /// the uops delivered in the last cycle
-    last_uops: usize,
-}
+/// entries (of 6 uops) per set of the uop cache (`DSBSets`)
+const DSB_SET_WAYS: i64 = 6;
 
-/// The register files of the reorder buffer (`vecRegFileSize`, `gprRegFileSize`): the registers allocated and those freed at a
-/// later cycle. The reference keeps the frees in one heap of (cycle, vector, general-purpose) and subtracts every entry whose
-/// cycle has come; since only the sums of the released entries matter, two queues of (cycle, count) are the same: the cycles of
-/// each kind are pushed in increasing order (the retire cycle plus a constant), so each queue stays sorted.
+/// The vector register file of the reorder buffer (`vecRegFileSize`): the registers allocated and those freed at a later cycle, by
+/// cycle: the frees are pushed in increasing order (the retire cycle plus a constant), so that a queue is enough.
 pub(crate) struct RegFiles {
-    /// `regFiles`: one of the two sizes is set
+    /// `regFiles`: the size is set
     pub enabled: bool,
     pub n_vec: i64,
-    pub n_gpr: i64,
     pub vec_frees: VecDeque<(i64, i64)>,
-    pub gpr_frees: VecDeque<(i64, i64)>,
     /// `ReorderBuffer.clock`: the cycle of its last `cycle` (-1 before the first)
     pub clock: i64,
-    /// `vecRegMap`: the physical register of each register name (NONE: zero, or an MMX register that was not written yet), the number of names that point to each physical register,
-    /// the unused numbers, and what the fused uops in flight release when they retire (fused uop, physical register)
+    /// `vecRegMap`: the physical register of each register name (NONE: zero, or an MMX register that was not written yet),
+    /// the number of names that point to each physical register, the unused numbers, and what the fused uops in flight release when they retire (fused uop, physical register)
     map: [u32; super::prep::N_VREGS],
     refs: Vec<u32>,
     unused: Vec<u32>,
@@ -209,15 +199,13 @@ pub(crate) struct RegFiles {
 impl RegFiles {
     pub fn new(cfg: &crate::config::UArchConfig) -> RegFiles {
         RegFiles {
-            enabled: cfg.vec_reg_file_size.is_some() || cfg.gpr_reg_file_size.is_some(),
+            enabled: cfg.vec_reg_file_size.is_some(),
             n_vec: if cfg.vec_reg_map { 16 } else { 0 },
-            n_gpr: 0,
             map: std::array::from_fn(|i| if i < 16 { i as u32 } else { NONE }),
             refs: vec![1; 16],
             unused: vec![],
             releases: VecDeque::new(),
             vec_frees: VecDeque::new(),
-            gpr_frees: VecDeque::new(),
             clock: -1,
             n_loads: 0,
             n_stores: 0,
@@ -346,8 +334,6 @@ pub(crate) struct FrontEnd {
     ms_post_stall: i64,
     /// there was a microcoded instruction (see `dsbTakenBranchEndsCycle`)
     dsb_after_ms: bool,
-    /// `microcodeAfterOddCycles`: the reads of the uop cache since the last microcoded instruction (None before the first one)
-    dsb_run: Option<DsbRun>,
     // DSB
     dsb_block_queue: DsbBlockQueue,
     dsb_delay_in_prev_cycle: bool,
@@ -403,7 +389,6 @@ impl FrontEnd {
             ms_stalled: 0,
             ms_post_stall: 0,
             dsb_after_ms: false,
-            dsb_run: None,
             dsb_block_queue: DsbBlockQueue::default(),
             dsb_delay_in_prev_cycle: false,
             dsb_last_entry: (NONE, false),
@@ -670,11 +655,10 @@ impl<'a> Sim<'a> {
 
     /// The per-set capacity of the uop cache (`DSBSets`, in `FrontEnd.__init__`): a 64-byte block of the body goes to the set that
     /// the line of its last instruction selects (counted from the line of the body's first instruction), and its entries count
-    /// against `DSBSetWays`. In a set that needs more, only its first blocks (in body order) up to `DSBSetRetain` entries stay
+    /// against `DSB_SET_WAYS`. In a set that needs more, only its first blocks (in body order) up to `DSBSetRetain` entries stay
     /// cached. The front end leaves the uop cache at the first block that is not cached and returns only at the loop branch, so
     /// every block from that one on is decoded.
     fn apply_dsb_sets(&mut self, cache_blocks: &[Block], sets: i64) -> Result<(), SimError> {
-        let ways = self.cfg.dsb_set_ways;
         let retain = self.cfg.dsb_set_retain;
         // unreachable: a loop body has an instruction, and a cache block is not empty
         if cache_blocks.iter().any(|b| b.0 >= b.1) {
@@ -703,7 +687,7 @@ impl<'a> Sim<'a> {
         let mut hole = false;
         for (i, &b) in cache_blocks.iter().enumerate() {
             let st = block_sets[i];
-            if demand[&st] > ways {
+            if demand[&st] > DSB_SET_WAYS {
                 // (a block that does not fit is not cached; a later, smaller block of the set can still fit)
                 let u = used.entry(st).or_insert(0);
                 if *u + entries[i] <= retain {
@@ -930,10 +914,6 @@ impl<'a> Sim<'a> {
         let mut new_instr_i_uops = std::mem::take(&mut self.fe.instr_i_uops);
         new_instr_i_uops.clear();
         self.dsb_cycle(&mut new_instr_i_uops)?;
-        if let (Some(run), true) = (&mut self.fe.dsb_run, self.fe.ms_uop_queue.is_empty()) {
-            run.cycles += 1;
-            run.last_uops = new_instr_i_uops.iter().filter(|x| x.1 != NONE).count();
-        }
         new_uops.extend(new_instr_i_uops.iter().filter(|x| x.1 != NONE).map(|x| x.1));
         // the check uses the last entry read from the DSB in this cycle, not the last uop (fork fix: an entry of a microcoded
         // instruction or of one without uops has no uop of its own, and a branch macro-fused with the previous instruction has
@@ -1183,14 +1163,6 @@ impl<'a> Sim<'a> {
                 if entry.requires_extra_entry && remaining_slots < 2 {
                     return Ok(());
                 }
-                let (inst, last) = (entry.inst, self.fe.dsb_last_entry.0);
-                if last != NONE && last != inst {
-                    let info = &self.prep.info[self.inst_instr(last)];
-                    let loop_branch = info.has(inf::LAST_DECODED) && info.has(inf::BRANCH | inf::MACRO_FUSED_NEXT);
-                    if let (Some(run), true) = (&mut self.fe.dsb_run, loop_branch) {
-                        run.joined_taken_branch = true;
-                    }
-                }
             }
             let entry = self.fe.dsb_block_queue.pop_first_entry().unwrap();
             let complete = entry.uop == NONE || entry.ms_uops.1 != 0 || {
@@ -1272,7 +1244,6 @@ impl<'a> Sim<'a> {
     fn ms_add_uops(&mut self, uops: (u32, u32), prev_uop_source: UopSource) {
         self.fe.ms_uop_queue.extend(uops.0..uops.0 + uops.1);
         self.fe.dsb_after_ms = true;
-        let run = if self.cfg.microcode_after_odd_cycles { self.fe.dsb_run.replace(DsbRun::default()) } else { None };
         let first = &self.uops[self.lams[uops.0 as usize].first_uop as usize];
         let extra = self.prep.info[self.prep.props[first.prop as usize].instr as usize].microcode_extra_cycles;
         for lam in uops.0..uops.0 + uops.1 {
@@ -1282,8 +1253,7 @@ impl<'a> Sim<'a> {
             self.fe.ms_stalled = 1 + extra.1;
             self.fe.ms_post_stall = 1;
         } else if prev_uop_source == UopSource::Dsb {
-            let odd = run.is_some_and(|r| r.cycles % 2 == 1 && r.joined_taken_branch && r.last_uops > 1);
-            self.fe.ms_stalled = self.cfg.dsb_ms_stall + extra.0 + odd as i64;
+            self.fe.ms_stalled = self.cfg.dsb_ms_stall + extra.0;
             self.fe.ms_post_stall = 0;
         }
     }
@@ -1453,13 +1423,8 @@ impl<'a> Sim<'a> {
             let r = &mut self.regs;
             let c = r.clock + 1;
             r.n_vec -= RegFiles::release(&mut r.vec_frees, c);
-            r.n_gpr -= RegFiles::release(&mut r.gpr_frees, c);
             // (vecRegMap: a group in which no uop takes a vector register does not wait for one)
             if self.cfg.vec_reg_file_size.is_some_and(|s| r.n_vec + w > s) && (!self.cfg.vec_reg_map || self.group_takes_vec()) {
-                return true;
-            }
-            let r = &self.regs;
-            if self.cfg.gpr_reg_file_size.is_some_and(|s| r.n_gpr + w > s) {
                 return true;
             }
         }
@@ -1520,13 +1485,10 @@ impl<'a> Sim<'a> {
                     self.stores_retire(clock, fused);
                 }
                 if self.regs.enabled {
-                    // (the kinds counted when the uop was issued: eliminated and the properties do not change after that)
+                    // (what counted when the uop was issued: eliminated and the properties do not change after that)
                     let n_vec = if self.cfg.vec_reg_map && holds.vec != 0 { self.regs.retire_vec(fused) } else { holds.vec as i64 };
                     if n_vec != 0 {
                         RegFiles::schedule(&mut self.regs.vec_frees, clock + 1 + self.cfg.vec_reg_free_delay, n_vec);
-                    }
-                    if holds.gpr != 0 {
-                        RegFiles::schedule(&mut self.regs.gpr_frees, clock + 1 + self.cfg.gpr_reg_free_delay, 1);
                     }
                 }
             } else {
@@ -1559,7 +1521,6 @@ impl<'a> Sim<'a> {
                     self.regs.rename_vec(fused, self.prep.props[uop.prop as usize].vreg, uop.eliminated);
                 }
             }
-            self.regs.n_gpr += holds.gpr as i64;
         }
     }
 }

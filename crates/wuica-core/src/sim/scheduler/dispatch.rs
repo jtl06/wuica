@@ -61,14 +61,9 @@ impl Scheduler {
                 queue = ReadyQueue::Divider;
             }
         }
-        if port == self.names.int_divider as usize {
-            if clock < self.int_div_port_free {
-                return None;
-            }
-            if clock >= self.int_div_free {
-                if self.ready_int_div_uops.peek().is_some_and(|&Reverse(div)| older_than_port_queue(div)) {
-                    queue = ReadyQueue::IntDivider;
-                }
+        if port == self.names.int_divider as usize && clock >= self.int_div_free {
+            if self.ready_int_div_uops.peek().is_some_and(|&Reverse(div)| older_than_port_queue(div)) {
+                queue = ReadyQueue::IntDivider;
             }
         }
         if self.ports_can_block && self.blocked_resources[1 + port] != 0.0 {
@@ -328,9 +323,8 @@ impl Sim<'_> {
         } else if self.prep.fp_scheduler_mask & 1 << port != 0 {
             s.n_fp_uops_in_scheduler -= 1;
         }
-        if prop.int_div != 0 {
+        if prop.int_div {
             s.int_div_free = clock + prop.div_cycles;
-            s.int_div_port_free = clock + prop.int_div;
         } else if prop.div_cycles != 0 {
             s.blocked_resources[RES_DIV] += prop.div_cycles as f64;
             s.mark_blocked(RES_DIV);

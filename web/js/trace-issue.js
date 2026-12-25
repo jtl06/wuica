@@ -14,7 +14,6 @@ export const CAUSES = Object.freeze({
   L: ['caveat', 'load buffer full'],
   T: ['caveat', 'store buffer full'],
   V: ['caveat', 'no free vector register'],
-  G: ['caveat', 'no free general-purpose register'],
   S: ['date', 'scheduler full'],
   O: ['subtle', 'other: a uop that did not fit, serialization, merge uops'],
 });

@@ -31,7 +31,7 @@ def alone(base, params):
    if base == 'ZEN3' and (params.get('vecRegFileSize') or 30) < 30:
       params = {'vecRegMap': False, **params}
    if base in ('ZEN3', 'ADL-P') and 'memRenamingWidths' in params and not params['memRenamingWidths']:
-      params = {'storeForwardFailCommit': None, 'storeForwardPartialDelay': None, 'storeForwardHiddenStores': False, 'storeWriteBuffer': None, **params}
+      params = {'storeForwardFailCommit': None, 'storeForwardPartialDelay': None, 'storeWriteBuffer': None, **params}
    return params
 
 

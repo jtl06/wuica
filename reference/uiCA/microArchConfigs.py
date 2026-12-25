@@ -9,17 +9,15 @@ class MicroArchConfig:
                 moveEliminationSIMDSlots=4, moveEliminationGPRAllAliasesMustBeOverwritten=True, LSDEnabled=True, LSDUnrolling={}, fastPointerChasing=True,
                 slow256BitMemAcc=False, DSBBlockSize=32, simplePortAssignment=False, isAMD=False, loadPorts='23', storeAddrPorts='78',
                 storeDataPorts='49', fusiblePorts='237', dividerPort='0', loadLatency=5, portNames=None, experimental=False, portAssignment=None,
-                renameImmediateFolding=False, takenBranchPort=None, memoryRenaming=None, sameRegMoveEliminated=False, loadLineSlots=None, dataFrom=None, storeForwardDelay=4, storeLineRestrictedPorts='', narrowStorePenalty=0, storeCommitRule=None, opCacheEntryOps=0, simpleRMWForwardDelay=0, rmwForwardDelay=None, vectorStoreDataPorts='', opCacheEntryFields=0, memRenamingWidths=None,
-                memRenamingExcluded=(), memRenamingFoldedCheck=False, storeForwardFailDelay=0,
-                loadValueNumbering=False, canonicalAddresses=False, canonicalMatchRenamed=True, memRenamingAddressForms='all',
-                memRenamingLatestStore=False, memRenamingMaxStores=None, memRenamingRulesForAll=False, microcodeOps=0, microcodeWidth=4, foldedShiftDelay=0, loadOpForwardDelay=None, rotateCarryRMWForwardDelay=None, domainBypassDelay=0, fpSchedulerSize=0, fpSchedulerPorts='', splitLoadCycles=0,
-                vecRegFileSize=None, gprRegFileSize=None, vecRegFreeDelay=0, gprRegFreeDelay=0, storeForwardOverlap=False, vectorStoreForwardDelay=None,
-                storeForwardFailInterval=0, branchPorts=None, fusedALUBranchPorts=None, amdBranchFusionRules=False,
-                moveElimBlockedSlots=(), lsdLineDelivery=False, schedulerQueues=(), fastAddBypassDelay=0, aesBypassDelay=0, regLatencyOverrides=(), shaSrcBypassDelay=0, domainBypassDelayMap=(), gmFlagMerge=(), gmZeroIdiomNoPort=(), gmDestFalseDep=(), movssMergeLatency=0, scalarMoveIntDomain=False, wbConflictPorts='', wbFmaOnly=False, wbLatClasses=False, wbGprOnly=False, gprVecLatencyOverrides=(),
+                renameImmediateFolding=False, takenBranchPort=None, memoryRenaming=None, sameRegMoveEliminated=False, loadLineSlots=None, dataFrom=None, storeForwardDelay=4, storeCommitRule=None, opCacheEntryOps=0, simpleRMWForwardDelay=0, rmwForwardDelay=None, opCacheEntryFields=0, memRenamingWidths=None, memRenamingFoldedCheck=False,
+                loadValueNumbering=False, canonicalAddresses=False,
+                memRenamingLatestStore=False, microcodeOps=0, microcodeWidth=4, foldedShiftDelay=0, domainBypassDelay=0, fpSchedulerSize=0, fpSchedulerPorts='', splitLoadCycles=0,
+                vecRegFileSize=None, vecRegFreeDelay=0, storeForwardOverlap=False, vectorStoreForwardDelay=None, branchPorts=None, fusedALUBranchPorts=None, amdBranchFusionRules=False,
+                moveElimBlockedSlots=(), lsdLineDelivery=False, schedulerQueues=(), fastAddBypassDelay=0, aesBypassDelay=0, regLatencyOverrides=(), domainBypassDelayMap=(), gmFlagMerge=(), gmZeroIdiomNoPort=(), gmDestFalseDep=(), movssMergeLatency=0, scalarMoveIntDomain=False, wbConflictPorts='', wbFmaOnly=False, wbLatClasses=False, wbGprOnly=False, gprVecLatencyOverrides=(),
                 complexAddressLoadDelay=0, sharedThroughputKeys=(), gprReadPorts=0,
                 zeroLatencyDestNotRead=False, wbMaxOvertakes=None,
                 fastAddDelaysAllInputs=False, foldedShiftPortCycles=0, unlaminatedStartEntries=0, secondTakenBranchPort=None, storePairFoldedOffsets=False,
-                memOpsPerGroup=0, aguGroupPort='', twoSlotIndexedMem=False, loadQueueSize=0, loadQueueHold=0, fpSchedulers=(), divCarriedRemainder=(), microcodeDispatch=(), storeForwardAppend=False):
+                memOpsPerGroup=0, aguGroupPort='', twoSlotIndexedMem=False, loadQueueSize=0, loadQueueHold=0, fpSchedulers=(), microcodeDispatch=(), storeForwardAppend=False):
       self.name = name
       self.XEDName = XEDName # see obj/wkit/bin/xed -chip-check-list
       self.IQWidth = IQWidth # width of the instruction queue
@@ -52,7 +50,6 @@ class MicroArchConfig:
       self.slow256BitMemAcc = slow256BitMemAcc # 256-bit memory load/store uops block the load/store units twice
       self.DSBBlockSize = DSBBlockSize
       self.DSBSets = None # per-set uop-cache capacity: number of sets (None: off); see FrontEnd.__init__
-      self.DSBSetWays = 6 # 6-uop entries per set
       self.DSBSetRetain = 0 # entries of an overfilled set that stay cached
       self.simplePortAssignment = simplePortAssignment # assign ports with equal probability
       # Experimental AMD support: only the back end is modeled. The front end is reduced to a dispatch-width limit (in macro-ops), uops are
@@ -74,14 +71,12 @@ class MicroArchConfig:
       # (convertXML.py); 'latency': read-modify-write instructions for which uops.info measured a memory-to-memory latency of at most 1 cycle
       self.memoryRenaming = memoryRenaming
       # restrictions of memory renaming for loads into general-purpose registers (None/empty: none): the memory widths (in bits) of loads and
-      # stores that can be renamed (a load is renamed only if it is not wider than the store), the instructions (iclasses) whose loads are
-      # never renamed, and whether a value computed by the renamer (renameImmediateFolding) can be renamed only if it is stored with the
-      # full width of the operation
+      # stores that can be renamed (a load is renamed only if it is not wider than the store), and whether a value computed by the renamer
+      # (renameImmediateFolding) can be renamed only if it is stored with the full width of the operation
       self.memRenamingWidths = memRenamingWidths
-      self.memRenamingExcluded = memRenamingExcluded
       self.memRenamingFoldedCheck = memRenamingFoldedCheck
-      # additional store-forwarding delay if a load reads more bytes than the store it depends on (e.g., 'mov [rsp+8], eax; mov rax, [rsp+8]')
-      self.storeForwardFailDelay = storeForwardFailDelay
+      # a load whose address has an index register or is relative to RIP is not renamed
+      self.memRenamingSimpleAddress = False
       # a MOV load from an (abstract) address that was not written since the last MOV load or store there yields the same value (e.g., the
       # pointer in 'mov rdi, [r12]; add qword ptr [rdi], 1' is the same in every iteration, so that the add forms a chain through memory)
       self.loadValueNumbering = loadValueNumbering
@@ -89,18 +84,10 @@ class MicroArchConfig:
       # [rsp+40], a pointer that advances between them, 'lea rdi, [rsi+8]'; see CanonicalAddresses in utils.py). False: only if base, index,
       # scale and displacement agree one by one
       self.canonicalAddresses = canonicalAddresses
-      # canonicalAddresses: whether a load that finds its store only by the canonical address can be memory-renamed (memoryRenaming); if False, it
-      # always uses store forwarding
-      self.canonicalMatchRenamed = canonicalMatchRenamed
-      # conditions for the renaming of such a load (mayBeMemRenamed in utils.py). The address forms: 'all'; 'noIndexedRMW': not a read-modify-write
-      # instruction with an index register; 'baseDisp': load and store both have the form base + displacement (no index, not RIP-relative)
-      self.memRenamingAddressForms = memRenamingAddressForms
-      # the store must be the latest execution of its store instruction (a pointer that advances by one element per iteration: the store of the
+      # canonicalAddresses: a load that finds its store only by the canonical address can be memory-renamed (memoryRenaming) if
+      # the store is the latest execution of its store instruction (a pointer that advances by one element per iteration: the store of the
       # previous iteration; not if the loop reads what it stored two or more iterations before)
       self.memRenamingLatestStore = memRenamingLatestStore
-      self.memRenamingMaxStores = memRenamingMaxStores # if set: at most this many other stores between the store and the load
-      # whether these conditions also apply to loads that find their store by comparing the operands one by one
-      self.memRenamingRulesForAll = memRenamingRulesForAll
       # AMD (op cache, see opCacheEntryOps): if > 0, an instruction with more than this many macro-ops is microcoded: it ends the current
       # op-cache entry, and no other instruction is delivered until the microcode sequencer has delivered its macro-ops, microcodeWidth per cycle
       self.microcodeOps = microcodeOps
@@ -108,21 +95,14 @@ class MicroArchConfig:
       # renameImmediateFolding: additional latency for a shift or rotate (also SHLX, SHRX, SARX, RORX) that reads a register whose value was
       # computed by the renamer (e.g., the result of 'add rax, 1')
       self.foldedShiftDelay = foldedShiftDelay
-      # store-forwarding delay for the loads of read-modify-write RCL and RCR (None: rmwForwardDelay)
-      self.rotateCarryRMWForwardDelay = rotateCarryRMWForwardDelay
-      self.loadOpForwardDelay = loadOpForwardDelay # store-forwarding delay for the loads of load-op instructions (None: storeForwardDelay)
       # if set: the number of different cache lines that loads can access per cycle; loads to the same line at different offsets share an access.
       # Modeled statically: a load may only use the load ports after the first loadLineSlots ones if another load of the loop accesses the same
       # cache line at a different offset (see instructions.py).
       self.loadLineSlots = loadLineSlots
-      self.rmwForwardDelayOverride = rmwForwardDelay # store-forwarding delay for loads of read-modify-write instructions (None: storeForwardDelay)
+      # store-forwarding delay for loads of read-modify-write instructions
+      self.rmwForwardDelay = storeForwardDelay if (rmwForwardDelay is None) else rmwForwardDelay
       self.simpleRMWForwardDelay = simpleRMWForwardDelay # additional store-forwarding delay for loads of read-modify-write instructions whose operation is a single uop
       self.storeForwardDelay = storeForwardDelay # delay between the address and data of a store being ready and a load that reads it
-      # store-data ports that a store may only use if another store of the loop writes to the same cache line (see instructions.py)
-      self.storeLineRestrictedPorts = storeLineRestrictedPorts
-      self.vectorStoreDataPorts = vectorStoreDataPorts # store-data ports that are only used by vector stores
-      # if > 0: a loop with an 8- or 16-bit store and stores to L >= 2 different cache lines takes at least L + narrowStorePenalty cycles per iteration
-      self.narrowStorePenalty = narrowStorePenalty
       # (block size, unit, window, delay): cycles per iteration in which the stores leave the store queue; see storeCommitCycles in utils.py
       self.storeCommitRule = storeCommitRule
       # with storeCommitRule: no load starts in the cycles up to a run of stores that writes only a part of a unit (see storeCommitCycles)
@@ -174,25 +154,19 @@ class MicroArchConfig:
       # ((instruction string, latency), ...): the latency between a general-purpose register operand and a vector register operand
       # of these forms (either direction); their other latencies are kept (instructions.py)
       self.gprVecLatencyOverrides = gprVecLatencyOverrides
-      # Register files (None: no limit). At most vecRegFileSize macro-ops that write a vector register (XMM/YMM/ZMM/MM), and at most
-      # gprRegFileSize that write a general-purpose register, are in flight (issued and their register not yet freed); eliminated moves
-      # do not count. A register is freed when its macro-op retires, and can be allocated again vecRegFreeDelay
-      # (gprRegFreeDelay) cycles later. Issue stops
+      # The vector register file (None: no limit). At most vecRegFileSize macro-ops that write a vector register (XMM/YMM/ZMM/MM) are in flight
+      # (issued and their register not yet freed); eliminated moves do not count. A register is freed when its macro-op retires,
+      # and can be allocated again vecRegFreeDelay cycles later. Issue stops
       # when a full issue group would not fit (as for RBWidth). The size is the number of physical registers minus those that hold the
       # architectural state.
       self.vecRegFileSize = vecRegFileSize
-      self.gprRegFileSize = gprRegFileSize
       self.vecRegFreeDelay = vecRegFreeDelay
-      self.gprRegFreeDelay = gprRegFreeDelay
       # if True: a load whose first byte lies inside an older store with the same base, index and scale but another displacement reads
       # from that store (forwarded with the normal delay if it fits in the rest of the store, else a forwarding failure); otherwise such a
       # load is independent of the store
       self.storeForwardOverlap = storeForwardOverlap
       # (xmm, ymm): additional forwarding delay when the load's instruction writes a 128-bit (or narrower) or a 256-bit vector register
       self.vectorStoreForwardDelay = vectorStoreForwardDelay
-      # if > 0: loads whose forwarding fails are handled one at a time: each one's value is ready no earlier than this many cycles after
-      # the previous failing load's
-      self.storeForwardFailInterval = storeForwardFailInterval
       # if set: the ports of conditional and unconditional branches (their non-memory uops), replacing those of the instruction data
       self.branchPorts = branchPorts
       # AMD: if set, a fused pair whose first instruction writes a general-purpose register (ADD, SUB, INC, DEC, AND, OR, XOR + Jcc) executes
@@ -219,8 +193,6 @@ class MicroArchConfig:
       self.aesBypassDelay = aesBypassDelay
       # ((instruction string, latency), ...): every register-to-register latency of these forms (instructions.py)
       self.regLatencyOverrides = regLatencyOverrides
-      # cycles added to the second source of SHA1RNDS4 when its producer is another kind of vector operation (ICX probes)
-      self.shaSrcBypassDelay = shaSrcBypassDelay
       # if > 0: a load whose address has a scaled index (scale 2, 4 or 8) or a base, an index and a displacement takes this many cycles
       # longer (the load uops of all instructions, whichever address register the dependency comes through)
       self.complexAddressLoadDelay = complexAddressLoadDelay
@@ -239,9 +211,8 @@ class MicroArchConfig:
       # counts once); an instruction that would exceed it starts the next group, unless it is the first with such uops
       self.memOpsPerGroup = memOpsPerGroup
       # if > 0: the instructions of an issue group are in at most this many 64-byte lines of code (lines of different iterations count separately; an
-      # instruction or fused pair that crosses a line boundary is in both), and at most this many of them are branches (a fused pair is one)
+      # instruction or fused pair that crosses a line boundary is in both)
       self.linesPerGroup = 0
-      self.branchesPerGroup = 0
       # AMD: if not None, a uop that only has load ports gets, among its ports, the one with the fewest uops of the current dispatch group (uops of earlier
       # groups do not count); ties: this port first, then the one that was not used for the longest time
       self.aguGroupPort = aguGroupPort
@@ -258,10 +229,6 @@ class MicroArchConfig:
       # leave the queue in order, at most two per scheduler: to the one with fewer waiting uops (if equal: number (position + cycle) % 2), or to the
       # other one if this is not possible. In a scheduler, a uop with two possible ports gets the one with fewer waiting uops; ties alternate.
       self.fpSchedulers = fpSchedulers
-      # list of (forms, latency, divider cycles): if RDX of a DIV of one of these forms (prefixes of its string) is the remainder of the last DIV of these
-      # forms before it, in the same or the previous iteration, also through copies by MOV, all its latencies are longer by the second value, and it
-      # blocks the divider for the third one (the quotient of such a division fills the whole register)
-      self.divCarriedRemainder = divCarriedRemainder
       # AMD: list of (forms, D, S): an instruction of one of these forms (prefixes of its string) starts a dispatch group, no other instruction is dispatched
       # in the D cycles from this one on, and it then takes the first S slots of the group after them (unless this group starts with another such
       # instruction). When it is delivered from the op cache, it takes one slot and ends its entry; microcodeOps does not apply to it. (Whether the loop
@@ -276,7 +243,7 @@ class MicroArchConfig:
       # - The load reads once the store has entered. If it is dispatched less than 'visible' cycles after this, its value is ready 'latency' cycles after this
       #   and at least 'repeat' cycles later than normal, and it repeats this while some of its bytes are in the cache and some are not. Two loads that wait
       #   for the same store share a cycle.
-      # It replaces storeForwardFailDelay and storeForwardFailInterval and needs canonicalAddresses.
+      # It needs canonicalAddresses.
       self.storeWriteBuffer = None
       # AMD: (lag, waiting, size): the integer uops are bound to the four queues of schedulerQueues (its sizes are not used) when they are issued, instead of
       # to the least-loaded port. Per cycle, each queue takes one fused uop with an ALU uop or a store, those with the fewest entries 'lag' cycles ago
@@ -284,25 +251,15 @@ class MicroArchConfig:
       # 'waiting' of them wait or if the queues (of 'size' entries) are full. See bindToQueues in uiCA.py. Uops that only stand for lost cycles or result
       # slots of an instruction are not bound (see setQueueProperties). Port q dispatches nothing in a cycle in which port d dispatches a branch.
       self.queueBinding = ()
-      # with queueBinding: one uop per cycle that moves a value from a general-purpose to a vector register is bound; its FP uop has no entry in fpSchedulers
-      self.gprToVecOnePerCycle = False
+      # the FP uop of a move from a general-purpose to a vector register has no entry in fpSchedulers
       self.gprToVecNoFpEntry = False
       # AMD, with vecRegFileSize: if True, the vector registers are counted with a map of names: a uop that writes a register takes a new physical one, an
       # eliminated move gives the one of its source another name, zero idioms need none, and an instruction with several FP uops takes one for each value
       # between them until it retires. A physical register is free vecRegFreeDelay cycles after the uop that overwrote its last name has retired. At the
       # start 16 are in use. Only uops that take a register wait.
       self.vecRegMap = False
-      # if > 0, a load that gets its value from a 256-bit store waits this many cycles more, and the first value of vectorStoreForwardDelay holds for all
-      # vector registers
-      self.wideStoreForwardDelay = 0
-      # number of cycles after its dispatch in which a store-data uop is finished, for the retirement (None: 2, as every other uop without a latency)
-      self.storeDataFinish = None
       # if True, an instruction that uses RSP after a PUSH, POP, CALL or RET needs no stack-synchronization uop
       self.noStackSyncUops = False
-      # AMD: if True, the ALU slots that widening multiplies and moves from a vector to a general-purpose register lose (Instr.extraUops) coincide with those
-      # of the instructions of microcodeDispatch with D > 1: for each of their D cycles, one such multiply keeps only one uop besides that of ALU1, or one
-      # such move none (a fit)
-      self.aluSlotMicrocodeCovers = False
       # AMD: if True, every other instruction with more than microcodeOps macro-ops is treated in the same way, with D = macro-ops / microcodeWidth (rounded
       # up) and S = 0
       self.microcodeAlone = False
@@ -350,47 +307,17 @@ class MicroArchConfig:
       # nothing in the loop, other, integer, multiply-add unit, AES, zero idiom; see vecValueClass). The largest entry over a uop's operands
       # (general-purpose registers excepted) and the old value of its destination register is added to its last operand
       self.vecBypassCosts = None
-      # with vecBypassCosts: instructions (first word, without a leading V) for which an operand that the loop never writes counts as a zero idiom
-      self.zeroLiveInOperands = ()
       # 'movzx r32/r64, r8' with a source whose number has the low three bits 4 to 7 (SPL, BPL, SIL, DIL, R12B to R15B) is executed, not eliminated
       # (for the configurations without movzxHigh8AliasCanBeEliminated, the table has this)
       self.movzxLow4NotEliminated = False
-      # with renameImmediateFolding: a move with a 32-bit destination from a register whose value the renamer computed is executed, not eliminated
-      self.foldedNarrowMoveExecutes = False
       # a macro-fused CMP or TEST with memory and an index register is not unlaminated
       self.fusedCompareNotUnlaminated = False
-      # 'mov r64, imm32' and, with renameImmediateFolding, 'add r64, imm32' and 'sub r64, imm32' with -limit <= imm < limit are handled by the renamer,
-      # 'lea r64, [base+disp32]' with a displacement outside of these limits is executed (0: off)
-      self.renamerImmediateLimit = 0
       # (beginning of the uops.info string, cycles after the uop cache, cycles after the decoders): the microcode sequencer starts that much later than
       # DSB_MS_Stall (after the uop cache) or 1 cycle (after the decoders)
       self.microcodeExtraCycles = ()
-      # an instruction without a uop that writes flags (XOR and SUB of a register with itself, CLC) gives them at once; not one that the renamer computes
-      # from another value (foldedFlagDelay). False: a reader depends on the instruction that wrote flags before
-      self.idiomWritesFlags = False
-      # a value that the renamer computed (renameImmediateFolding) and a MOV or PUSH stored reaches only a 64-bit MOV, MOVBE or POP at rename
-      self.memRenamingFoldedOnlyMov = False
-      # other instructions with foldedShiftDelay: beginnings of the uops.info string without a leading V. They do not hold their port (foldedShiftPortCycles)
-      self.foldedDelayInstrs = ()
-      # with renameImmediateFolding: the flags of an ADD, SUB, INC or DEC that the renamer computes are ready this many cycles after its input (0: they
-      # are not modeled, a reader depends on the instruction that wrote flags before)
-      self.foldedFlagDelay = 0
-      # with renameImmediateFolding: additional latency for the data of a store
-      self.foldedStoreDataDelay = 0
       # with storeForwardFailCommit: a load of B bytes from a store of more than 8 bytes that has all of them fails to forward if they lie in more than
       # one of the pieces of max(8, B) bytes of the store
       self.storeForwardWideCross = False
-      # with storeForwardFailCommit: a load reads from the youngest store that wrote one of its bytes also if a later, narrower store to the address of
-      # this store wrote none of them (as long as both are not yet in the cache)
-      self.storeForwardHiddenStores = False
-      # a load that does not write memory gets the value of a store that has all of its bytes one cycle earlier, if the instruction has no vector register
-      # operand and does not sign-extend, or if it is one load uop into an XMM register and the store has no vector register operand
-      self.storeForwardEarly = False
-      # no load gets its value at rename from a store whose instruction has a vector register operand
-      self.memRenamingNotFromVector = False
-      # implicit changes of RSP (PUSH, POP) and writes of AH, BH, CH, DH do not keep a loop out of the loop stream detector (which delivers no stack
-      # synchronization uops)
-      self.lsdStackAndHigh8 = False
       # once the microcode sequencer has delivered a uop, the uop cache does not go on to another block in the cycle in which it delivers the end of the
       # loop
       self.dsbTakenBranchEndsCycle = False
@@ -401,13 +328,9 @@ class MicroArchConfig:
       self.loadBanks = 0
       # A load waits for the youngest older store that wrote any of its bytes, if that store does not have all of them: (visible, latency, repeat). The
       # stores are written to the cache in program order after they have retired, up to two of the same line per cycle; W is the cycle in which the
-      # store is written. A load that is dispatched before W + visible gets its value at the latest of W + latency, its normal time + repeat, and the
-      # time from storeForwardFailDelay; a later one is not delayed. None: only storeForwardFailDelay and storeForwardFailInterval
+      # store is written. A load that is dispatched before W + visible gets its value at the latest of W + latency and its normal time + repeat; a
+      # later one is not delayed. None: the load is forwarded as if the store had all of its bytes
       self.storeForwardFailCommit = None
-      # with storeForwardFailCommit: a store that did not have to wait for the one before it is written alone (not paired with the next)
-      self.firstStoreWrittenAlone = False
-      # with storeForwardFailCommit: if this many loads have already waited for the store, a further one needs 'repeat' more cycles (None: no limit)
-      self.storeForwardFailLoads = None
       # cycles between the multipliers and the units for integer and logic operations with a latency of 1 (bypassClass in uiCA.py), added once to the
       # latest input: a uop on port 0 or 1 reads a result of a multiplier, or a multiplier reads an integer result or a logic result from port 0 or 1
       # (ROUND: twice as many)
@@ -432,9 +355,8 @@ class MicroArchConfig:
       # next issue group
       self.unlaminatedPerCycle = 0
       # port behind which integer divides have a divider of their own ('': they use the divider behind dividerPort). A divide waits in a queue of its
-      # own; when it goes, the port takes no other uop for intDividerPortCycles cycles (one cycle for an 8- or 16-bit divisor)
+      # own
       self.intDividerPort = ''
-      self.intDividerPortCycles = 0
       # with storeForwardFailCommit: a narrower store at the first byte of the load does not block it if the load reads 2 to 8 bytes for general-purpose
       # registers (without sign extension), or 16 bytes into XMM registers from a store of at least 4 bytes; the value is available
       # storeForwardDelay + this many cycles after the store's address and data, and the load only waits for older stores of the other bytes
@@ -444,25 +366,12 @@ class MicroArchConfig:
       self.retireDelay = 0
       # with wbConflictPorts: the uop with the branch that closes the loop neither needs nor takes a result cycle
       self.wbNoLoopBranch = False
-      # with intDividerPort, instead of intDividerPortCycles: further cycles in which the port takes no other uop after a divide, by the size of the divisor
-      # (up to 16 bits, 32, 64); the uop that occupies the divider is then the first uop of the instruction that can only use intDividerPort
-      self.intDividerPortCyclesBySize = ()
       # if True: ADC and SBB with a memory destination and a register source add the register to the loaded value first and the carry flag after that, in two
       # uops (the value to store, and the flags), so the carry goes from one of them to the next in one cycle
       self.adcMemLateCarry = False
       # if True: the second uop of a MUL, MULX or one-operand IMUL of 64 bits computes the high half (from the inputs of the first one, which writes only
       # the low half)
       self.mulHighSecondUop = False
-      # if True: one more cycle after the uop cache if it was read in an odd number of cycles since the last microcoded instruction, in one of them past the
-      # branch that closes the loop, and in the last one for more than one uop
-      self.microcodeAfterOddCycles = False
-      # if True: taking port 1 away from the vector instructions in code with ZMM registers keeps the order of an instruction's port data (which decides the
-      # uop that is the last one); if False, the changed entries go to the end
-      self.zmmPortsKeepOrder = False
-
-   @property
-   def rmwForwardDelay(self):
-      return self.storeForwardDelay if (self.rmwForwardDelayOverride is None) else self.rmwForwardDelayOverride
 
 MicroArchConfigs: Dict[str, MicroArchConfig] = {}
 
@@ -641,9 +550,8 @@ MicroArchConfigs['ZEN3'] = MicroArchConfig(
    experimental = True,
    memoryRenaming = 'data',
    # perf, Ryzen 7 7735U (store-reload chains such as 'mov eax, [rsp+8]; add eax, 1; mov [rsp+8], eax', 1 cycle per iteration): loads are renamed
-   # only for 32- and 64-bit MOV and POP; chains with MOVZX, MOVSX or MOVSXD loads, or 8- or 16-bit loads, take 7.8-8.9 cycles
+   # only for 32- and 64-bit MOV and POP; chains with 8- or 16-bit loads take 7.8-8.9 cycles (also with MOVSXD loads: not modeled)
    memRenamingWidths = (32, 64),
-   memRenamingExcluded = ('MOVZX', 'MOVSX', 'MOVSXD'),
    loadValueNumbering = True,
    # perf, Ryzen 7 7735U: 8- and 16-bit read-modify-write instructions (not memory-renamed) form chains of about uops.info's latency
    # ('add word ptr [rsi+64], 3': 6.9 cycles per iteration, 'shl word ptr [rsi+64], 3': 6.3), i.e., one cycle less than with the
@@ -658,7 +566,6 @@ MicroArchConfigs['ZEN3'] = MicroArchConfig(
    # into a ymm register 3 ('vmovdqu [rsi+256], ymm0; vpaddd ymm0, ymm0, [rsi+256]': 11.0). With these, all 27 probes are within 1 cycle.
    storeForwardOverlap = True,
    vectorStoreForwardDelay = (2, 3),
-   vectorStoreDataPorts = 'x',
    # perf, Ryzen 7 7735U (round 17, 394 store probes: 341 within 5 %, 186 with the rule before: two stores per cycle to one 64-byte line, and a constant
    # for loops with 8- or 16-bit stores): stores leave the store queue in program order, one run of consecutive stores to an aligned 32-byte
    # block per cycle. 'mov [rsi], rax; mov [rsi+16], rax': 1.00 cycle per iteration, [rsi] and [rsi+32]: 2.00, [rsi], [rsi+32], [rsi+8],
@@ -682,7 +589,6 @@ MicroArchConfigs['ZEN3'] = MicroArchConfig(
                           'BTS (M64, R'), 2, 0),
                         (('DPPD (XMM, XMM', 'VDPPD (XMM, XMM, XMM'), 2, 0),
                         (('DPPS (XMM, XMM', 'VDPPS (XMM, XMM, XMM', 'VDPPS (YMM'), 3, 0)),
-   divCarriedRemainder = ((('DIV (R64', 'DIV (M64'), 9, 12), (('DIV (R32', 'DIV (M32'), 3, 6)),
    # perf, Ryzen 7 7735U: 8 nops + dec/jnz (9 macro-ops): 2 cycles per iteration (dispatch width alone: 1.5); 10 nops: 2; 12: 2.17; 14: 2.5.
    # 7 'mov r64, imm64' (70 bytes) + dec/jnz: 3 (fields and lines, see below)
    opCacheEntryOps = 8,
@@ -711,7 +617,6 @@ MicroArchConfigs['ZEN3'] = MicroArchConfig(
    # perf, Ryzen 7 7735U (microbench lb/r9b.txt): a chain of K FMAs per iteration (independent iterations) takes 4.05, 5.07, 6.48, 10.09
    # and 18.86 cycles per iteration for K = 8, 10, 12, 16, 24 (latency 4, two FMA pipes: K/2 without a limit on the uops that wait): about
    # 56 FP uops wait in the scheduler, younger ones in the non-scheduling queue
-   fpSchedulerSize = 56,
    fpSchedulerPorts = 'klmnop',
    # perf, Ryzen 7 7735U (round 11, window probes: two independent 60-cycle chains of 20 'vmulpd' separated by N instructions that write
    # vector registers): flat up to N = 112, then a jump of 12 cycles at N = 116 and about 1 cycle per 4 more, with ymm or xmm
@@ -817,15 +722,15 @@ MicroArchConfigs['ADL-P'].memoryRenaming = 'latency' # and loads into general-pu
 # computes (add/sub with immediate, lea) if they are stored with 32 or 8 bits ('mov eax, [rsp+8]; add rax, 1; mov [rsp+8], eax'); 8-bit loads
 # ('movzx eax, byte ptr [rsp+8]; add eax, 1; mov [rsp+8], al') are renamed
 MicroArchConfigs['ADL-P'].memRenamingWidths = (8, 32, 64)
-MicroArchConfigs['ADL-P'].memRenamingExcluded = ('MOVSX', 'MOVSXD')
 MicroArchConfigs['ADL-P'].memRenamingFoldedCheck = True
-# perf, Core i7-12650H: 'mov rax, [rsp+8]; mov [rsp+8], eax' (a load that is wider than the store) takes 20 cycles per iteration
-MicroArchConfigs['ADL-P'].storeForwardFailDelay = 15
+# perf, Core i7-12650H: 65 loops with one location and an index ('inc dword ptr [rsi+r9*4]', 'mov eax, [rsi+rdx]; add eax, 1; mov [rsi+rdx], eax')
+# take 6.0 to 8.1 cycles; without the index they take 1 to 2
+MicroArchConfigs['ADL-P'].memRenamingSimpleAddress = True
 # perf, Core i7-12650H: random loops with a store and a load from the same address that is not memory-renamed (e.g. a vector store and
 # load, 'movaps [rsi+7232], xmm7; movaps xmm2, [rsi+7232]') fit a forwarding delay of 5 better than 4 (microbench dev9, fresh, holdout2/3: +0.1..+0.4%
 # within 10%, 1-2 loops broken per set)
 MicroArchConfigs['ADL-P'].storeForwardDelay = 5
-MicroArchConfigs['ADL-P'].rmwForwardDelayOverride = 4 # read-modify-write chains (microbench SET=rmw2, rmwctx) fit the default delay
+MicroArchConfigs['ADL-P'].rmwForwardDelay = 4 # read-modify-write chains (microbench SET=rmw2, rmwctx) fit the default delay
 MicroArchConfigs['ADL-P'].loadValueNumbering = True
 # perf, Core i7-12650H (microbench SET=fold7): a register whose value the renamer computed is used by most instructions at no cost ('add r13, 2;
 # and r13, r8', also add, sub, xor, lea, not, neg, andn, stores: 1 cycle per iteration), but shifts and rotates get it two cycles later ('add r13, 2;
@@ -856,18 +761,8 @@ MicroArchConfigs['ICX'].experimental = True
 # (random loops, e.g. a store and a 32-bit reload in a chain: 4.06). For read-modify-write instructions the delay is one cycle longer than the
 # default (fits the short loops and most random ones); for other loads the default fits the random loops better (fresh set: 81.6% within 10%
 # vs. 80.9% with 5).
-MicroArchConfigs['ICX'].rmwForwardDelayOverride = 5
-# perf, Xeon Gold 6314U: 'mov rax, [rsp+8]; mov [rsp+8], eax' (a load that is wider than the store) takes 19 cycles per iteration
-MicroArchConfigs['ICX'].storeForwardFailDelay = 14
-# perf, Xeon Gold 6314U: a store and a load-op instruction that reads it in a chain ('mov [rsi+7168], rdx; add rdx, [rsi+7168]') take 7.5-8 cycles
-# per iteration in random loops (microbench dev11, found with fuzz/ablate.py; 6 with the default delay); a delay of 5 fits them better than 6
-MicroArchConfigs['ICX'].loadOpForwardDelay = 5
+MicroArchConfigs['ICX'].rmwForwardDelay = 5
 MicroArchConfigs['ICX'].loadValueNumbering = True
-# perf, Xeon Gold 6314U, random loops (microbench dev13): read-modify-write RCL/RCR chains are one cycle shorter than with rmwForwardDelay
-# ('rcl qword ptr [rsi+6656], cl' 11.1 cycles per iteration, predicted 13 with 5; 'rcl word ptr [rsi+6912], 1' 7.1, predicted 9). Other
-# shifts and rotates on memory are also about one cycle shorter there (6.0-6.3 instead of 7), but take 6.8-7.3 in the short loops of
-# microbench SET=rmw2 and rmwctx (timing-dependent forwarding, see above), so they keep the delay of 5.
-MicroArchConfigs['ICX'].rotateCarryRMWForwardDelay = 4
 # perf, Xeon Gold 6314U (microbench lb/r9a.txt): a load that crosses a 64-byte line occupies its load port for 2 cycles (4 crossing
 # 8- or 32-byte loads per iteration: 4.00 cycles, 8: 8.00; 32-byte loads at 4-byte offsets from a pointer that advances by 32: 6.00,
 # predicted 6.00); the latency is 6 cycles longer (not modeled)
@@ -880,12 +775,9 @@ MicroArchConfigs['ICX'].splitLoadCycles = 2
 MicroArchConfigs['ICX'].vecRegFileSize = 176
 MicroArchConfigs['ICX'].vecRegFreeDelay = 10
 # Round 11 (perf, Xeon Gold 6314U, forwarding probes): a 1/2/4-byte load at an offset inside an older 8- or 16-byte store forwards with
-# the latency of an exact match (5 cycles per chain; before: independent, 1); into ymm 1 cycle more than into xmm or a GPR (6 against 5);
-# a 16-byte load of four 4-byte stores costs 18 cycles of throughput per failing load (1, 2, 4 per iteration: 18.0, 36.0, 72.0; before
-# 2, 4, 8; now 18, 36, 72). Not modeled: zmm (7.7).
+# the latency of an exact match (5 cycles per chain; before: independent, 1). Not modeled: into ymm 1 cycle more than into xmm or a GPR
+# (6 against 5), zmm (7.7).
 MicroArchConfigs['ICX'].storeForwardOverlap = True
-MicroArchConfigs['ICX'].vectorStoreForwardDelay = (0, 1)
-MicroArchConfigs['ICX'].storeForwardFailInterval = 18
 # Round 11 (perf, Xeon Gold 6314U, 26 move-elimination probes plus 25 of the diagnosis; uops executed): in loops that take a whole
 # number of cycles, the number of eliminable moves that execute per iteration depends only on how many there are (0 for 1-3, 1 for 4-8,
 # 2 for 10 and 12), not on their sources, destinations, width (GPR, xmm, ymm), spacing or the loop length: exactly the moves that the
@@ -913,11 +805,9 @@ MicroArchConfigs['ICX'].schedulerQueues = (('0156', 84), ('2378', 46), ('49', 38
 # Round 14 (perf, Xeon Gold 6314U, single-form chain probes, 82 loops, two passes each): an AES round (AESENC, AESDEC and their LAST forms)
 # next to another vector operation in a chain takes 2 cycles more per round trip than the latencies (AES and VPXOR 6.0 per pair, model 4.0; the
 # same with integer, shuffle and FP operations; AES rounds alone 3.0 per operation, as in the data): one cycle in each direction. SHA1RNDS4
-# takes 6.0 per operation through either register (data: 6 and 5), and 2 cycles more through its second source when another operation
-# produces it (fed by PADDD or SHA1NEXTE 9.0 per pair). AES and SHA probes within 5 %: 23 -> 52 of 56. Not reproduced: SHA256RNDS2 next to other
-# operations (7.0 per pair against 5.0), SHA1NEXTE through its source.
+# takes 6.0 per operation through either register (data: 6 and 5). Not modeled: 2 cycles more through its second source when another operation
+# produces it (fed by PADDD or SHA1NEXTE 9.0 per pair), SHA256RNDS2 next to other operations (7.0 per pair against 5.0), SHA1NEXTE through its source.
 MicroArchConfigs['ICX'].aesBypassDelay = 1
-MicroArchConfigs['ICX'].shaSrcBypassDelay = 2
 MicroArchConfigs['ICX'].regLatencyOverrides = (('SHA1RNDS4 (XMM, XMM, I8)', 6),)
 # Round 14 (perf, Xeon Gold 6314U, bodies of 512 to 6,144 NOPs or chain-free instructions of 2 to 8 bytes, with the uop-cache and
 # legacy-decoder uop counters): the uop cache holds a 64-byte block in one of 64 sets of 6 entries of 6 uops. Of blocks of 3 entries
@@ -938,7 +828,6 @@ MicroArchConfigs['ICX'].LSDUnrolling = {**MicroArchConfigs['ICX'].LSDUnrolling, 
 # 6, 7, 9 and 10 are clearly worse on the 430.
 MicroArchConfigs['ICX'].gprReadPorts = 8
 MicroArchConfigs['ICX'].DSBSets = 64
-MicroArchConfigs['ICX'].DSBSetWays = 6
 MicroArchConfigs['ICX'].DSBSetRetain = 4
 # Round 11 (perf, Core i7-12650H, window probes of the ADL-P real-loop diagnosis: two 120-cycle chains separated by N fillers that wait
 # for the first chain): waiting ALU/vector uops, loads and store uops fill separate queues (onsets at 88 ALU and 96 vector fillers, 72 loads, 64
@@ -952,18 +841,14 @@ MicroArchConfigs['ADL-P'].schedulerQueues = (('0156B', 110), ('23A', 70), ('4789
 # consumer (mul, FMA, max, min, cvt, logic, shuffle, integer add, blend) one cycle later
 MicroArchConfigs['ADL-P'].fastAddBypassDelay = 1
 # Round 11 (ADL-P diagnosis probes): a GPR load at an offset inside an older store forwards in 6 cycles ('mov [rsi+256], rax; add eax,
-# [rsi+260]': 7.0 per iteration); failing 16-byte loads of four 4-byte stores 17.0 / 34.0 / 68.0 cycles for 1 / 2 / 4 per iteration
+# [rsi+260]': 7.0 per iteration)
 MicroArchConfigs['ADL-P'].storeForwardOverlap = True
-MicroArchConfigs['ADL-P'].storeForwardFailInterval = 17
 # Round 11 (ADL-P diagnosis, window probe: N vpaddd xmm fillers between two 120-cycle chains): flat to 224, 126.2 at 240, a jump to 147.0 at
 # 256, then about 0.25 per filler. 264 in-flight vector writers with the ZEN3/ICX free delay of 10 cycles reproduce it (mean error about
 # 3 %; without the delay about 6 %, the jump missing). Documented: 332 vector registers (Intel's figure for Golden Cove); 264 is the
 # probe's onset.
 MicroArchConfigs['ADL-P'].vecRegFileSize = 264
 MicroArchConfigs['ADL-P'].vecRegFreeDelay = 10
-# Round 11 (ADL-P diagnosis, window probe: N 'lea r, [r13+r14]' fillers): slower from 192 fillers (127.2); 232 in-flight GPR writers put
-# the model's onset there (128.0; past it about 4 % low). Documented: 280 integer registers.
-MicroArchConfigs['ADL-P'].gprRegFileSize = 232
 
 
 # Gracemont (Alder Lake E-core): back end from throughput probes on a Core i7-12650H E-core (CPUs 12-15, perf
@@ -1044,13 +929,16 @@ MicroArchConfigs['ADL-E'].renameImmediateFolding = False
 # renaming); RMW to one address 1.18 per iteration; ADL-P's renaming rules (GPR data) reproduce 10 more memory probes and change no other
 # probe.
 MicroArchConfigs['ADL-E'].memoryRenaming = 'latency'
+MicroArchConfigs['ADL-E'].memRenamingSimpleAddress = False
+# perf, Core i7-12650H, E-core (72 loops, 'mov [rsi], r13d; mov [rsi+4], r13d; mov rax, [rsi]' and the like): a load whose forwarding fails takes 11 cycles
+# from the store, and such loads do not overlap (12.0, 24.5, 36.5 cycles for one, two, three pairs of stores with their load)
+MicroArchConfigs['ADL-E'].storeForwardFailCommit = (7, 11, 7)
 # Not modeled: partial flags writers (inc, dec, rol, bt) chaining through the flags (9 inc + dec = 10.0 cycles); treating the flags as one
 # register reproduced 27 more probes and lost 26 (ptest/vtestps loops,
 # cmov and inc mixes), so it was left out.
 MicroArchConfigs['ADL-E'].fastAddBypassDelay = None
 # Probes: N independent vector writers behind a chain slow down from between 176 and 192; 182-196 reproduce 18 of 18
 MicroArchConfigs['ADL-E'].vecRegFileSize = 189
-MicroArchConfigs['ADL-E'].gprRegFileSize = None
 
 # Two byte stores to different blocks and 2, 4, 6, 8 loads: 2.5, 3.4, 3.9, 4.5 cycles; with 32-bit stores 2.0, 2.0, 2.7, 3.3
 MicroArchConfigs['ZEN3'].storeCommitBlocksLoads = True
@@ -1082,15 +970,12 @@ MicroArchConfigs['ADL-P'].wbGprOnly = True
 # Loads find their store by the canonical address (perf, forwarding probes on the four CPUs: 'mov rax, [rdi]; add rax, 1; mov [rdi+8], rax;
 # add rdi, 8' takes 6.6 / 1.0 / 1.0 / 1.5 cycles per iteration on ICX / ZEN3 / ADL-P / ADL-E, with four adds 9.0 / 4.0 / 4.0 / 4.0; before, the
 # load was independent of the store). Memory renaming of such a load needs the latest execution of the store instruction (a load of what was
-# stored two iterations before, four adds: 5.5 / 4.5 / 5.0 on ZEN3 / ADL-P / ADL-E); on ZEN3 also at most 15 stores in between; on ADL-P
-# base + displacement on both sides ([rdi+rcx*8], four adds: 9.3); on ADL-E no read-modify-write with an index. On ZEN3 the conditions hold for
-# every load; on ADL-P and ADL-E they are limited to the added matches (no development loop changes if they are extended; the probes for
-# ADL-P say that they should be: 'mov rax, [rsi+rcx*8]; ...; mov [rsi+rcx*8], rax' with four adds takes 9.0, predicted 4).
+# stored two iterations before, four adds: 5.5 / 4.5 / 5.0 on ZEN3 / ADL-P / ADL-E). Not modeled, because no development loop changes: on ZEN3 at
+# most 15 stores in between, on ADL-P no index register in the address ('mov rax, [rsi+rcx*8]; ...; mov [rsi+rcx*8], rax' with four adds takes
+# 9.0, predicted 4), on ADL-E no read-modify-write with an index.
 for cpu in ('ICX', 'ZEN3', 'ADL-P', 'ADL-E'):
    MicroArchConfigs[cpu].canonicalAddresses = True
 MicroArchConfigs['ZEN3'].memRenamingLatestStore = True
-MicroArchConfigs['ZEN3'].memRenamingMaxStores = 15
-MicroArchConfigs['ZEN3'].memRenamingRulesForAll = True
 # Loops that do not fit in the op cache (perf, Ryzen 7 7735U, op-cache miss counter 0x28F umask 4, about 1,500 generated straight-line bodies
 # of up to 30 KB): 64 sets of 8 entries, the set is the 64-byte line of the entry's first byte, least recently used entries are replaced.
 # In long straight-line code an entry continues into the next line. It holds at most 8 slots, and each two 32-bit fields beyond 4 cost one slot
@@ -1104,13 +989,10 @@ MicroArchConfigs['ZEN3'].memRenamingRulesForAll = True
 MicroArchConfigs['ZEN3'].opCacheSets = 64
 MicroArchConfigs['ZEN3'].opCacheFillEntries = 127
 # Round 18 (perf, Ryzen 7 7735U): entries are filled across the 64-byte lines of the code, but the front end generates the address of one line per cycle,
-# and a dispatch group takes its instructions from at most two lines and has at most two branches (704 bodies of nops and never-taken branches: all right,
-# 442 without this). 444 random loops at different offsets, predicted before they were measured, within 5 %: 63.5 -> 84.9
+# and a dispatch group takes its instructions from at most two lines (and has at most two branches: not modeled). 444 random loops at different offsets, predicted before they were measured, within 5 %: 63.5 -> 84.9
 MicroArchConfigs['ZEN3'].opCacheLinesAhead = 8
 MicroArchConfigs['ZEN3'].linesPerGroup = 2
-MicroArchConfigs['ZEN3'].branchesPerGroup = 2
 MicroArchConfigs['ZEN3'].microcodeAlone = True
-MicroArchConfigs['ZEN3'].aluSlotMicrocodeCovers = True
 # perf, Ryzen 7 7735U (round 17): the results of ALU1 (1, 3 or 4 cycles) conflict; widening multiplies claim the cycle of their first result (measured, for
 # the other instructions with two latencies a fit)
 MicroArchConfigs['ZEN3'].wbConflictPorts = 'b'
@@ -1119,7 +1001,6 @@ MicroArchConfigs['ZEN3'].wbMaxOvertakes = 4
 # perf, Ryzen 7 7735U (round 17): the four integer queues. Measured: one ALU uop per queue and cycle, the choice by the entries of some cycles before, no
 # choice at the dispatch; the three numbers were chosen with probes (24 entries: also SOG 19h, 2.10.1)
 MicroArchConfigs['ZEN3'].queueBinding = (3, 3, 24)
-MicroArchConfigs['ZEN3'].gprToVecOnePerCycle = True
 MicroArchConfigs['ZEN3'].gprToVecNoFpEntry = True
 # perf, Ryzen 7 7735U (round 17): moves and zero idioms take no vector register, instructions with several FP uops take more than one. The map is measured,
 # the two numbers (before: 144 and 10, without the 16 registers that are always in use) are a fit.
@@ -1130,10 +1011,6 @@ MicroArchConfigs['ZEN3'].vecRegFreeDelay = 6
 # write another register
 MicroArchConfigs['ZEN3'].gmZeroIdiomNoPort = ('VPXOR', 'VXORPS', 'VXORPD', 'VPANDN', 'VANDNPS', 'VANDNPD', 'VPSUBB', 'VPSUBW', 'VPSUBD', 'VPSUBQ',
                                               'VPCMPGTB', 'VPCMPGTW', 'VPCMPGTD', 'VPCMPGTQ')
-# perf, Ryzen 7 7735U (round 17): the width of the store counts, not that of the destination of the load
-MicroArchConfigs['ZEN3'].wideStoreForwardDelay = 1
-MicroArchConfigs['ZEN3'].storeDataFinish = 1
-MicroArchConfigs['ZEN3'].idiomWritesFlags = True # see AMD_SAME_REG_NO_UOP_RE in convertXML.py
 # Failed store forwarding (perf, Ryzen 7 7735U, round 17): the load waits until the store has entered the write buffer. The 5 entries and the block of 32
 # bytes have little support, the other numbers are from probes ('mov rax, [rsp+8]; mov [rsp+8], eax', a load that is wider than the store: 18 cycles)
 MicroArchConfigs['ZEN3'].storeWriteBuffer = (32, 4, 5, 17, 7, 2, 7, 5)
@@ -1141,9 +1018,7 @@ MicroArchConfigs['ZEN3'].storeWriteBuffer = (32, 4, 5, 17, 7, 2, 7, 5)
 # ('push r12; mov r9, rsp; pop r12; mov r8, rsp': 1.00 cycle per iteration, 2.00 with synchronization uops)
 MicroArchConfigs['ZEN3'].noStackSyncUops = True
 MicroArchConfigs['ADL-P'].memRenamingLatestStore = True
-MicroArchConfigs['ADL-P'].memRenamingAddressForms = 'baseDisp'
 MicroArchConfigs['ADL-E'].memRenamingLatestStore = True
-MicroArchConfigs['ADL-E'].memRenamingAddressForms = 'noIndexedRMW'
 # POPCNT, LZCNT and TZCNT do not read their destination (perf, Core i7-12650H, 32- and 64-bit registers, register and memory source: four adds to
 # r8 followed by 'popcnt r8, r14' take 1.4-1.5 cycles per iteration on a P-core and 1.8-1.9 on an E-core; 5.0 if it waited for r8, as BSF does)
 MicroArchConfigs['ADL-P'].zeroLatencyDestNotRead = True
@@ -1184,15 +1059,12 @@ MicroArchConfigs['ADL-P'].LSDUnrolling = {**MicroArchConfigs['ADL-P'].LSDUnrolli
 MicroArchConfigs['ADL-P'].storePairFoldedOffsets = True
 # Loops that do not fit in the uop cache (perf, Core i7-12650H P-core). The decoders get 32-byte blocks, 8 instructions per cycle: bodies of NOPs of 2
 # to 8 bytes that run from the decoders within 7 % (a width of 6: up to 83 % too slow); any instruction queue of 35 or more entries gives the same.
-# Capacity: the rule of the Ice Lake work with 7 entries (of 6 uops) per set and 1 that stays, chosen on 64 random bodies of 1.5 to 20 KiB; on 64 new
-# ones 56 within 5 % (36 without). Not modeled: bodies of about 20 instructions per 64 bytes partly use the decoders from 1.5 KiB on; bodies of 800 to
+# Capacity: the rule of the Ice Lake work (6 entries of 6 uops per set; 7, of which 1 stays, fit the probes a little better). Not modeled: bodies of about 20 instructions per 64 bytes partly use the decoders from 1.5 KiB on; bodies of 800 to
 # 2,000 uops can run in either state, which differs between processes.
 MicroArchConfigs['ADL-P'].preDecodeBlockSize = 32
 MicroArchConfigs['ADL-P'].preDecodeWidth = 8
 MicroArchConfigs['ADL-P'].IQWidth = 70
 MicroArchConfigs['ADL-P'].DSBSets = 64
-MicroArchConfigs['ADL-P'].DSBSetWays = 7
-MicroArchConfigs['ADL-P'].DSBSetRetain = 1
 # Port of a uop with several possible ports (perf, Core i7-12650H P-core and Xeon Gold 6314U, round 17: port counters after LFENCE and a chain that
 # keeps all uops waiting; exact port counts of 956 of 956 and 914 of 936 loops, before 364 and 412): the rule of the last two slots of the issue group
 # had to be replaced. A window of 1 or 3 slots, or uops with overlapping ports, fit at most 40 % of the loops. Eliminated instructions count on both
@@ -1227,31 +1099,22 @@ MicroArchConfigs['ICX'].wbFirstResult = True
 MicroArchConfigs['ICX'].vecBypassCosts = ((0, 0, 0, 1, 2, 3), (0, 0, 0, 2, 2, 3), (0, 0, 0, 1, 2, 0), (0, 0, 1, 1, 2, 1), (0, 0, 1, 1, 2, 2),
                                           (0, 0, 0, 1, 1, 0), (1, 1, 1, 3, 1, 4))
 MicroArchConfigs['ICX'].aesBypassDelay = 0
-# An assumption about programs, not about the CPU: these instructions widen or sum bytes with a register that was zeroed before the loop (all of the
-# 243 such operands in the programs of the development loops but one)
-MicroArchConfigs['ICX'].zeroLiveInOperands = ('PUNPCKLBW', 'PUNPCKHBW', 'PUNPCKLWD', 'PUNPCKHWD', 'PUNPCKLDQ', 'PUNPCKHDQ', 'PSADBW')
-# Moves and immediates that the renamer does not handle, and one that it does (perf, Core i7-12650H P-core, round 17: all 16 sources of MOVZX; MOV r32 and
-# MOVZX after ADD or LEA with an immediate; indexed CMP and TEST with a branch, 8 to 64 bits; the limits of the immediate are -1024 and 1023)
+# MOVZX that the renamer does not handle (perf, Core i7-12650H P-core, round 17: all 16 sources), and indexed CMP and TEST with a branch, 8 to 64 bits. Not
+# modeled: MOV r32 and MOVZX after ADD or LEA with an immediate are executed, and so are ADD and LEA with an immediate outside of -1024 to 1023
 MicroArchConfigs['ADL-P'].movzxLow4NotEliminated = True
-MicroArchConfigs['ADL-P'].foldedNarrowMoveExecutes = True
 MicroArchConfigs['ADL-P'].fusedCompareNotUnlaminated = True
-MicroArchConfigs['ADL-P'].renamerImmediateLimit = 1024
 # Three loads per cycle need three banks, not two lines (perf, Core i7-12650H P-core, round 17: six loads at offset 0 of six lines 3.02 cycles, at offsets
 # 0, 8, 16, ... 2.00, 0 and 4 alternating 2.00, 0 and 2 3.02; loops where the old and the new rule disagree within 5 %: 1 -> 44 of 57)
 MicroArchConfigs['ADL-P'].loadBanks = 1
 # Failed store forwarding (perf, round 17): 2, 4, 8 and 16 stores to one line and a wider load take 16, 17, 19 and 23 cycles on a Core i7-12650H P-core, 17,
-# 18, 20 and 24 on a Xeon Gold 6314U: pairs of stores, on Golden Cove after the first one alone. Two loads that wait for the same stores overlap. Loads
+# 18, 20 and 24 on a Xeon Gold 6314U: pairs of stores. Not modeled: on Golden Cove, the first store is written alone, and only two loads that wait for the same store overlap. Loads
 # with a narrower store at their first byte ('mov [m], r14d; mov r9, [m]': 1.00 cycles, no blocked loads) do not wait on Golden Cove, on Ice Lake they do.
 # Fresh probes within 5 %: ADL-P 32 -> 244 of 356, ICX 37 -> 219 of 340.
 MicroArchConfigs['ADL-P'].storeForwardFailCommit = (7, 14, 7)
-MicroArchConfigs['ADL-P'].firstStoreWrittenAlone = True
-MicroArchConfigs['ADL-P'].storeForwardFailLoads = 2
 MicroArchConfigs['ADL-P'].storeForwardPartialDelay = 14
-MicroArchConfigs['ADL-P'].storeForwardFailDelay = 13
-# DIV and IDIV have a divider behind port 1 (perf, Core i7-12650H P-core, round 17: with 3 to 11 POPCNT, IMUL, PDEP or BSR beside a divide, 32- and 64-bit
-# divides keep port 1 busy for two cycles, 8- and 16-bit ones for one; FP divides in parallel are not slower. Within 5 %: 0 -> 52 of 73)
+# DIV and IDIV have a divider behind port 1 (perf, Core i7-12650H P-core, round 17: with 3 to 11 POPCNT, IMUL, PDEP or BSR beside a divide; FP divides
+# in parallel are not slower. Not modeled: 32- and 64-bit divides keep port 1 busy for a second cycle)
 MicroArchConfigs['ADL-P'].intDividerPort = '1'
-MicroArchConfigs['ADL-P'].intDividerPortCycles = 2
 # At most two unlaminated uops are issued per cycle (perf, Core i7-12650H P-core, round 17; loops where the rule matters within 5 %: 5 -> 44 of 48)
 MicroArchConfigs['ADL-P'].unlaminatedPerCycle = 2
 # One cycle between multipliers and 1-cycle units (perf, Core i7-12650H P-core, round 17: per round 'mul, shift, mul' +2 cycles, 'mul, paddd' +1.4;
@@ -1261,8 +1124,6 @@ MicroArchConfigs['ADL-P'].clusterBypassDelay = 1
 MicroArchConfigs['ADL-P'].storeForwardAppend = True
 # AESKEYGENASSIST: 13 cycles, and the front end waits (perf, Core i7-12650H P-core, round 17)
 MicroArchConfigs['ADL-P'].dsbTakenBranchEndsCycle = True
-# LSD.UOPS counts all uops of loops with PUSH, POP or a write of AH or DH
-MicroArchConfigs['ADL-P'].lsdStackAndHigh8 = True
 MicroArchConfigs['ADL-P'].microcodeExtraCycles = (('AESKEYGENASSIST', 8, 7), ('VAESKEYGENASSIST', 8, 7))
 # SHA256RNDS2 and SHA1RNDS4 share one resource
 MicroArchConfigs['ADL-P'].sharedThroughputKeys = (('SHA rounds', ('SHA256RNDS2 ', 'SHA1RNDS4 ')),)
@@ -1274,35 +1135,9 @@ MicroArchConfigs['ADL-P'].internalUopAllocatesReg = True
 MicroArchConfigs['ADL-P'].vecRegFileSize = 292
 # Port 1 writes the first of two results (MUL, MULX) at its own time
 MicroArchConfigs['ADL-P'].wbFirstResult = True
-# storeForwardFailCommit has taken the place of the interval between failing loads
-MicroArchConfigs['ADL-P'].storeForwardFailInterval = 0
-# Loads that a store of a vector register serves are forwarded, not renamed (perf, Core i7-12650H P-core, round 17)
-MicroArchConfigs['ADL-P'].memRenamingNotFromVector = True
-# These instructions get no loaded value at rename (perf, Core i7-12650H P-core, round 17: ADC, ADCX, ADOX, CMOVC, ANDN, BEXTR, BLSI, BLSR, BZHI, PDEP,
-# PEXT, RORX, SARX, SHLX; the others are assumed)
-MicroArchConfigs['ADL-P'].memRenamingExcluded = ('MOVSX', 'MOVSXD', 'ADC', 'ADCX', 'ADOX', 'SBB', 'CMOVB', 'CMOVBE', 'CMOVL', 'CMOVLE', 'CMOVNB', 'CMOVNBE',
-   'CMOVNL', 'CMOVNLE', 'CMOVNO', 'CMOVNP', 'CMOVNS', 'CMOVNZ', 'CMOVO', 'CMOVP', 'CMOVS', 'CMOVZ', 'ANDN', 'BEXTR', 'BLSI', 'BLSMSK', 'BLSR', 'BZHI', 'MULX',
-   'PDEP', 'PEXT', 'RORX', 'SARX', 'SHLX', 'SHRX')
-# Memory renaming needs an address without an index register, also if load and store are written alike; a displacement alone is served, too (perf, Core
-# i7-12650H P-core, round 17)
-MicroArchConfigs['ADL-P'].memRenamingAddressForms = 'noIndex'
-MicroArchConfigs['ADL-P'].memRenamingRulesForAll = True
-# Store to load: 5 cycles into general-purpose registers and from these to a plain XMM load, 6 for everything else (perf, Core i7-12650H P-core, round 17)
-MicroArchConfigs['ADL-P'].storeForwardEarly = True
-# A narrow store does not hide the other bytes of a wider one before it at the same address (perf, Core i7-12650H P-core, round 17)
-MicroArchConfigs['ADL-P'].storeForwardHiddenStores = True
 # (perf, Core i7-12650H P-core, round 17; 2 bytes at offset 7 do forward)
 MicroArchConfigs['ADL-P'].storeForwardWideCross = True
-# Only some units take a register and the immediate that the renamer still has to add to it (perf, Core i7-12650H P-core, round 17: 'add r11, 8' or
-# 'lea r11, [r11+8]' before the reader)
-MicroArchConfigs['ADL-P'].foldedStoreDataDelay = 1
-MicroArchConfigs['ADL-P'].foldedFlagDelay = 1
-MicroArchConfigs['ADL-P'].foldedDelayInstrs = ('BSWAP', 'BT', 'BZHI', 'BEXTR', 'CQO', 'MOVBE', 'MOVD', 'MOVQ', 'PINSR', 'CVTSI2S')
-MicroArchConfigs['ADL-P'].memRenamingFoldedOnlyMov = True
-# (perf, Core i7-12650H P-core, round 17: 57 of 58 loops within 5 %, 21 before)
-MicroArchConfigs['ADL-P'].idiomWritesFlags = True
 MicroArchConfigs['ICX'].storeForwardFailCommit = (7, 16, 7)
-MicroArchConfigs['ICX'].storeForwardFailDelay = 13
 
 # Round 17, third part (perf, Xeon Gold 6314U). SHA256RNDS2 and SHA1RNDS4 share one unit: one of them every 3 cycles
 MicroArchConfigs['ICX'].sharedThroughputKeys = (('SHA rounds', ('SHA256RNDS2 ', 'SHA1RNDS4 ')),)
@@ -1313,10 +1148,10 @@ MicroArchConfigs['ICX'].retireDelay = 7
 MicroArchConfigs['ICX'].vecRegFileSize = 192
 MicroArchConfigs['ICX'].vecRegFreeDelay = 7
 
-# Write-back conflicts: a uop is overtaken in at most 71 cycles (measured); port 5 takes part (the high half of a 64-bit multiply is written there). That
-# the loop branch does not take part is a fit: it stands in for the choice of the branch's port.
+# Write-back conflicts: a uop is overtaken in at most 71 cycles (measured); port 5 takes part (the high half of a 64-bit multiply is written there)
 MicroArchConfigs['ICX'].wbConflictPorts = '015'
 MicroArchConfigs['ICX'].wbMaxOvertakes = 71
+# (perf, Xeon Gold 6314U: 'ucomiss xmm0, xmm0; dec r15; jnz' runs at 1.00 cycles, predicted 1.67 without this)
 MicroArchConfigs['ICX'].wbNoLoopBranch = True
 
 # The limiter of the core (perf, Xeon Gold 6314U, round 18): dense code runs at full speed and stops once in every 128 cycles, for 5 to 70 cycles, until
@@ -1330,9 +1165,8 @@ MicroArchConfigs['ICX'].activityTrigger = 1000
 MicroArchConfigs['ICX'].activityUnits = 4460
 MicroArchConfigs['ICX'].accessWeights = ((200, 200, 229, 314, 870, 0), (305, 341, 413, 550, 832, 101))
 
-# DIV and IDIV have a divider behind port 1; a 64-bit divide keeps the port busy for one more cycle (measured)
+# DIV and IDIV have a divider behind port 1
 MicroArchConfigs['ICX'].intDividerPort = '1'
-MicroArchConfigs['ICX'].intDividerPortCyclesBySize = (0, 0, 1)
 
 # ADC and SBB to memory read the carry late: chains through the carry flag take one cycle per instruction
 MicroArchConfigs['ICX'].adcMemLateCarry = True
@@ -1340,21 +1174,9 @@ MicroArchConfigs['ICX'].adcMemLateCarry = True
 # The uop of a 64-bit MUL or MULX on port 5 writes the high half
 MicroArchConfigs['ICX'].mulHighSecondUop = True
 
-# Microcode: cycles in which the front end delivers nothing before some SHA and AES instructions (measured, cause not known), and one that depends on the
-# pairs of cycles in which the uop cache is read (73 of 76 fresh probes within 5 %, 55 without this)
+# Microcode: cycles in which the front end delivers nothing before some SHA and AES instructions (measured, cause not known)
 MicroArchConfigs['ICX'].microcodeExtraCycles = (('SHA256MSG1 (XMM, XMM', 2, 1), ('SHA256MSG1 (XMM, M128', 3, 2), ('SHA256MSG2 (XMM, M128', 2, 2),
                                                 ('SHA1MSG2 (XMM, M128', 2, 1), ('AESKEYGENASSIST', 7, 6), ('VAESKEYGENASSIST', 7, 6))
-MicroArchConfigs['ICX'].microcodeAfterOddCycles = True
-
-# {'01': 1, '5': 1} becomes {'0': 1, '5': 1} in code with ZMM registers, not {'5': 1, '0': 1} (the uop on port 5 is the last one)
-MicroArchConfigs['ICX'].zmmPortsKeepOrder = True
-
-# Zero idioms write the flags without a uop ('xor eax, eax; adc rbx, rcx' does not continue a carry chain: 4.00 cycles, 8.00 without this)
-MicroArchConfigs['ICX'].idiomWritesFlags = True
 
 # Eliminated moves and zero idioms count for the port rank (port counters behind LFENCE: 232 of 251 groups in which it matters; NOPs do not count)
 MicroArchConfigs['ICX'].portRankEliminated = True
-
-# A narrow store does not hide an older wide one to the same address from loads of other bytes ('mov [rsi], rax; mov byte ptr [rsi], cl; mov eax, [rsi+4]':
-# 5 cycles, 1 without this; 30 of 33 random loops that change within 5 %, 0 before)
-MicroArchConfigs['ICX'].storeForwardHiddenStores = True

@@ -130,23 +130,12 @@ rule('alone', 'ZEN3', {'microcodeAlone': False}, {
    'shld_popcnt': 'shld rax, rbx, 5; popcnt rax, rbx; shld rax, rbx, 5', 'two_ops': 'vinserti128 ymm1, ymm2, [rsi], 1; xchg r8, r9; mul r11; ' + alu(2), 'three': 'mulx r8, r9, [rsi]; push [rsi]; pop [rdi]; ' + alu(3),
 }, ['phadd_2', 'haddps_2'], [{'microcodeOps': 1}, {'microcodeOps': 3}, {'microcodeWidth': 2}, {'opCacheSets': 1}])
 
-rule('covers', 'ZEN3', {'aluSlotMicrocodeCovers': False}, {
-   'mulx_bsr': 'mulx r8, r9, r10; mulx r8, r9, r10; bsr rax, rbx; ' + seq(7, lambda i: 'add %s, 1' % ['r11', 'r12', 'r13', 'r14', 'rbp', 'rsi', 'rdi'][i]),
-   **{'%s_%d_%s_%d' % (m[:4].strip(), n, u, a): join(*[m] * n, MICRO[u], alu(a)) for m, n, u, a in [
-      ('mulx r8, r9, r10', 1, 'bsf', 7), ('mulx r8, r9, r10', 2, 'bsf', 8), ('mulx r8, r9, r10', 3, 'bsr', 8), ('mul r11', 2, 'bsr', 9), ('movq r8, xmm1', 2, 'bsf', 8), ('movq r8, xmm1', 4, 'bsr', 8), ('mulx r8, r9, r10', 2, 'shld', 8),
-      ('mulx r8, r9, r10', 2, 'bts_mem', 8), ('movq r8, xmm1', 3, 'dppd', 8), ('mulx r8, r9, r10', 2, 'rcl', 8)]},
-   'both': 'mulx r8, r9, r10; movq rax, xmm1; bsf rcx, rdx; movmskps ebx, xmm2; ' + alu(9), 'move_first': 'movq rax, xmm1; mulx r8, r9, r10; bsr rcx, rdx; mulx r11, r12, r10; ' + alu(9),
-}, ['mulx_bsr'], each('microcodeDispatch', [[['BSR ', 'BSF '], 1, 0]], [[['BSR ', 'BSF '], 2, 0]], [[['RCL '], 3, 0]]))
 
-DIV = 'mov rax, [rsi]; div r11; mov [rdi], rax'
-rule('carried', 'ZEN3', {'divCarriedRemainder': []}, {
-   'alone32': 'div r11d', 'alone64': 'div r11', 'alone16': 'div r11w', 'alone8': 'div r11b', 'idiv': 'idiv r11', 'words': DIV, 'words2': join(DIV, 'mov rax, [rsi+8]; div r11; mov [rdi+8], rax'),
-   'words32': 'mov eax, [rsi]; div r11d; mov [rdi], eax', 'zeroed': 'xor edx, edx; mov rax, [rsi]; div r11', 'first_zeroed': 'xor edx, edx; mov rax, [rsi]; div r11; mov rax, [rsi+8]; div r11; mov [rdi], rax',
-   'copied': 'mov rax, [rsi]; div r11; mov r9, rdx; mov rax, [rsi+8]; mov rdx, r9; div r11', 'copied32': 'mov eax, [rsi]; div r11d; mov r9d, edx; mov eax, [rsi+8]; mov edx, r9d; div r11d',
-   'exchanged': 'mov rax, [rsi]; div r11; xchg rdx, r9; mov rax, [rsi+8]; mov rdx, r9; div r11', 'changed': 'mov rax, [rsi]; div r11; add rdx, 1', 'quotient': 'div r11; mov rdx, rax',
-   'mem64': 'mov rax, [rsi]; div qword ptr [rdi]', 'mem32': 'mov eax, [rsi]; div dword ptr [rdi]', 'sizes': 'mov rax, [rsi]; div r11; mov eax, [rsi+8]; div r11d', 'stored': 'div r11; mov [rdi], rdx; mov rax, [rsi]; mov rdx, [rdi]',
-   'with_alu': join('mov rax, [rsi]; div r11; mov [rdi], rax', alu(2), 'imul r9, r10'), 'two_chains': 'mov rax, [rsi]; div r11; mov r9, rdx; mov rdx, r8; mov rax, [rsi+8]; div r11; mov r8, rdx; mov rdx, r9', 'cqo': 'cqo; div r11',
-}, ['alone32', 'alone64', 'words', 'words2', 'words32', 'copied', 'copied32', 'mem64', 'first_zeroed'], each('divCarriedRemainder', [[['DIV (R64'], 8, 12]], [[['DIV (R64', 'DIV (M64', 'DIV (R32'], 9, 40]]))
+
+rule('covers', 'ZEN3', {}, {
+   'mulx_1_bsf_7': join('mulx r8, r9, r10', MICRO['bsf'], alu(7)), 'mulx_3_bsr_8': join(*['mulx r8, r9, r10'] * 3, MICRO['bsr'], alu(8)), 'mul_2_bsr_9': join(*['mul r11'] * 2, MICRO['bsr'], alu(9)),
+   'move_first': 'movq rax, xmm1; mulx r8, r9, r10; bsr rcx, rdx; mulx r11, r12, r10; ' + alu(9),
+}, near=each('wbFirstResult', False) + each('microcodeAlone', False))
 
 # ---------------------------------------------------------------------------------------------------------------------------
 # ZEN3: queues, registers, results
@@ -164,11 +153,7 @@ rule('gprvec', 'ZEN3', {'gprToVecNoFpEntry': False}, {
    'sha': join(*['sha1rnds4 xmm6, [rdi], 1'] * 2, *['vfmadd231ps ymm4, ymm5, ymm6'] * 2, *['vinserti128 ymm0, ymm1, xmm2, 1'] * 3, *['movd xmm2, eax'] * 2), 'movq': seq(3, lambda i: 'movq xmm%d, rax' % i),
    'waits': 'vsqrtpd ymm0, ymm0; ' + seq(8, lambda i: 'vmovq xmm%d, rax; vpaddd xmm%d, xmm%d, xmm0' % (i + 1, i + 1, i + 1)), 'pinsr': 'vmovq xmm0, rax; vpinsrq xmm1, xmm0, rbx, 1; vmovd xmm2, ecx; vpinsrd xmm3, xmm2, edx, 1; vpinsrw xmm4, xmm3, esi, 2; vpinsrb xmm5, xmm4, edi, 3',
    'cvt': 'vcvtsi2sd xmm1, xmm2, rax; vcvtsi2ss xmm3, xmm2, ebx; vaddsd xmm4, xmm1, xmm3', 'mem': 'vmovq xmm1, [rsi]; vpinsrd xmm2, xmm1, [rsi+8], 1; vcvtsi2sd xmm3, xmm2, qword ptr [rsi+16]; vmovd xmm4, eax',
-}, ['sha'], [{'gprToVecOnePerCycle': False}, {'queueBinding': [], 'gprToVecNoFpEntry': True}])
-rule('gprvec1', 'ZEN3', {'gprToVecOnePerCycle': False}, {
-   'cmov': 'movd xmm2, eax; movd xmm2, eax; cmovb rax, rbx; cmovb rax, rbx', 'pair': 'movq xmm1, rax; movq xmm2, rbx; ' + alu(4), 'three': 'movq xmm1, rax; movq xmm2, rbx; vpinsrq xmm3, xmm1, rcx, 1; ' + alu(6),
-   'cvt': 'vcvtsi2sd xmm1, xmm3, rax; movd xmm2, eax; ' + alu(6), 'back': 'movq xmm1, rax; movq rbx, xmm1; movd xmm2, ecx; ' + alu(4), 'apart': join('movd xmm1, eax', alu(5), 'movd xmm2, eax', alu(4)), 'shift': 'movd xmm1, eax; movd xmm2, ebx; shl r8, 3; shr r9, 5; ror r10, 7; ' + alu(2),
-}, ['cmov', 'three', 'cvt', 'shift'])
+}, ['sha'], [{'queueBinding': [], 'gprToVecNoFpEntry': True}])
 rule('regmap', 'ZEN3', {'vecRegMap': False}, {
    'load': 'movdqu xmm0, [rsi]', 'sqrt_ops': join('vsqrtpd ymm0, ymm0; vsqrtpd ymm0, ymm0', yop(10, 1)), 'sqrt_loads': 'vsqrtpd ymm0, ymm0; vsqrtpd ymm0, ymm0; ' + seq(10, lambda i: 'vmovdqu ymm%d, [rsi+%d]' % (i + 1, 32 * i)),
    'moves': 'vsqrtpd ymm0, ymm0; vsqrtpd ymm0, ymm0; ' + seq(5, lambda i: 'vpaddd ymm%d, ymm14, ymm15; vmovdqa ymm%d, ymm%d' % (i + 1, i + 7, i + 1)), 'zeros': 'vsqrtpd ymm0, ymm0; vsqrtpd ymm0, ymm0; ' + seq(5, lambda i: 'vpaddd ymm%d, ymm14, ymm15; vpxor xmm%d, xmm%d, xmm%d' % (i + 1, i + 1, i + 1, i + 1)),
@@ -234,22 +219,10 @@ NARROW.update({'word_byte': 'mov [rsi], bx; mov [rsi], cl; movzx ecx, word ptr [
 WB = [32, 4, 5, 17, 7, 2, 7, 5]
 rule('buffer', 'ZEN3', {'storeWriteBuffer': None}, NARROW, ['byte_qword_dep', 'dwords_dep', 'two_loads', 'five_loads', 'other_store', 'moving_back', 'many_stores'],
      [{'storeWriteBuffer': WB[:i] + [v] + WB[i + 1:]} for i, v in ((0, 64), (1, 8), (2, 2), (3, 16), (4, 6), (5, 0), (6, 8), (7, 0), (7, 6))], options=1)
-rule('wide', 'ZEN3', {'wideStoreForwardDelay': 0}, {
-   'mixed': 'vmovdqu [rsi+64], ymm3; vmovdqu [rsi+64], ymm3; vpmovmskb eax, ymm0; movsd qword ptr [rsi+rdi*8], xmm7; vfmadd231pd ymm7, ymm5, [rsi+rdi*8]; vandps ymm1, ymm2, ymm3', 'ymm': 'vmovdqu [rsi], ymm0; vmovdqu ymm0, [rsi]; vpaddd ymm0, ymm0, ymm1', 'xmm': 'vmovdqu [rsi], ymm0; vmovdqu xmm0, [rsi]',
-   'upper': 'vmovdqu [rsi], ymm0; vmovdqu xmm1, [rsi+16]; vinserti128 ymm0, ymm0, xmm1, 1', 'gpr': 'vmovdqu [rsi], ymm0; mov rax, [rsi]; vmovq xmm0, rax', 'narrow': 'vmovdqu [rsi], xmm0; vmovdqu xmm0, [rsi]', 'load_op': 'vmovdqu [rsi], ymm0; vpaddd ymm0, ymm1, [rsi]',
-}, ['xmm', 'upper', 'gpr'], each('wideStoreForwardDelay', 2, 3) + [{'vectorStoreForwardDelay': [2, 4]}])
-rule('storedata', 'ZEN3', {'storeDataFinish': None}, {
-   'push_mem': 'push qword ptr [rdi]', 'store_chain': 'imul rax, rax; mov [rsi], rax; mov rax, [rsi]', 'full': join('mov rax, [rax]; mov [rsi], rax', alu(8)), 'regs': 'vsqrtpd ymm0, ymm0; vmovupd [rsi], ymm0; ' + yop(9, 1), 'fail': 'mov [rsi], al; mov rax, [rsi]', 'rmw': 'add [rsi], rax; add rax, [rsi]',
-}, ['fail'], each('storeDataFinish', 2, 3))
 
 # ---------------------------------------------------------------------------------------------------------------------------
 # flags of idioms (three CPUs)
 
-rule('idiom', 'ZEN3 ADL-P ICX', {'idiomWritesFlags': False}, {
-   'xor_adc': 'imul r8, r9; xor edx, edx; adc r9, 0', 'sub_adc': 'imul r8, r9; sub edx, edx; adc r9, 0', 'two': 'imul r10, r11; cmp r10, r13; xor r8d, r8d; adc r11, 0', 'three': 'imul r9, r10; add r9, 1; xor r8d, r8d; adc r11, 0; imul r10, r11', 'cmp': 'imul r8, r9; cmp rdx, rdx; adc r9, 0',
-   'clc': 'imul r8, r9; clc; adc r9, 0', 'stc': 'imul r8, r9; stc; adc r9, 0', 'sbb': 'imul r8, r9; sbb edx, edx; adc r9, 0', 'pxor': 'imul r8, r9; pxor xmm0, xmm0; adc r9, 0', 'mov': 'imul r8, r9; mov rdx, rbx; adc r9, 0', 'xor8': 'imul r8, r9; xor dl, dl; adc r9, 0', 'xor16': 'imul r8, r9; xor dx, dx; adc r9, 0',
-   'test': 'imul r8, r9; test edx, edx; adc r9, 0', 'nop': 'imul r8, r9; nop; adc r9, 0', 'cmov': 'imul r8, r9; xor edx, edx; cmovz r9, r8', 'adox': 'imul r8, r9; xor edx, edx; adox r9, r8; adcx r9, r8',
-}, ['xor_adc', 'sub_adc', 'two', 'three', 'ZEN3:cmp', 'ADL-P:clc'])
 
 # ---------------------------------------------------------------------------------------------------------------------------
 # ADL-P and ICX: ports, registers and buffers
@@ -275,6 +248,8 @@ BUFFERS = {
 ADL, ICX = {'loadBufferSize': 192, 'storeBufferSize': 112, 'vecRegFileSize': 292}, {'loadBufferSize': 128, 'storeBufferSize': 72, 'vecRegFileSize': 192}
 rule('split', 'ADL-P ICX', {'splitLoadAllocatesReg': False}, {k: BUFFERS[k] for k in ('indexed_30', 'indexed_50', 'fused_50', 'tests_40', 'ucomi_40', 'ymm_30', 'moves_50', 'insert_30')}, ['ADL-P:indexed_30', 'ADL-P:ymm_30', 'ICX:indexed_50'], {c: [{'vecRegFileSize': n}, {'vecRegFileSize': 80}, {'vecRegFileSize': 80, 'splitLoadAllocatesReg': False}] for c, n in (('ADL-P', 291), ('ICX', 193))}, options=1)
 rule('internal', 'ADL-P ICX', {'internalUopAllocatesReg': False}, {k: BUFFERS[k] for k in ('mulld_30', 'hadd_30', 'blendv_40', 'masks_40', 'flags_30', 'gpr_30', 'mixed')}, ['ICX:hadd_30'], [{'vecRegFileSize': 80}, {'vecRegFileSize': 80, 'internalUopAllocatesReg': False}], options=1)
+# (ADL-P does not decode the AVX-512 forms: what it makes of the bytes runs for 578,553 cycles)
+CASES, BOUNDARY = [[c for c in l if (c[1], c[3 + (l is CASES)]) != ('ADL-P', 'internal_masks_40')] for l in (CASES, BOUNDARY)]
 rule('loadbuffer', 'ADL-P ICX', {'loadBufferSize': None}, {k: BUFFERS[k] for k in ('loads_40', 'loads_70', 'loads_150', 'pops_40', 'rmw_25', 'load_store', 'long_load')}, ['ADL-P:loads_70', 'ADL-P:long_load'], {c: each('loadBufferSize', 30, 61, v['loadBufferSize'] - 1, v['loadBufferSize'] + 1) for c, v in (('ADL-P', ADL), ('ICX', ICX))}, options=1)
 rule('storebuffer', 'ADL-P ICX', {'storeBufferSize': None}, {k: BUFFERS[k] for k in ('stores_30', 'stores_45', 'pushes_40')}, [], {c: each('storeBufferSize', 20, v['storeBufferSize'] - 1, v['storeBufferSize'] + 1) for c, v in (('ADL-P', ADL), ('ICX', ICX))}, options=1)
 
@@ -292,10 +267,7 @@ rule('writeback1', 'ADL-P', {'wbFirstResult': False}, {k: RESULTS[k] for k in ('
 rule('divider', 'ADL-P', {'intDividerPort': ''}, {
    'idiv_div': 'idiv r10; bsr r8, r9; divsd xmm3, xmm1; divsd xmm3, xmm1', 'div64': 'xor edx, edx; mov rax, rbx; div r10; imul rcx, rcx', 'div32': 'xor edx, edx; mov eax, ebx; div r10d; imul rcx, r11; popcnt r8, r9', 'div16': 'xor edx, edx; mov eax, ebx; div r10w; imul rcx, r11', 'div8': 'movzx eax, bl; div r10b; imul rcx, r11',
    'two': 'xor edx, edx; mov eax, ebx; div r10d; mov r8d, eax; xor edx, edx; mov eax, ecx; div r10d; imul r8, r9', 'mem': 'xor edx, edx; div dword ptr [rsi]; imul rcx, r11; lzcnt r8, r9', 'imuls': join('xor edx, edx; mov eax, ebx; div r10d', *['imul rcx, r11'] * 6), 'fp': 'cdq; idiv r10d; divss xmm1, xmm2; vsqrtps ymm3, ymm3; imul rcx, r11',
-}, ['idiv_div', 'imuls'], each('intDividerPortCycles', 1, 3, 6))  # (not another intDividerPort: the tables have the divider uop on port 1)
-rule('dividersize', 'ICX', {'intDividerPortCyclesBySize': []}, {
-   'mulld': 'vpmulld xmm1, xmm0, xmm1; idiv r10; vpmulld xmm1, xmm0, xmm1', **{'%s_%s' % (n, k): join(l, u) for n, l in (('64', 'xor edx, edx; div r10'), ('32', 'xor edx, edx; div r10d'), ('16', 'xor edx, edx; div r10w'), ('8', 'movzx eax, bl; div r10b'), ('m64', 'xor edx, edx; div qword ptr [rsi]')) for k, u in (('imul', 'imul rcx, r11; imul r8, r11; popcnt r9, r11'), ('vector', yop(5)))},
-}, ['mulld'], each('intDividerPortCyclesBySize', [1, 1, 1], [0, 1, 2], [0, 0, 4], [3, 0, 0]))
+}, ['idiv_div', 'imuls'])  # (not another intDividerPort: the tables have the divider uop on port 1)
 rule('mulhigh', 'ICX', {'mulHighSecondUop': False}, {
    'mulx_shld': 'mulx r12, r13, r14; shld rax, rbx, 5; add rbx, 5; mulx r12, r13, r14; add rbx, 5; add rbx, 5', 'high_chain': 'mulx rdx, rax, rbx', 'low_chain': 'mulx rax, rdx, rbx', 'mul_high': 'mul rbx; mov rax, rdx', 'mul_low': 'mul rbx', 'mul32': 'mul ebx; mov eax, edx', 'imul': 'imul rbx; add rax, rdx', 'mem': 'mulx r8, r9, [rsi]; add rdx, r8',
    'carry': 'mulx r8, r9, [rsi]; adc r9, r10; mov [rdi], r9; mov r10, r8; adc rax, 0; vpermq ymm1, ymm2, 5', 'shuffles': 'mulx r8, r9, r10; vpshufb xmm1, xmm2, xmm3; vpshufb xmm4, xmm5, xmm6; imul rax, rbx', 'mul16': 'mul bx; add ax, dx', 'mulx32': 'mulx r8d, r9d, r10d; add edx, r8d',
@@ -304,9 +276,6 @@ rule('carry', 'ICX', {'adcMemLateCarry': False}, {
    'sbb2': 'add edi, edx; sar rdi, 2; sbb [rsi+rdi*8+8], r8; sbb [rsi+rdi*8+8], r8', 'adc': 'adc [rsi], rax', 'adc_chain': 'adc [rsi], rax; adc [rsi+8], rbx; adc [rsi+16], rcx', 'adc_imm': 'adc qword ptr [rsi], 1', 'adc32': 'adc [rsi], eax; adc [rsi+4], ebx', 'adc8': 'adc [rsi], al', 'adc_high': 'adc [rsi], ah; setc ah', 'sbb_high': 'adc bl, bl; sbb [rsi], bh; setc bh', 'late': 'imul rax, rax; adc [rsi], rax; setc bl', 'late_carry': 'imul rax, rax; adc [rsi], rbx',
    'load': 'adc rax, [rsi]; sbb rbx, [rsi+8]', 'moving': 'mov rax, [rdi]; adc [rsi], rax; lea rdi, [rdi+8]; lea rsi, [rsi+8]', 'indexed': 'mov rax, [rdi+rcx*8]; sbb [rsi+rcx*8], rax; lea rcx, [rcx+1]',
 }, ['sbb2', 'adc_chain', 'late'])
-rule('odd', 'ICX', {'microcodeAfterOddCycles': False}, {
-   'test': 'test r15, r15; vpconflictd ymm1, ymm12', **{'alu_%d' % n: join(alu(n), 'vpconflictd ymm1, ymm12') for n in (0, 1, 3, 4, 5, 8, 9, 14)}, **{'split_%d' % n: join(alu(n), 'vpconflictd ymm1, ymm12', alu(9 - n)) for n in (2, 4, 7)}, 'two': join('vpconflictd ymm1, ymm12; vpconflictd xmm2, xmm3', alu(3)), 'cpu': join('sha256msg1 xmm1, xmm2', alu(2), 'rcl rax, cl', alu(3)),
-}, ['test', 'alu_4', 'alu_5'])
 SHA = {'msg1': 'sha256msg1 xmm2, xmm13', 'msg1_mem': 'sha256msg1 xmm2, [rsi]', 'msg2': 'sha256msg2 xmm2, xmm13', 'msg2_mem': 'sha256msg2 xmm2, [rsi]', 'sha1msg2_mem': 'sha1msg2 xmm2, [rsi]', 'sha1msg2': 'sha1msg2 xmm2, xmm3', 'keygen': 'aeskeygenassist xmm1, xmm2, 1', 'vkeygen_mem': 'vaeskeygenassist xmm1, [rsi], 1'}
 rule('extracycles', 'ADL-P ICX', {'microcodeExtraCycles': []}, {
    **SHA, **{n + '_alu': join(alu(3), SHA[n], alu(6)) for n in ('msg1', 'msg2_mem', 'keygen')}, 'follows': 'sha256msg1 xmm2, xmm3; sha256msg2 xmm4, xmm5; aeskeygenassist xmm1, xmm6, 1', 'twice': 'aeskeygenassist xmm1, xmm2, 1; pxor xmm3, xmm1; aeskeygenassist xmm4, xmm3, 2', 'decoded': join('aeskeygenassist xmm1, xmm2, 1', *['nop word ptr [rax+rax+0x1000]'] * 4, 'mov ax, 0x1234'),
@@ -320,9 +289,6 @@ rule('shakey', 'ADL-P ICX', {'sharedThroughputKeys': []}, {'both': 'sha256rnds2 
 # ---------------------------------------------------------------------------------------------------------------------------
 # ADL-P: front end and renamer
 
-rule('lsd', 'ADL-P', {'lsdStackAndHigh8': False}, {
-   'push': 'shl rdx, 3; push rbx', 'pop': 'pop rax; pop rbx; sub rsp, 16', 'high8': 'mov ah, bl; add rcx, 1', 'high8_read': 'movzx eax, bh; add rcx, 1', 'high8_rmw': 'add ah, 1; add rcx, rax', 'call': 'call 1f; 1: pop rax', 'long': join(*['push rax; pop rbx'] * 5, alu(4)), 'micro': 'push rax; rcl rbx, cl; pop rcx', 'explicit': 'sub rsp, 8; mov [rsp], rax; add rsp, 8',
-}, ['push', 'high8_rmw'])
 rule('unlaminated', 'ADL-P', {'unlaminatedPerCycle': 0}, {
    'cmp3': 'not rax; cmp rax, [rsi+rdi]; cmp rax, [rsi+rdi]; cmp rax, [rsi+rdi]', **{'n%d_%d' % (n, a): join(*['add rax, [rsi+rdi*8]'] * n, alu(a)) for n, a in ((2, 3), (3, 2), (4, 4), (5, 0))}, 'stores': 'mov [rdi+rcx*8], rax; mov [rdi+rcx*8+8], rbx; vmovdqu [rdi+rcx*8+16], xmm1', 'rmw': 'add [rdi+rcx], rax; add [rdi+rcx+8], rbx; add r8, 1',
    'vector': seq(4, lambda i: 'vpaddd ymm%d, ymm5, [rsi+rcx+%d]' % (i, 32 * i)), 'mixed': 'add rax, [rsi+rcx]; add rbx, [rsi]; add rdx, [rsi+rcx+8]; add r8, [rsi+16]; sub r9, [rsi+rcx+16]',
@@ -335,36 +301,14 @@ rule('low4', 'ADL-P', {'movzxLow4NotEliminated': False}, {
    **{'%s_%s' % (a, b): 'movzx %s, %s; movzx %s, %s; movzx %s, %s; movzx %s, %s' % ((a, bb, b, ab) * 2) for a, ab, b, bb in (('r12d', 'r12b', 'esi', 'sil'), ('eax', 'al', 'ebx', 'bl'), ('edi', 'dil', 'ebp', 'bpl'), ('r8d', 'r8b', 'r9d', 'r9b'), ('r13d', 'r13b', 'r14d', 'r14b'), ('eax', 'al', 'r13d', 'r13b'))},
    'high': 'movzx eax, bh; movzx ebx, ah', 'word': 'movzx eax, bx; movzx ebx, ax', 'same': 'movzx r12d, r12b; movzx eax, al', 'spl': 'movzx eax, spl; imul rax, rax', 'dword': 'mov r12d, esi; mov esi, r12d; mov r12d, esi; mov esi, r12d',
 }, ['r12d_esi', 'edi_ebp', 'r13d_r14d'])
-rule('foldedmove', 'ADL-P', {'foldedNarrowMoveExecutes': False}, {
-   'mov32': 'add rax, 1; mov ebx, eax; add rbx, 1; mov eax, ebx; add rax, 1; mov ebx, eax; add rbx, 1; mov eax, ebx', 'mov64': 'add rax, 1; mov rbx, rax; add rbx, 1; mov rax, rbx', 'movzx': 'add rax, 1; movzx ebx, al; add rbx, 1; movzx eax, bl', 'inc': 'inc rax; mov ebx, eax; dec rbx; mov eax, ebx', 'add32': 'add eax, 1; mov ebx, eax; add ebx, 1; mov eax, ebx',
-   'lea': 'lea rax, [rbx+8]; mov ebx, eax', 'moved': 'add rax, 1; mov rcx, rax; mov ebx, ecx; add rbx, rcx; mov rax, rbx', 'zero': 'add rax, 0; mov ebx, eax; mov rax, rbx', 'computed': 'add rax, rcx; mov ebx, eax; mov rax, rbx', 'large': 'add rax, 1025; mov ebx, eax; mov rax, rbx',
-}, ['mov32', 'movzx', 'inc'])
 imm = lambda op: {'%s_%s' % (op[:3], n): join(*[op % v] * 6) for n, v in (('1', '1'), ('1023', '1023'), ('1024', '1024'), ('m1024', '-1024'), ('m1025', '-1025'), ('0', '0'))}
-rule('immediate', 'ADL-P', {'renamerImmediateLimit': 0}, {
-   **imm('mov rax, %s'), **imm('add rax, %s'), **imm('sub rax, %s'), **imm('lea rax, [rax+%s]'), 'mov32': join(*['mov eax, 5'] * 6), 'mov32_large': join(*['mov eax, 5000'] * 6), 'add32': join(*['add eax, 5'] * 6), 'movabs': join(*['movabs rax, 0x123456789a'] * 3), 'lea_index': join(*['lea rax, [rax+rbx+5]'] * 6), 'lea_large': 'lea rax, [rbx+4096]; imul rax, rax; lea rbx, [rax-1024]',
-   'sum': 'add rax, 1000; add rax, 1000; add rax, 1000; mov rbx, [rsi+rax]', 'cmp': join(*['cmp rax, 5'] * 6), 'and': 'and rax, 5; or rbx, 5; mov r8w, 5; mov r9b, 5; mov dword ptr [rsi], 5',
-}, ['mov_1', 'mov_1023', 'mov_m1024', 'add_1023', 'add_m1024', 'sub_1023', 'lea_1024', 'lea_m1025', 'sum'], each('renamerImmediateLimit', 1023, 1025, 2048), options=1)
-rule('foldeddelay', 'ADL-P', {'foldedDelayInstrs': []}, {n: join('add rax, 1', l) for n, l in {
-   'bswap': 'bswap rax', 'bswap32': 'bswap eax', 'bt': 'bt rax, 3; adc rax, 0', 'bts': 'bts rax, 3', 'bzhi': 'bzhi rax, rax, rbx', 'bzhi_index': 'add rbx, 1; bzhi rax, rcx, rbx', 'bextr': 'bextr rax, rax, rbx', 'cqo': 'cqo; add rax, rdx', 'cdq': 'cdq; add rax, rdx', 'movbe': 'movbe [rsi], rax; movbe rax, [rsi]', 'movbe_address': 'movbe rbx, [rsi+rax]; add rax, rbx',
-   'movd': 'movd xmm1, eax; movd eax, xmm1', 'movq': 'vmovq xmm1, rax; vmovq rax, xmm1', 'pinsr': 'pinsrq xmm1, rax, 1; movq rax, xmm1', 'cvt': 'cvtsi2sd xmm1, rax; cvttsd2si rax, xmm1', 'shl': 'shl rax, 3', 'lea': 'lea rax, [rax+rbx*2]', 'popcnt': 'popcnt rax, rax', 'andn': 'andn rax, rax, rbx', 'cqo_moved': 'mov rbx, rax; mov rax, rbx; cqo; add rax, rdx'}.items()},
-   ['bswap', 'bzhi', 'bextr', 'cqo', 'movbe', 'movd', 'movq', 'pinsr', 'cvt'], each('foldedShiftDelay', 1, 3))
-rule('foldedflags', 'ADL-P', {'foldedFlagDelay': 0}, {
-   'adc': 'imul r8, r9; add r10, 1; adc r9, 0', 'chain': 'imul r8, r8; add r8, 1; adc r8, 0', 'sub': 'imul r8, r9; sub r10, 1; adc r9, 0', 'inc': 'imul r8, r9; inc r10; adc r9, 0', 'inc_zero': 'imul r8, r9; inc r10; setz al; add r9, rax', 'dec_jump': 'imul r8, r9; add r8, 1; je 1f; 1: add r9, r8', 'lea': 'imul r8, r9; lea r10, [r10+1]; adc r9, 0',
-   'self': 'imul r8, r9; add r9, 1; adc r9, 0', 'large': 'imul r8, r9; add r10, 5000; adc r9, 0', 'two': 'add rax, 1; adc rbx, 0; add rax, 1; adc rbx, 0', 'cmov': 'imul r8, r9; add r8, 5; cmovs r9, r8',
-}, ['adc', 'sub'], each('foldedFlagDelay', 2))
-rule('foldedstore', 'ADL-P', {'foldedStoreDataDelay': 0}, {
-   'dword': 'add rax, 1; mov [rsi], eax; movsxd rax, dword ptr [rsi]; imul rax, rax', 'qword': 'add rax, 1; mov [rsi], rax; add rax, [rsi]', 'push': 'add rax, 1; push rax; pop rbx; add rax, rbx', 'indexed': 'add rax, 1; mov [rsi+rcx], rax; movsx rax, word ptr [rsi+rcx]', 'address': 'add rsi, 1; mov [rsi], rax; movzx eax, word ptr [rsi]', 'computed': 'add rax, rbx; mov [rsi], eax; movsxd rax, dword ptr [rsi]',
-   'both': 'add rax, 1; mov [rsi], ax; movzx eax, word ptr [rsi]; add rax, 1; mov [rsi+8], al; movsx eax, byte ptr [rsi+8]',
-}, ['dword', 'indexed'], each('foldedStoreDataDelay', 2))
 RENAMED = {
    'folded32': 'add rax, 1; mov [rsi], rax; mov eax, [rsi]', 'folded64': 'add rax, 1; mov [rsi], rax; mov rax, [rsi]', 'folded_op': 'add rax, 1; mov [rsi], rax; mov rax, rbx; add rax, [rsi]', 'folded_pop': 'add rax, 1; push rax; pop rax', 'folded_movbe': 'add rax, 1; mov [rsi], rax; movbe rax, [rsi]', 'folded_dword': 'add eax, 1; mov [rsi], eax; mov eax, [rsi]',
    'computed': 'imul rax, rax; mov [rsi], rax; mov eax, [rsi]', 'vector': 'movq qword ptr [rsi], xmm0; mov rax, [rsi]; movq xmm0, rax', 'vector32': 'movd dword ptr [rsi], xmm0; mov eax, [rsi]; movd xmm0, eax', 'extracted': 'pextrq [rsi], xmm0, 1; mov rax, [rsi]; pinsrq xmm0, rax, 1', 'vector_vector': 'movq qword ptr [rsi], xmm0; movq xmm0, qword ptr [rsi]', 'gpr_vector': 'mov [rsi], rax; movq xmm0, qword ptr [rsi]; movq rax, xmm0',
    **{'x_' + n: 'mov [rsi], rax; ' + l for n, l in {'movsx': 'movsx rax, byte ptr [rsi]', 'movsxd': 'movsxd rax, dword ptr [rsi]', 'movzx': 'movzx eax, byte ptr [rsi]', 'add': 'add rax, [rsi]', 'adc': 'adc rax, [rsi]', 'cmov': 'cmovc rax, [rsi]', 'andn': 'andn rax, rbx, [rsi]', 'shlx': 'shlx rax, [rsi], rbx', 'mulx': 'mov rdx, rbx; mulx rax, rcx, [rsi]', 'imul': 'imul rax, [rsi]', 'cmp': 'cmp rbx, [rsi]; setc al', 'popcnt': 'popcnt rax, [rsi]', 'lea': 'mov rax, [rsi]; lea rax, [rax+rbx]', 'word': 'mov ax, [rsi]', 'dword': 'mov eax, [rsi]', 'rorx': 'rorx rax, [rsi], 7'}.items()},
    'indexed': 'mov [rsi+rcx*8], rax; mov rax, [rsi+rcx*8]; add rax, rbx', 'indexed_load': 'mov [rsi], rax; mov rax, [rsi+rcx]', 'indexed_load2': 'lea rdi, [rsi+rcx]; mov [rdi], rax; mov rax, [rsi+rcx]; add rax, rbx', 'indexed_store2': 'lea rdi, [rsi+rcx]; mov [rsi+rcx], rax; mov rax, [rdi]; add rax, rbx', 'indexed_rmw': 'add [rsi+rcx*8], rax', 'rmw': 'add [rsi], rax; mov rax, [rsi]', 'rip': 'mov [rip+0x100], r11; mov rbx, [rip+0xf9]; add r11, rbx', 'absolute': 'mov ds:[0x1000], rax; mov rax, ds:[0x1000]'}
-rule('renamed', 'ADL-P', {'memRenamingFoldedOnlyMov': False}, RENAMED, ['folded32', 'folded_op'], [{'memRenamingAddressForms': 'all'}, {'memRenamingAddressForms': 'baseDisp'}, {'memRenamingRulesForAll': False}, {'memRenamingExcluded': []}, {'storeForwardEarly': False}], options=1)
-CASES += [('renamed-vector', 'ADL-P', {}, {'memRenamingNotFromVector': False}, 'renamed_' + b, {}) for b in ('vector', 'vector32', 'extracted')]
-CASES += [('renamed-forms', 'ADL-P', {}, {'memRenamingAddressForms': 'all'}, 'renamed_' + b, {}) for b in ('indexed',)]
-CASES += [('renamed-excluded', 'ADL-P', {}, {'memRenamingExcluded': []}, 'renamed_' + b, {}) for b in ('x_movsx', 'x_adc', 'x_cmov', 'x_andn', 'x_shlx', 'x_mulx', 'x_rorx')]
+rule('renamed', 'ADL-P', {}, RENAMED, (), [{'memRenamingFoldedCheck': False}, {'memRenamingLatestStore': False}, {'memRenamingWidths': [32, 64]}], options=1)
+CASES += [('renamed-simple', 'ADL-P', {}, {'memRenamingSimpleAddress': False}, 'renamed_' + b, {}) for b in ('indexed', 'rip')]
 rule('merge', 'ADL-P', {'movssMergeLatency': 0}, {'movss': 'movss xmm0, xmm1', 'movss_chain': 'mulss xmm0, xmm2; movss xmm0, xmm1', 'movsd': 'mulsd xmm0, xmm2; movsd xmm0, xmm1', 'vex': 'vmulsd xmm0, xmm0, xmm2; vmovsd xmm0, xmm0, xmm1', 'load': 'mulss xmm0, xmm2; movss xmm0, [rsi]', 'same': 'mulss xmm0, xmm2; movss xmm0, xmm0', 'movaps': 'mulss xmm0, xmm2; movaps xmm0, xmm1'}, ['movss_chain', 'movsd'], each('movssMergeLatency', 2))
 
 # ---------------------------------------------------------------------------------------------------------------------------
@@ -377,18 +321,11 @@ FAILS = {**NARROW,
    'cross': 'movups [rsi], xmm0; mov rax, [rsi+4]; movq xmm0, rax', 'cross_dword': 'movups [rsi], xmm0; mov eax, [rsi+6]; movd xmm0, eax', 'cross_none': 'movups [rsi], xmm0; mov eax, [rsi+4]; movd xmm0, eax', 'cross_half': 'vmovups [rsi], ymm0; vmovups xmm0, [rsi+8]', 'cross_aligned': 'vmovups [rsi], ymm0; vmovups xmm0, [rsi+16]', 'cross_qword': 'mov [rsi], rax; mov eax, [rsi+2]',
    'fence': 'mov [rsi], al; sfence; mov rax, [rsi]', 'fence_before': 'mov [rdi], rbx; sfence; mov [rsi], al; mov rax, [rsi]', 'fence_line': 'mov rcx, [rcx]; mov [rsi+8], rbx; sfence; mov [rsi], al; mov rax, [rsi]; add rcx, rax', 'waiting': join('mov rcx, [rcx]; mov [rsi], al; mov [rdi], rbx; mov [rdi+8], rbx; mov [rdi+128], rbx; mov rax, [rsi]'), 'pairs': 'mov [rdi], rbx; mov [rdi+8], rbx; mov [rdi+16], rbx; mov [rsi], al; mov rax, [rsi]', 'pairs_moving': 'mov [rdi], rbx; mov [rdi+rcx*8], rbx; add rcx, 1; mov [rsi], al; mov rax, [rsi]'}
 COMMIT = {'ADL-P': [7, 14, 7], 'ICX': [7, 16, 7]}
-near = {c: [{'storeForwardFailCommit': v[:i] + [v[i] + d] + v[i + 1:]} for i in range(3) for d in (-1, 1)] + [{'storeForwardFailDelay': 14}] for c, v in COMMIT.items()}
-near['ADL-P'] += [{'firstStoreWrittenAlone': False}, {'storeForwardFailLoads': 1}, {'storeForwardFailLoads': None}, {'storeForwardPartialDelay': None}, {'storeForwardWideCross': False}, {'storePairFoldedOffsets': False}]
-# (not storeForwardHiddenStores False: the reference then finds a hidden store whatever its age, wuica finds none; both CPUs have the rule)
+near = {c: [{'storeForwardFailCommit': v[:i] + [v[i] + d] + v[i + 1:]} for i in range(3) for d in (-1, 1)] for c, v in COMMIT.items()}
+near['ADL-P'] += [{'storeForwardPartialDelay': None}, {'storeForwardWideCross': False}, {'storePairFoldedOffsets': False}]
 rule('failcommit', 'ADL-P ICX', {'storeForwardFailCommit': None}, FAILS, ['dwords_dep', 'five_loads', 'other_store', 'moving_back', 'ICX:byte_qword_dep', 'many_stores'], near, options=1)
 CASES += [('fail-' + v, c, {}, off, 'failcommit_' + b, {}) for v, c, off, bs in (
-   ('alone', 'ADL-P', {'firstStoreWrittenAlone': False}, ['dwords_dep', 'line', 'fill']), ('loads', 'ADL-P', {'storeForwardFailLoads': None}, ['three_xmm']),
-   ('partial', 'ADL-P', {'storeForwardPartialDelay': None}, ['setb_xmm', 'partial8', 'partial8_dep', 'partial2', 'partial_xmm4', 'partial_op', 'partial_xmm_op']), ('cross', 'ADL-P', {'storeForwardWideCross': False}, ['cross', 'cross_dword', 'cross_half']),
-   ('hidden', 'ADL-P', {'storeForwardHiddenStores': False}, ['hidden', 'hidden_dep', 'hidden_two']), ('hidden', 'ICX', {'storeForwardHiddenStores': False}, ['hidden', 'hidden_dep', 'hidden_two'])) for b in bs]
-rule('early', 'ADL-P', {'storeForwardEarly': False}, {
-   'cmp3': 'add [rsi+rdi], rax; cmp rax, [rsi+rdi]; cmp rax, [rsi+rdi]; cmp rax, [rsi+rdi]', 'indexed': 'mov [rsi+rcx], rax; mov rax, [rsi+rcx]', 'movsx': 'mov [rsi], rax; movsxd rax, dword ptr [rsi]', 'rmw': 'add [rsi], rax', 'vector_gpr': 'movq qword ptr [rsi], xmm0; mov rax, [rsi]; movq xmm0, rax', 'gpr_vector': 'mov [rsi], rax; movq xmm0, qword ptr [rsi]; movq rax, xmm0', 'vector': 'movaps [rsi], xmm0; movaps xmm0, [rsi]',
-   'vector_op': 'movaps [rsi], xmm0; paddd xmm0, [rsi]', 'ymm': 'vmovaps [rsi], ymm0; vmovaps ymm0, [rsi]', 'ymm_op': 'vmovaps [rsi], ymm0; vpaddd ymm0, ymm1, [rsi]', 'gpr_vector_op': 'mov [rsi], rax; paddd xmm0, [rsi-8]; pinsrq xmm1, [rsi], 1; movq rax, xmm1',
-}, ['indexed'], options=1)
+   ('partial', 'ADL-P', {'storeForwardPartialDelay': None}, ['setb_xmm', 'partial8', 'partial8_dep', 'partial2', 'partial_xmm4', 'partial_op', 'partial_xmm_op']), ('cross', 'ADL-P', {'storeForwardWideCross': False}, ['cross', 'cross_dword', 'cross_half'])) for b in bs]
 bank = lambda *a: seq(len(a), lambda i: 'mov %s, [rsi+%d]' % (DEST[i % 8], a[i]))
 rule('banks', 'ADL-P', {'loadBanks': 0}, {
    'pops': 'pop rbx; pop rbx; movups xmm6, [rsi+8]', 'same3': bank(0, 64, 128), 'same4': bank(0, 64, 128, 192), 'two_and_two': bank(0, 64, 4, 68), 'apart': bank(0, 8, 16), 'wrong_line': bank(0, 1024, 2048, 32), 'dwords': seq(4, lambda i: 'mov eax, [rsi+%d]' % (4 * i)), 'overlap': bank(0, 4, 8), 'ymm': seq(3, lambda i: 'vmovdqu ymm%d, [rsi+%d]' % (i, 64 * i)), 'ymm_half': 'vmovdqu ymm0, [rsi]; mov rax, [rsi+64]; mov rbx, [rsi+72]',
@@ -406,10 +343,7 @@ UNITS = {
    'div': 'vdivps ymm0, ymm0, ymm1; vpaddd ymm0, ymm0, ymm2', 'old_dest': 'vpaddd ymm0, ymm0, ymm1; vfmadd231ps ymm0, ymm2, ymm3', 'scalar': 'mulsd xmm0, xmm1; pshufd xmm0, xmm0, 5; cvtsd2ss xmm0, xmm0', 'gpr': 'vmovmskps eax, ymm0; vmovd xmm0, eax; vmulps ymm0, ymm0, ymm1', 'two_inputs': 'vmulps ymm0, ymm0, ymm1; vpaddd ymm2, ymm2, ymm3; vpand ymm0, ymm0, ymm2', 'clmul': 'pclmulqdq xmm0, xmm1, 1; pxor xmm0, xmm2; mulps xmm0, xmm3',
    'psad': 'vpsadbw ymm0, ymm0, ymm1; vpaddq ymm0, ymm0, ymm2; vpermq ymm0, ymm0, 5', 'cmp': 'vcmpltps ymm0, ymm0, ymm1; vandps ymm0, ymm0, ymm2; vmulps ymm0, ymm0, ymm3', 'pinsr': 'pinsrd xmm0, eax, 1; mulps xmm0, xmm1; pextrd eax, xmm0, 1', 'aes2': 'aesenc xmm0, xmm1; aesenclast xmm0, xmm1; pxor xmm0, xmm2; paddd xmm0, xmm3', 'gather': 'vpcmpeqd ymm3, ymm3, ymm3; vgatherdps ymm0, [rsi+ymm0*4], ymm3; vmulps ymm0, ymm0, ymm1'}
 rule('cluster', 'ADL-P', {'clusterBypassDelay': 0}, UNITS, ['aes_mul', 'mul_and', 'and_mul', 'mulld_add', 'fma_blend', 'round', 'cvt', 'clmul'], each('clusterBypassDelay', 2), options=1)
-rule('bypass', 'ICX', {'vecBypassCosts': None}, UNITS, ['aes_mul', 'mul_and', 'and_mul', 'mulld_add', 'old_dest', 'cvt', 'psad', 'round'], [{'zeroLiveInOperands': []}, {'vecBypassCosts': [[1] * 6] * 7}, {'vecBypassCosts': [[i for i in range(6)]] * 7}, {'vecBypassCosts': [[i] * 6 for i in range(7)]}], options=1)
-rule('zerolive', 'ICX', {'zeroLiveInOperands': []}, {
-   'punpcklwd': 'punpcklwd xmm2, xmm1', 'punpckhbw': 'punpckhbw xmm2, xmm1; paddd xmm3, xmm2', 'psadbw': 'psadbw xmm2, xmm1; paddq xmm3, xmm2', 'written': 'paddb xmm1, xmm4; punpcklwd xmm2, xmm1', 'vex': 'vpunpckldq ymm2, ymm2, ymm1; vpsadbw ymm3, ymm3, ymm1', 'other': 'punpcklqdq xmm2, xmm1; packuswb xmm3, xmm1', 'mem': 'punpcklbw xmm2, [rsi]; pmaddwd xmm2, xmm4',
-}, ['punpcklwd'])
+rule('bypass', 'ICX', {'vecBypassCosts': None}, UNITS, ['aes_mul', 'mul_and', 'and_mul', 'mulld_add', 'old_dest', 'cvt', 'round'], [{'vecBypassCosts': [[1] * 6] * 7}, {'vecBypassCosts': [[i for i in range(6)]] * 7}, {'vecBypassCosts': [[i] * 6 for i in range(7)]}], options=1)
 yl = lambda n, w='ymm': seq(n, lambda i: 'vmovups %s%d, [rsi+%d]' % (w, i, i * 32))
 ys = lambda n, w='ymm': seq(n, lambda i: 'vmovups [rdi+%d], %s%d' % (i * 32, w, i))
 ACCOUNTS = {
@@ -424,9 +358,6 @@ BOUNDARY += [('accounts-both', 'ICX', {'activityUnits': 2000, 'activityRates': [
 # (both limits are exceeded in one cycle, the second one by more: the later end counts)
 BOUNDARY += [('accounts-later-end', 'ICX', {'activityUnits': u, 'activityRates': [r] * 3}, 'accounts_' + b, {}) for b, u, r in (('scalar', 1488, 300), ('bytes', 1992, 400))]
 CASES += [('accounts-units', 'ICX', {}, {'activityUnits': 0}, 'accounts_' + b, {}) for b in ('loads_store',)]
-rule('zmmports', 'ICX', {'zmmPortsKeepOrder': False}, {
-   'cvt': ('vcvtss2sd xmm3, xmm14, xmm3; vpaddd zmm5, zmm13, zmm14', 'dec r15; jne l'), 'cvtsi': 'vcvtsi2sd xmm3, xmm14, rax; vpaddd zmm5, zmm13, zmm14; vaddsd xmm3, xmm3, xmm3', 'cvtsi_ymm': 'vcvtsi2sd xmm3, xmm14, rax; vpaddd ymm5, ymm13, ymm14', 'hadd': 'vhaddps ymm1, ymm2, ymm3; vpaddd zmm5, zmm13, zmm14', 'ps2pd': 'vcvtps2pd ymm1, xmm2; vpaddd zmm5, zmm13, zmm14; vcvtpd2ps xmm3, ymm4',
-}, ['cvt'])
 rule('retire', 'ICX', {'retireDelay': 0}, {
    'pop': 'pop rbx', 'pops3': 'pop rbx; pop rcx; pop rdx', 'long': join('mov rcx, [rcx]; mov rcx, [rcx]; mov rcx, [rcx]', alu(60)), 'long2': join(SLOW, SLOW, SLOW, alu(70)), 'fence': 'mov rax, [rsi]; lfence; add rax, rbx', 'cpuid': 'imul rax, rax; lfence; imul rbx, rbx; ' + alu(3), 'regs': join(SLOW, SLOW, yop(60)), 'short': alu(3), 'serial_store': 'mov [rdi], rax; mfence; mov rbx, [rsi]',
 }, ['long', 'regs'], each('retireDelay', 1, 6, 8, 20))
@@ -484,14 +415,13 @@ BOUNDARY += [('internal', 'ICX', {'vecRegFileSize': 40}, 'internal_masks_40', {}
 CASES += [(v, c, {}, off, b, {}) for v, c, off, bs in (
    ('loadqueue', 'ZEN3', {'loadQueueSize': 0}, ['banks_indexed', 'memops_pops']), ('loadqueue-hold', 'ZEN3', {'loadQueueHold': 0}, ['banks_indexed', 'loadqueue_chain2']), ('agu', 'ZEN3', {'aguGroupPort': ''}, ['queues_cmp_add', 'append_beside']),
    ('regmap', 'ZEN3', {'vecRegMap': False}, ['sameregs_mem', 'gprvec_mem', 'gprvec_sha']), ('regmap-size', 'ZEN3', {'vecRegFileSize': None}, ['gprvec_sha', 'gprvec_mem']), ('regmap-delay', 'ZEN3', {'vecRegFreeDelay': 0}, ['gprvec_sha', 'gprvec_mem']),
-   ('fpqueue', 'ZEN3', {'fpSchedulers': []}, ['internal_gpr_30', 'micro_maskmov']), ('gprvec', 'ZEN3', {'gprToVecNoFpEntry': False}, ['internal_gpr_30', 'gprvec_cvt']), ('covers', 'ZEN3', {'aluSlotMicrocodeCovers': False}, ['covers_move_first', 'covers_movq_2_bsf_8']),
-   ('result', 'ZEN3', {'wbFirstResult': False}, ['covers_mul_2_bsr_9', 'covers_mulx_1_bsf_7']), ('result-ports', 'ZEN3', {'wbConflictPorts': ''}, ['micro_shrd_cl', 'micro_shld_mid']), ('result-overtakes', 'ZEN3', {'wbMaxOvertakes': None}, ['covers_mulx_3_bsr_8']),
-   ('storedata', 'ZEN3', {'storeDataFinish': None}, ['buffer_dwords_dep', 'buffer_line']), ('nosync', 'ZEN3', {'noStackSyncUops': False}, ['without_push_load']), ('commit', 'ZEN3', {'storeCommitRule': None}, ['commit_two_streams', 'commit_two_tables']),
+   ('fpqueue', 'ZEN3', {'fpSchedulers': []}, ['internal_gpr_30', 'micro_maskmov']), ('gprvec', 'ZEN3', {'gprToVecNoFpEntry': False}, ['internal_gpr_30', 'gprvec_cvt']),
+   ('result', 'ZEN3', {'wbFirstResult': False}, ['covers_mulx_1_bsf_7']), ('result-ports', 'ZEN3', {'wbConflictPorts': ''}, ['micro_shrd_cl', 'micro_shld_mid']), ('result-overtakes', 'ZEN3', {'wbMaxOvertakes': None}, ['covers_mulx_3_bsr_8']),
+   ('nosync', 'ZEN3', {'noStackSyncUops': False}, ['without_push_load']), ('commit', 'ZEN3', {'storeCommitRule': None}, ['commit_two_streams', 'commit_two_tables']),
    ('storebuffer', 'ADL-P', {'storeBufferSize': None}, ['loadbuffer_rmw_25', 'loadbuffer_load_store']), ('storebuffer', 'ICX', {'storeBufferSize': None}, ['loadbuffer_rmw_25', 'failcommit_pairs']), ('loadbuffer', 'ICX', {'loadBufferSize': None}, ['split_fused_50', 'loadbuffer_loads_150']),
    ('internal', 'ADL-P', {'internalUopAllocatesReg': False}, ['regmap_two_ops']), ('internal', 'ICX', {'internalUopAllocatesReg': False}, ['regmap_two_ops']), ('split', 'ICX', {'splitLoadAllocatesReg': False}, ['regmap_two_ops', 'gprvec_sha']),
    ('rank-eliminated', 'ADL-P', {'portRankEliminated': False}, ['queues_load_ops', 'without_xchg_folded']), ('rank-eliminated', 'ICX', {'portRankEliminated': False}, ['rank_and_move', 'low4_eax_ebx']),
-   ('writeback1', 'ADL-P', {'wbFirstResult': False}, ['covers_move_first', 'result_mulx']), ('mulhigh', 'ICX', {'mulHighSecondUop': False}, ['writeback_mulx2']), ('foldedstore', 'ADL-P', {'foldedStoreDataDelay': 0}, ['renamed_folded32']),
-   ('early', 'ADL-P', {'storeForwardEarly': False}, ['foldedstore_address', 'failcommit_hidden', 'without_push_part']), ('zerolive', 'ICX', {'zeroLiveInOperands': []}, ['bypass_int_chain']), ('regs-vector', 'ICX', {'vecRegFileSize': None}, ['fpqueue_cmp', 'split_indexed_50'])) for b in bs]
+   ('writeback1', 'ADL-P', {'wbFirstResult': False}, ['covers_move_first', 'result_mulx']), ('mulhigh', 'ICX', {'mulHighSecondUop': False}, ['writeback_mulx2']), ('regs-vector', 'ICX', {'vecRegFileSize': None}, ['fpqueue_cmp', 'split_indexed_50'])) for b in bs]
 
 # ---------------------------------------------------------------------------------------------------------------------------
 # the blocks of each rule on the other CPUs, and a part of the cases at 1,000 cycles
@@ -516,6 +446,10 @@ JSON_EVERY = 61      # the -json output for every 61st boundary case whose block
 JSON_BYTES = 60
 
 
+def tooLong(*_):
+   raise TimeoutError('does not end')
+
+
 def run(args):
    uicaDir, (variant, base, params, f, hexStr, options), withJson, strict = args
    import export_fixtures as ef
@@ -526,7 +460,8 @@ def run(args):
    for k, v in params.items():
       if k not in missing:
          setattr(c, k, py(v))
-   signal.alarm(int(os.environ.get('ALARM', '300')))  # (ends the generator: a case that does not end is not a case)
+   signal.signal(signal.SIGALRM, tooLong)
+   signal.alarm(int(os.environ.get('ALARM', '300')))
    try:
       r = ef.simCase(hexStr, base, options, withJson=withJson)
    except BaseException as e:
@@ -570,6 +505,8 @@ if __name__ == '__main__':
    else:
       with Pool(int(os.environ.get('JOBS', '5')), maxtasksperchild=1) as pool:
          lines = pool.map(run, first + second, chunksize=1)
+      endless = [l[:200] for l in lines if '"error": "TimeoutError' in l]
+      assert not endless, endless  # (a case that does not end is not a case)
    n = len(first)
    # 'against' goes behind the variant
    write(os.path.join(outDir, 'model_r17_final.jsonl.gz'),

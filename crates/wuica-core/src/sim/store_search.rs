@@ -6,7 +6,6 @@ use super::prep::{pf, Prep, NONE};
 use super::{InitPolicy, SUop};
 use crate::canonical::{Address, CanonicalAddresses, Cursors, LineMap, MemOperand};
 use crate::config::UArchConfig;
-use crate::mem_rename::RenameConditions;
 use crate::model::InstrList;
 use crate::reg_use::{assign, contains, union, RegisterSet, RegisterUses};
 use crate::x64::canonical_reg;
@@ -317,57 +316,26 @@ impl CanonicalStores {
     }
 }
 
-/// What `mayBeMemRenamed` asks about the loads and stores (`memRenamingAddressForms`, `memRenamingLatestStore`,
-/// `memRenamingMaxStores`).
+/// `memRenamingLatestStore`: a load that finds its store only by the canonical address gets the value by memory renaming if the store
+/// instruction was not executed again in between
 pub(crate) struct StoreOrder {
-    /// `memRenamingRulesForAll`; otherwise the conditions hold only for the stores that the canonical address alone finds
-    pub for_all: bool,
-    /// `canonicalMatchRenamed`
-    pub canonical_match_renamed: bool,
-    conditions: RenameConditions,
-    /// property -> whether its address form allows renaming
-    form_allowed: Vec<bool>,
     /// `latestStores`: property of a store-address uop -> its latest store buffer entry
     latest: Vec<u32>,
 }
 
 impl StoreOrder {
-    /// `None` if no load is asked about: without `canonicalAddresses` and `memRenamingRulesForAll`, and without a renamed load
+    /// `None` if no load is asked about
     pub fn new(list: &InstrList, prep: &Prep, config: &UArchConfig) -> Option<StoreOrder> {
-        if (!config.canonical_addresses && !config.mem_renaming_rules_for_all) || !list.instrs.iter().any(|i| i.mem_renaming) {
-            return None;
-        }
-        let conditions = RenameConditions::new(config);
-        let form_allowed = |(prop, info): (usize, &super::prep::PropInfo)| {
-            if !info.has(pf::LOAD | pf::STORE_ADDR) || conditions.all_forms() {
-                return true;
-            }
-            prep.written_mem_addr(list, prop).is_none_or(|m| {
-                if info.has(pf::STORE_ADDR) {
-                    conditions.store_form_allowed(m)
-                } else {
-                    conditions.load_form_allowed(&list.instrs[info.instr as usize], m)
-                }
-            })
-        };
-        Some(StoreOrder {
-            for_all: config.mem_renaming_rules_for_all,
-            canonical_match_renamed: config.canonical_match_renamed,
-            conditions,
-            form_allowed: prep.props.iter().enumerate().map(form_allowed).collect(),
-            latest: vec![NONE; prep.props.len()],
-        })
+        let is_asked = config.canonical_addresses && config.mem_renaming_latest_store && list.instrs.iter().any(|i| i.mem_renaming);
+        is_asked.then(|| StoreOrder { latest: vec![NONE; prep.props.len()] })
     }
 
     pub fn record(&mut self, prop: usize, sbe: u32) {
         self.latest[prop] = sbe;
     }
 
-    /// `mayBeMemRenamed` for a load uop and the store buffer entry `sbe` that `store_uop` (a store-address uop) wrote
-    pub fn may_be_renamed(&self, load_prop: usize, store_uop: &SUop, sbe: u32, n_stores_between: u64) -> bool {
-        let store_prop = store_uop.prop as usize;
-        self.form_allowed[load_prop]
-            && self.form_allowed[store_prop]
-            && self.conditions.order_allowed(self.latest[store_prop] == sbe, n_stores_between)
+    /// whether the store buffer entry `sbe`, which `store_uop` (a store-address uop) wrote, is the latest one of its instruction
+    pub fn is_latest(&self, store_uop: &SUop, sbe: u32) -> bool {
+        self.latest[store_uop.prop as usize] == sbe
     }
 }

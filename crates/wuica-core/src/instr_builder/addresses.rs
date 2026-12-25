@@ -82,30 +82,6 @@ pub(super) fn register_versions(instructions: &[Instr], operands: &[Operand], le
     (before, state)
 }
 
-/// `addressLineKey`: (registers with their versions, scale, cache line of the offset) of an address
-pub(super) type LineKey = (Option<String>, Option<i64>, Option<String>, Option<i64>, Option<i64>, i64);
-
-pub(super) fn address_line_key(m: &MemAddr, state: &RegState) -> LineKey {
-    // getCanonicalReg; registers that are not general-purpose registers (RIP) have the state (0, 0)
-    let reg_state = |r: &str| gp_reg_index(r).map_or((0, 0), |i| state[i]);
-    let (vb, ob) = m.base.as_deref().map_or((None, 0), |b| {
-        let (v, o) = reg_state(b);
-        (Some(v), o)
-    });
-    let (vi, oi) = m.index.as_deref().map_or((None, 0), |x| {
-        let (v, o) = reg_state(x);
-        (Some(v), o)
-    });
-    (
-        m.base.as_deref().map(canonical_reg),
-        vb,
-        m.index.as_deref().map(canonical_reg),
-        vi,
-        m.scale,
-        (ob + m.scale.unwrap_or(0) * oi + m.disp.unwrap_or(0)).div_euclid(64),
-    )
-}
-
 /// `loadBanks`: which instructions have a load that cannot use a third load port. A bank (4 bytes of a cache line, the same bank for all
 /// lines) is read at most twice per cycle. Only loads whose address is the same modulo 64 in every iteration can keep a bank busy: the
 /// address registers are only changed by adding immediates, and the stride is a multiple of 64. (Loads of other streams and of

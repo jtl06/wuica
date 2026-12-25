@@ -1,10 +1,10 @@
 //! The last part of `getInstructions`: the rules that look at all instructions of the block, after its main loop.
 
-use super::addresses::{address_line_key, bank_limited_loads, line_of, register_versions, split_load_patterns, Line, LineKey};
+use super::addresses::{bank_limited_loads, line_of, register_versions, split_load_patterns, Line};
 use super::mem_addr_of;
 use super::port_dicts::{move_one_uop, replace_ports, within, Dict};
 use crate::config::UArchConfig;
-use crate::model::{ExtraUops, Instr, OpId, Operand, TpKey};
+use crate::model::{ExtraUops, Instr, OpId, Operand};
 
 /// The instructions of the block, while the rules change them. Each method is one rule, and does nothing on a microarchitecture that does
 /// not have it; `get_instructions` calls them in the order of the Python code.
@@ -72,35 +72,6 @@ impl Block<'_> {
         }
     }
 
-    /// `storeLineRestrictedPorts`: the store-data uop of a store to a line that no other store of the iteration writes cannot use these
-    /// ports (nor those that only vector stores can use).
-    pub(super) fn limit_ports_of_stores(&mut self) {
-        let config = self.config;
-        if config.store_line_restricted_ports.is_empty() {
-            return;
-        }
-        // two stores of an iteration write the same line if their address registers hold the same values (register versions, see
-        // register_versions; e.g., 'inc [rsp+rdx*4]' twice with 'movzx edx, al' between them: different lines)
-        let (before, _) = register_versions(&self.instructions, self.operands, false);
-        let stores: Vec<(usize, LineKey)> = self
-            .mem_operands(|instr| &instr.output_mem_operands)
-            .into_iter()
-            .map(|(i, op)| (i, address_line_key(mem_addr_of(self.operands, op), &before[i])))
-            .collect();
-        let is_left = |p: char| !config.store_line_restricted_ports.contains(p) && !config.vector_store_data_ports.contains(p);
-        for (i, line) in &stores {
-            if stores.iter().any(|(i2, l)| i2 != i && l == line) {
-                continue;
-            }
-            // also vector stores
-            replace_ports(
-                &mut self.port_data[*i],
-                |pc| within(pc, &config.store_data_ports),
-                |_| config.store_data_ports.chars().filter(|&p| is_left(p)).collect(),
-            );
-        }
-    }
-
     /// The uops that only occupy ports (`extraUops`) and that this loop does not lose: removes them from the port data (AMD).
     pub(super) fn remove_extra_uops(&mut self) {
         let config = self.config;
@@ -108,24 +79,6 @@ impl Block<'_> {
             return;
         }
         let (instructions, port_data) = (&self.instructions, &mut self.port_data);
-        // the first multiplies and moves whose slots coincide with those of the microcoded instructions
-        if config.alu_slot_microcode_covers {
-            let cycles = |i: &Instr| {
-                let of = |rule: &&(Vec<String>, i64, i64)| rule.0.iter().any(|p| i.instr_str.starts_with(p.as_str()));
-                config.microcode_dispatch.iter().find(of).map_or(0, |rule| rule.1)
-            };
-            let covered: i64 = instructions.iter().map(cycles).filter(|&c| c > 1).sum();
-            let loses_slots = |i: &Instr| matches!(i.extra_uops, Some(ExtraUops::Mul | ExtraUops::Move));
-            for (i, dict) in instructions.iter().zip(&mut *port_data).filter(|x| loses_slots(x.0)).take(covered as usize) {
-                if i.extra_uops == Some(ExtraUops::Mul) {
-                    dict.retain(|(pc, _)| pc != "ad");
-                    dict.iter_mut().filter(|(pc, _)| pc == "abcd").for_each(|(_, n)| *n = 1);
-                } else {
-                    dict.retain(|(pc, _)| !within(pc, "abcd"));
-                }
-            }
-        }
-
         // the ALU slots that a move from a vector to a general-purpose register loses coincide with those of a widening multiply: the
         // first moves, one for each multiply, keep no integer uop
         let n_muls = instructions.iter().filter(|i| i.extra_uops == Some(ExtraUops::Mul)).count();
@@ -142,31 +95,6 @@ impl Block<'_> {
         }
         let (before, end) = register_versions(&self.instructions, self.operands, false);
         split_load_patterns(&mut self.instructions, self.operands, &before, &end);
-    }
-
-    /// `narrowStorePenalty`: 8- and 16-bit stores in a block that writes at least two lines.
-    pub(super) fn penalize_narrow_stores(&mut self) {
-        let config = self.config;
-        if config.narrow_store_penalty == 0 {
-            return;
-        }
-        let mut lines: Vec<Line> = Vec::new();
-        for (_, op) in self.mem_operands(|instr| &instr.output_mem_operands) {
-            let line = line_of(mem_addr_of(self.operands, op));
-            if !lines.contains(&line) {
-                lines.push(line);
-            }
-        }
-        let is_narrow_store = |instr: &Instr| !instr.output_mem_operands.is_empty() && has_narrow_mem_operand(&instr.instr_str);
-        let narrow = self.instructions.iter().position(is_narrow_store);
-        if let (Some(narrow), true) = (narrow, lines.len() >= 2) {
-            // modeled as a throughput limit for one of the narrow stores (with its own key, see Scheduler)
-            let instr = &mut self.instructions[narrow];
-            let old = instr.tp.unwrap_or(0.0);
-            let limit = (lines.len() as i64 + config.narrow_store_penalty) as f64;
-            instr.tp = Some(if limit > old { limit } else { old });
-            instr.tp_key = TpKey::Own("narrowStore".to_string(), narrow);
-        }
     }
 
     /// `isLastInstr`, `isNextToLastInstr`, and the instruction with the uop of the taken branch at the end of the loop
@@ -209,39 +137,5 @@ impl Block<'_> {
         } else {
             last
         }
-    }
-}
-
-/// `re.search(r'\(M(8|16)\b', instrStr)`
-fn has_narrow_mem_operand(instr_str: &str) -> bool {
-    let b = instr_str.as_bytes();
-    let is_word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
-    let mut start = 0;
-    while let Some(pos) = instr_str[start..].find("(M") {
-        let rest = &b[start + pos + 2..];
-        for width in [&b"8"[..], &b"16"[..]] {
-            if rest.starts_with(width) && rest.get(width.len()).is_none_or(|&c| !is_word(c)) {
-                return true;
-            }
-        }
-        start += pos + 2;
-    }
-    false
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn narrow_mem_operands() {
-        assert!(has_narrow_mem_operand("MOV (M8, R8l)"));
-        assert!(has_narrow_mem_operand("MOV (M16, R16)"));
-        assert!(has_narrow_mem_operand("ADD (M8, I8)"));
-        assert!(has_narrow_mem_operand("SETZ (M8)"));
-        assert!(!has_narrow_mem_operand("FSTP (M80)"));
-        assert!(!has_narrow_mem_operand("MOV (M64, R64)"));
-        assert!(!has_narrow_mem_operand("MOVZX (R32, M8)"));
-        assert!(!has_narrow_mem_operand("MOVDQA (M128, XMM)"));
     }
 }

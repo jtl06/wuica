@@ -88,14 +88,14 @@ const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
   // the part "rob": named by what was full in most of its cycles
   const rob = (cause) => { const p = slotParts({ width: 4, cycles: 10, iterations: 10, cause, slots: { issued: 2, frontEnd: 1, rob: 0.5, rs: 0, other: 0.5 } })[2]; return `${p.name}: ${p.title}`; };
   check(rob('.F') === 'ROB: lost: the reorder buffer was full' && rob('RLR') === rob('') && rob('VVR.') === 'vector registers: lost: no vector register was free'
-    && rob('L') === 'load buffer: lost: the load buffer was full' && rob('T') === 'store buffer: lost: the store buffer was full' && rob('GFFF') === 'registers: lost: no general-purpose register was free', 'slots: what was full', rob('VVR.'));
+    && rob('L') === 'load buffer: lost: the load buffer was full' && rob('T') === 'store buffer: lost: the store buffer was full', 'slots: what was full', rob('VVR.'));
 
   // the trace's issue strip
   const log = issueLog({ issue: { width: 4, first: 10, issued: [4, 2, 0], cause: '.FR', slots: {} } });
   check(log && issueAt(log, 9) === null && issueAt(log, 11).cause === 'F' && issueAt(log, 13) === null, 'issue strip: cycles of the window');
   check(near(issueShare(log, 0, 100), 0.5) && near(issueShare(log, 11, 11), 0.5) && issueShare(log, 20, 30) === null, 'issue strip: share of the slots');
   check(issueText(log, 10) === 'issued 4/4' && /^issued 0\/4 · reorder buffer full$/.test(issueText(log, 12)) && issueText(log, 50) === null, 'issue strip: text', issueText(log, 12));
-  check([...'RLTVGSFO'].every((c) => CAUSES[c]), 'issue strip: a text for each cause');
+  check([...'RLTVSFO'].every((c) => CAUSES[c]), 'issue strip: a text for each cause');
   check(issueLog({ issue: { width: 4, first: 0, issued: [1], cause: '' } }) === null && issueLog(null) === null, 'issue strip: unusable logs');
 
   // the fetcher: one analysis per view, null without the details, a cancelled call tried again

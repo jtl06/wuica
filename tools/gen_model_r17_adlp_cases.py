@@ -360,21 +360,21 @@ d.update({
    'x_line': times(7, NOPS[9]),
 })
 for k in range(24):
-   d['x_random_%d' % k] = '; '.join(R.choice(ANY) for _ in range(R.randint(6, 60)))
+   d['x_random_%d' % k] = '; '.join(R.choice(ANY) for _ in range(R.randint(20, 90)))
 FETCH = blocks(d)
 UNROLLED = blocks({'n_%s' % b[2:]: '; '.join(CODE[b][:-2]) for b in FETCH}, [])   # without the loop branch: always decoded
 BIG = blocks({'big_nop3': times(4096, NOPS[3]), 'big_nop8': times(1500, NOPS[8]), 'big_mix': times(420, 'add rax, rbx', 'mov rdx, [rsi+0x1000]', NOPS[3], 'vpaddd ymm0, ymm1, ymm2', 'add ax, 0x1234')})
 # (without the loop buffer, which would take the small loops)
-D = lambda sets, ways, retain, bs=32, width=8, iq=70, lsd=False: {'LSDEnabled': lsd, 'DSBSets': sets, 'DSBSetWays': ways, 'DSBSetRetain': retain, 'preDecodeBlockSize': bs, 'preDecodeWidth': width, 'IQWidth': iq}
-NONE = D(1, 0, 0)
-CASES += [('fetch', 'ADL-P', {}, D(None, 6, 0, lsd=True), 'big_nop3', [{}]), ('fetch', 'ADL-P', {}, D(64, 7, 1, 16, 5, 25, True), 'big_nop3', [{}]),
-          ('fetch', 'ADL-P', {}, D(None, 6, 0, lsd=True), 'big_mix', [M1000]),
-          ('fetch', 'ADL-P', NONE, D(1, 0, 0, 16), 'x_nop4', [{}, {'alignmentOffset': 13}]), ('fetch', 'ADL-P', NONE, D(1, 0, 0, 32, 5), 'x_nop4', [{}]),
+D = lambda sets, retain, bs=32, width=8, iq=70, lsd=False: {'LSDEnabled': lsd, 'DSBSets': sets, 'DSBSetRetain': retain, 'preDecodeBlockSize': bs, 'preDecodeWidth': width, 'IQWidth': iq}
+NONE = D(1, 0)   # (one set: a block of more than 6 entries is decoded)
+CASES += [('fetch', 'ADL-P', {}, D(None, 0, lsd=True), 'big_nop3', [{}]), ('fetch', 'ADL-P', {}, D(64, 1, 16, 5, 25, True), 'big_nop3', [{}]),
+          ('fetch', 'ADL-P', {}, D(None, 0, lsd=True), 'big_mix', [M1000]),
+          ('fetch', 'ADL-P', NONE, D(1, 0, 16), 'x_nop4', [{}, {'alignmentOffset': 13}]), ('fetch', 'ADL-P', NONE, D(1, 0, 32, 5), 'x_nop4', [{}]),
           ('fetch', 'ADL-P', {}, {'preDecodeBlockSize': 16}, 'n_nop4', [{}]), ('fetch', 'SKL', {'preDecodeBlockSize': 32}, {}, 'n_nop3', [{}])]
 BOUNDARY += [('fetch', 'ADL-P', NONE, b, {'alignmentOffset': o}) for b in FETCH for o in (0, R.randrange(1, 32), R.randrange(32, 64))]
 BOUNDARY += [('fetch', 'ADL-P', {}, b, {'alignmentOffset': o}) for b in UNROLLED for o in (0, R.randrange(1, 64))]
 BOUNDARY += [('fetch-offsets', 'ADL-P', NONE, b, {'alignmentOffset': o}) for b in ('x_line', 'x_branches', 'x_lcp') for o in range(1, 64, 4)]
-BOUNDARY += [('fetch', 'ADL-P', p, b, {'alignmentOffset': R.randrange(64)}) for p in (D(2, 3, 1), D(1, 5, 4, 32, 6, 35), D(1, 1, 1, 32, 5, 25), D(3, 2, 0, 16, 8, 70)) for b in FETCH]
+BOUNDARY += [('fetch', 'ADL-P', p, b, {'alignmentOffset': R.randrange(64)}) for p in (D(2, 1), D(1, 4, 32, 6, 35), D(1, 1, 32, 5, 25), D(3, 0, 16, 8, 70)) for b in FETCH]
 BOUNDARY += [('fetch', c, {'preDecodeBlockSize': 32, 'preDecodeWidth': w}, b, {'alignmentOffset': R.randrange(64)}) for c, w in (('SKL', 5), ('HSW', 6), ('ICX', 8), ('ICL', 5), ('ADL-E', 8))
              for b in UNROLLED[::2] + FETCH[1::4]]
 BOUNDARY += [('fetch-big', 'ADL-P', {}, b, {'alignmentOffset': 32}) for b in BIG]

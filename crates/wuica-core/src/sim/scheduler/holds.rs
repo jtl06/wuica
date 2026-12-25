@@ -15,8 +15,6 @@ pub const SPLIT: u8 = b'X';
 pub const SHIFT: u8 = b'H';
 /// the divider is busy
 pub const DIVIDER: u8 = b'D';
-/// `intDividerPortCycles`: the divide before occupies the port
-pub const DIVIDE: u8 = b'I';
 /// `queueBinding`: ALU3 took a uop that needs the branch unit, too
 pub const BRANCH: u8 = b'B';
 /// `activityWindow`: the power limiter has stopped the thread
@@ -55,9 +53,6 @@ impl Sim<'_> {
         if s.held_by_pair >> port & 1 != 0 && first.is_some() {
             return Some(PAIR);
         }
-        if port == s.names.int_divider as usize && clock < s.int_div_port_free {
-            return Some(DIVIDE);
-        }
         if s.ports_can_block && s.blocked_resources[1 + port] != 0.0 {
             // (one of these per port: loads and store addresses are not on the ports of shifts)
             let memory = first.is_some_and(|u| self.prep.props[self.uops[u as usize].prop as usize].has(pf::LOAD | pf::STORE_ADDR));
@@ -76,7 +71,7 @@ impl Sim<'_> {
             }
         }
         let div_busy = |u: u32| {
-            if self.prep.props[self.uops[u as usize].prop as usize].int_div != 0 { clock < s.int_div_free } else { s.blocked_resources[RES_DIV] != 0.0 }
+            if self.prep.props[self.uops[u as usize].prop as usize].int_div { clock < s.int_div_free } else { s.blocked_resources[RES_DIV] != 0.0 }
         };
         let older_divide = divide.filter(|&d| first.map_or(true, |u| d < u));
         if older_divide.is_some_and(div_busy) {

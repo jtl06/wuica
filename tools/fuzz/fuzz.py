@@ -34,41 +34,30 @@ ITER_LEVELS = [REFERENCE_WINDOW, (1, 0), (0, 0), (0, 200), (1, 1), (2, 30), (25,
 MAX_TRACE = 4 << 20
 DEFAULT_TIMEOUT = 120
 # the parameters of model rounds 11, 15, 16 and 17 with their defaults (run --reach). Only the one parameter is reset: one that depends on
-# another counts as reached only where the other is set too (portRankEliminated needs portRankWindow; firstStoreWrittenAlone,
-# storeForwardFailLoads, storeForwardPartialDelay, storeForwardWideCross and storeForwardHiddenStores need storeForwardFailCommit; accessWeights,
-# activityUnits and activityPerCycle need activityWindow).
-REACH_PARAMS = [('vecRegFileSize', None), ('gprRegFileSize', None), ('vecRegFreeDelay', 0), ('gprRegFreeDelay', 0),
-              ('storeForwardOverlap', False), ('vectorStoreForwardDelay', None),
-              ('storeForwardFailInterval', 0), ('branchPorts', None), ('fusedALUBranchPorts', None), ('amdBranchFusionRules', False),
-              ('moveElimBlockedSlots', []), ('lsdLineDelivery', False), ('schedulerQueues', []), ('fastAddBypassDelay', 0),
-              ('gprReadPorts', 0),
-              ('canonicalAddresses', False), ('canonicalMatchRenamed', True), ('memRenamingAddressForms', 'all'),
-              ('memRenamingLatestStore', False), ('memRenamingMaxStores', None), ('memRenamingRulesForAll', False),
-              ('opCacheSets', None), ('opCacheFillEntries', 0), ('storeCommitRule', None),
-              ('zeroLatencyDestNotRead', False), ('wbMaxOvertakes', None), ('aesBypassDelay', 0), ('fastAddDelaysAllInputs', False),
-              ('foldedShiftPortCycles', 0), ('unlaminatedStartEntries', 0), ('secondTakenBranchPort', None),
-              ('storePairFoldedOffsets', False), ('preDecodeBlockSize', 16), ('DSBSets', None),
-              # round 17, waves 2 and 3
-              ('memOpsPerGroup', 0), ('aguGroupPort', ''), ('twoSlotIndexedMem', False), ('loadQueueSize', 0), ('loadQueueHold', 0),
-              ('microcodeDispatch', []), ('microcodeAlone', False), ('microcodeExtraCycles', []), ('microcodeAfterOddCycles', False),
-              ('aluSlotMicrocodeCovers', False), ('dsbTakenBranchEndsCycle', False), ('lsdStackAndHigh8', False),
-              ('divCarriedRemainder', []), ('intDividerPort', ''), ('intDividerPortCycles', 0), ('intDividerPortCyclesBySize', []),
-              ('storeForwardAppend', False), ('storeForwardFailCommit', None), ('firstStoreWrittenAlone', False),
-              ('storeForwardFailLoads', None), ('storeForwardPartialDelay', None), ('storeForwardWideCross', False),
-              ('storeForwardHiddenStores', False), ('storeForwardEarly', False), ('wideStoreForwardDelay', 0),
-              ('storeWriteBuffer', None), ('storeDataFinish', None), ('storeCommitBlocksLoads', False), ('loadBanks', 0),
-              ('loadBufferSize', None), ('storeBufferSize', None), ('retireDelay', 0), ('vecRegMap', False),
-              ('splitLoadAllocatesReg', False), ('internalUopAllocatesReg', False), ('portRankWindow', 0), ('portRankEliminated', False),
+# another counts as reached only where the other is set too (portRankEliminated needs portRankWindow;
+# storeForwardPartialDelay and storeForwardWideCross need storeForwardFailCommit; accessWeights, activityUnits and activityPerCycle need activityWindow).
+REACH_PARAMS = [('vecRegFileSize', None), ('vecRegFreeDelay', 0), ('storeForwardOverlap', False),
+              ('vectorStoreForwardDelay', None), ('branchPorts', None), ('fusedALUBranchPorts', None),
+              ('amdBranchFusionRules', False), ('moveElimBlockedSlots', []), ('lsdLineDelivery', False), ('schedulerQueues', []),
+              ('fastAddBypassDelay', 0), ('gprReadPorts', 0), ('canonicalAddresses', False), ('memRenamingLatestStore', False), ('memRenamingSimpleAddress', False),
+              ('opCacheSets', None), ('opCacheFillEntries', 0), ('storeCommitRule', None), ('zeroLatencyDestNotRead', False),
+              ('wbMaxOvertakes', None), ('aesBypassDelay', 0), ('fastAddDelaysAllInputs', False), ('foldedShiftPortCycles', 0),
+              ('unlaminatedStartEntries', 0), ('secondTakenBranchPort', None), ('storePairFoldedOffsets', False),
+              ('preDecodeBlockSize', 16), ('DSBSets', None),
+              # round 17, waves 2 and 3, and round 18
+              ('memOpsPerGroup', 0), ('aguGroupPort', ''), ('twoSlotIndexedMem', False), ('loadQueueSize', 0),
+              ('loadQueueHold', 0), ('microcodeDispatch', []), ('microcodeAlone', False), ('microcodeExtraCycles', []),
+              ('dsbTakenBranchEndsCycle', False), ('intDividerPort', ''), ('storeForwardAppend', False),
+              ('storeForwardFailCommit', None), ('storeForwardPartialDelay', None), ('storeForwardWideCross', False),
+              ('storeWriteBuffer', None), ('storeCommitBlocksLoads', False), ('loadBanks', 0), ('loadBufferSize', None),
+              ('storeBufferSize', None), ('retireDelay', 0), ('vecRegMap', False), ('splitLoadAllocatesReg', False),
+              ('internalUopAllocatesReg', False), ('portRankWindow', 0), ('portRankEliminated', False),
               ('unlaminatedPerCycle', 0), ('fusedCompareNotUnlaminated', False), ('movzxLow4NotEliminated', False),
-              ('foldedNarrowMoveExecutes', False), ('renamerImmediateLimit', 0), ('foldedDelayInstrs', []), ('foldedFlagDelay', 0),
-              ('foldedStoreDataDelay', 0), ('idiomWritesFlags', False), ('memRenamingNotFromVector', False),
-              ('memRenamingFoldedOnlyMov', False), ('wbConflictPorts', ''), ('wbGprOnly', False), ('wbFlags', False),
-              ('wbFirstResult', False), ('wbNoLoopBranch', False), ('mulHighSecondUop', False), ('adcMemLateCarry', False),
-              ('fpSchedulers', []), ('queueBinding', []), ('gprToVecOnePerCycle', False), ('gprToVecNoFpEntry', False), ('vecBypassCosts', None),
-              ('zeroLiveInOperands', []), ('clusterBypassDelay', 0), ('movssMergeLatency', 0), ('gmZeroIdiomNoPort', []),
-              ('sharedThroughputKeys', []), ('activityWindow', 0), ('activityUnits', 0), ('accessWeights', []),
-              ('opCacheLinesAhead', 0), ('linesPerGroup', 0), ('branchesPerGroup', 0),
-              ('noStackSyncUops', False), ('zmmPortsKeepOrder', False)]
+              ('wbConflictPorts', ''), ('wbGprOnly', False), ('wbFlags', False), ('wbFirstResult', False), ('wbNoLoopBranch', False),
+              ('mulHighSecondUop', False), ('adcMemLateCarry', False), ('fpSchedulers', []), ('queueBinding', []),
+              ('gprToVecNoFpEntry', False), ('vecBypassCosts', None), ('clusterBypassDelay', 0), ('movssMergeLatency', 0),
+              ('gmZeroIdiomNoPort', []), ('sharedThroughputKeys', []), ('activityWindow', 0), ('activityUnits', 0),
+              ('accessWeights', []), ('opCacheLinesAhead', 0), ('linesPerGroup', 0), ('noStackSyncUops', False)]
 # a parameter that cannot stay when another one is reset (queueBinding binds to the queues of schedulerQueues)
 REACH_WITH = {'schedulerQueues': [('queueBinding', [])]}
 # call to the next instruction, ret (branches, so not in the pool): in 'address' blocks, for the return address on the stack

@@ -13,7 +13,6 @@ use crate::model::InstrList;
 struct IssueGroup {
     slots: i64,
     mem_ops: i64,
-    branches: i64,
     /// the number of 64-byte lines of code and the last one: (round, line)
     lines: i64,
     last_line: (i64, i64),
@@ -99,16 +98,12 @@ pub(crate) struct StoreBufferEntry {
     /// width of the store (bits)
     pub width: Option<i64>,
     pub renamable: bool,
-    /// the stored value was computed by the renamer (`memRenamingFoldedOnlyMov`)
-    pub folded: bool,
-    /// the store reads (a part of) a vector register
-    pub vector: bool,
-    /// `seq`: the order of the stores (`storeForwardOverlap`, `canonicalAddresses` or `memRenamingRulesForAll`; 0 for stores without
+    /// `seq`: the order of the stores (`storeForwardOverlap` or `canonicalAddresses`; 0 for stores without
     /// an address or without one of the parameters)
     pub seq: u64,
     /// `storeForwardFailCommit`: the cycle in which the store is written to the cache (UNSET: not known yet)
     pub written: i64,
-    /// `storeForwardFailLoads`: the loads that waited for `written` so far
+    /// `storeWriteBuffer`: the loads that have waited for the store so far
     pub waiting_loads: u32,
     /// `storeForwardPartialDelay`: the store before this one that began at the same address (NONE: none)
     pub replaced: u32,
@@ -340,9 +335,6 @@ pub(crate) struct Renamer {
     pub canonical: Option<Box<CanonicalStores>>,
     /// `latestStores` and the conditions of memory renaming
     pub store_order: Option<Box<StoreOrder>>,
-    /// `failSerial[0]`: the ready cycle of the last load whose forwarding failed (`storeForwardFailInterval`; the uops that share the
-    /// cell are those with `forward_fails`, if the interval is not 0)
-    pub fail_serial_last: Option<i64>,
     /// `storeForwardFailCommit`: the store written to the cache last, and whether the next one can be written in the same cycle
     pub last_written: Option<(u32, bool)>,
     /// `storeWriteBuffer`
@@ -403,7 +395,6 @@ impl Renamer {
             store_seq: 0,
             canonical: None,
             store_order: None,
-            fail_serial_last: None,
             last_written: None,
             write_buffer: Default::default(),
             failed_loads: Vec::new(),
@@ -570,7 +561,7 @@ impl<'a> Sim<'a> {
         (sbe, overlap_offset)
     }
 
-    /// Creates what the renamer keeps about the stores for `canonicalAddresses` and `memRenamingRulesForAll`, and marks the uops that
+    /// Creates what the renamer keeps about the stores for `canonicalAddresses`, and marks the uops that
     /// need it, so that the others only test a flag.
     pub(crate) fn init_store_search(&mut self, list: &InstrList, init_policy: InitPolicy) {
         self.rn.canonical = CanonicalStores::new(list, &self.prep, self.cfg, init_policy).map(Box::new);
@@ -598,8 +589,8 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// The same with `canonicalAddresses` or `memRenamingRulesForAll` (`findCanonicalStore`), and whether the load can get the value by
-    /// memory renaming (`mayBeMemRenamed`).
+    /// The same with `canonicalAddresses` (`findCanonicalStore`), and whether the load can get the value by memory renaming
+    /// (`memRenamingLatestStore`).
     #[inline(never)]
     fn find_store(&mut self, prop_id: usize, mem_addr_id: u32, mem_addr: &MemAddrInfo) -> (u32, i64, bool) {
         // the store that the canonical address finds counts, also if it finds none
@@ -618,14 +609,10 @@ impl<'a> Sim<'a> {
             canonical_only = store != sbe;
             (sbe, overlap_offset) = (store, distance);
         }
-        let mut renaming_allowed = true;
-        if let (Some(order), true) = (&self.rn.store_order, sbe != NONE && self.prep.props[prop_id].has(pf::MEM_RENAMING)) {
-            if canonical_only || order.for_all {
-                let sb = &self.rn.sbes[sbe as usize];
-                renaming_allowed = (!canonical_only || order.canonical_match_renamed)
-                    && order.may_be_renamed(prop_id, &self.uops[sb.uops.get(0) as usize], sbe, self.rn.store_seq - sb.seq);
-            }
-        }
+        let renaming_allowed = match &self.rn.store_order {
+            Some(order) if canonical_only && sbe != NONE => order.is_latest(&self.uops[self.rn.sbes[sbe as usize].uops.get(0) as usize], sbe),
+            _ => true,
+        };
         (sbe, overlap_offset, renaming_allowed)
     }
 
@@ -670,7 +657,7 @@ impl<'a> Sim<'a> {
         self.rn.sbes[sbe as usize].width.unwrap_or(0) / 8
     }
 
-    /// `storeForwardHiddenStores`, `storeWriteBuffer`: the youngest of `sbe` and the older stores to its address, down to those that are in the cache, that
+    /// `storeForwardFailCommit`, `storeWriteBuffer`: the youngest of `sbe` and the older stores to its address, down to those that are in the cache, that
     /// writes more than `bytes` bytes (NONE: none)
     fn find_wider_store(&self, sbe: u32, bytes: i64) -> u32 {
         let mut e = sbe;
@@ -683,7 +670,7 @@ impl<'a> Sim<'a> {
         e
     }
 
-    /// `storeForwardHiddenStores`, `storeWriteBuffer`: what the other searches found for a load of `bytes` bytes (the youngest store with its first byte, the
+    /// `storeForwardFailCommit`, `storeWriteBuffer`: what the other searches found for a load of `bytes` bytes (the youngest store with its first byte, the
     /// distance of the load from the first byte of that store, and the youngest store that begins inside of the load), or a younger store
     /// that they do not see, because a younger one, to the same address, did not write any byte of the load
     #[inline(never)]
@@ -734,14 +721,9 @@ impl<'a> Sim<'a> {
         });
         let mut found = NONE;
         for i in (0..candidates.len()).step_by(2) {
-            let (mut e, distance) = (candidates.get(i), candidates.get(i + 1) as i64 - 64);
-            if self.cfg.store_forward_hidden_stores {
-                e = self.find_wider_store(e, first - distance);
-                if e == NONE {
-                    continue;
-                }
-            }
-            if distance + store_bytes(self, e) > first && (found == NONE || e > found) {
+            let distance = candidates.get(i + 1) as i64 - 64;
+            let e = self.find_wider_store(candidates.get(i), first - distance);
+            if e != NONE && (found == NONE || e > found) {
                 found = e;
             }
         }
@@ -811,7 +793,7 @@ impl<'a> Sim<'a> {
     /// `storeForwardFailCommit`: a store retires in cycle `clock`; when it is written to the cache
     pub(crate) fn write_store(&mut self, clock: i64, sbe: u32) {
         let mut written = clock;
-        let mut pairs = !self.cfg.first_store_written_alone;
+        let mut pairs = true;
         if let Some((last, last_pairs)) = self.rn.last_written {
             let last_cycle = self.rn.sbes[last as usize].written;
             if clock <= last_cycle {
@@ -859,7 +841,7 @@ impl<'a> Sim<'a> {
         if slots > cfg.issue_width || (mem_ops != 0 && group.mem_ops != 0 && group.mem_ops + mem_ops > cfg.mem_ops_per_group) {
             return false;
         }
-        if (cfg.lines_per_group != 0 || cfg.branches_per_group != 0) && !self.add_code_lines(group, l.first_uop) {
+        if cfg.lines_per_group != 0 && !self.add_code_lines(group, l.first_uop) {
             return false;
         }
         group.slots = slots;
@@ -867,7 +849,7 @@ impl<'a> Sim<'a> {
         true
     }
 
-    /// `linesPerGroup`, `branchesPerGroup`: the part of `add_to_group` for the instruction that starts with `first_uop`
+    /// `linesPerGroup`: the part of `add_to_group` for the instruction that starts with `first_uop`
     fn add_code_lines(&self, group: &mut IssueGroup, first_uop: u32) -> bool {
         let uop = &self.uops[first_uop as usize];
         let prop = &self.prep.props[uop.prop as usize];
@@ -882,13 +864,10 @@ impl<'a> Sim<'a> {
                 last_line = (round, line);
             }
         }
-        let branches = group.branches + self.prep.info[prop.instr as usize].has(inf::BRANCH | inf::MACRO_FUSED_NEXT) as i64;
-        if (self.cfg.lines_per_group != 0 && n_lines > self.cfg.lines_per_group && group.lines != 0)
-            || (self.cfg.branches_per_group != 0 && branches > self.cfg.branches_per_group)
-        {
+        if n_lines > self.cfg.lines_per_group && group.lines != 0 {
             return false;
         }
-        (group.lines, group.last_line, group.branches) = (n_lines, last_line, branches);
+        (group.lines, group.last_line) = (n_lines, last_line);
         true
     }
 
@@ -1142,18 +1121,9 @@ impl<'a> Sim<'a> {
     /// load finds its store. There are four kinds of uops: an eliminated move, a uop that is executed, XCHG without a uop, and other
     /// instructions that the renamer does by itself.
     fn rename_uop(&mut self, u: u32) -> Result<(), SimError> {
-        let cfg = self.cfg;
         let prop_id = self.uops[u as usize].prop as usize;
         let ii = self.prep.props[prop_id].instr as usize;
         let prop_flags = self.prep.props[prop_id].flags;
-
-        if cfg.folded_narrow_move_executes && self.uops[u as usize].eliminated {
-            let info = &self.prep.info[ii];
-            let narrow = info.has(inf::OUT_REG0_IS_32);
-            if narrow && info.in_reg0.is_some_and(|k| self.rn.folded_width[k as usize].is_some()) {
-                self.uops[u as usize].eliminated = false;
-            }
-        }
         if self.uops[u as usize].eliminated {
             self.rename_eliminated_move(ii)?;
         } else if prop_flags & pf::RENAMED != 0 {
@@ -1269,13 +1239,11 @@ impl<'a> Sim<'a> {
             buffer_entry: NONE,
             width,
             renamable: true,
-            folded: false,
-            vector: self.prep.info[ii].has(inf::VEC_OP),
             seq: 0,
         };
         self.rn.cur_store_buffer_entry = sbe_id;
         self.rn.addrs.sbe[key as usize] = sbe_id;
-        let search_behind = cfg.store_forward_partial_delay.is_some() || cfg.store_forward_hidden_stores || cfg.store_write_buffer.is_some();
+        let search_behind = cfg.store_forward_fail_commit.is_some() || cfg.store_write_buffer.is_some();
         if let (true, Some(m)) = (search_behind, &mem_addr) {
             self.for_stores_from(prop_id, mem_addr_id, m, 0, 1, |e, _| sbe.replaced = e);
             if cfg.store_write_buffer.is_some() {
@@ -1326,13 +1294,6 @@ impl<'a> Sim<'a> {
                 sbe.renamable = false;
             }
         }
-        if cfg.mem_renaming_not_from_vector && sbe.vector {
-            sbe.renamable = false;
-        }
-        if cfg.mem_renaming_folded_only_mov {
-            // (in_reg0: the register that a MOV or PUSH stores)
-            sbe.folded = info.stores_plain && info.in_reg0.is_some_and(|k| self.rn.folded_width[k as usize].is_some());
-        }
         if cfg.mem_renaming_folded_check {
             if let Some(width) = sbe.width.filter(|&w| w != 0) {
                 let (s, n) = info.in_regs;
@@ -1364,7 +1325,7 @@ impl<'a> Sim<'a> {
         } else {
             NONE
         };
-        if cfg.store_forward_hidden_stores && cfg.store_forward_fail_commit.is_some() || cfg.store_write_buffer.is_some() {
+        if cfg.store_forward_fail_commit.is_some() || cfg.store_write_buffer.is_some() {
             let bytes = load_width.unwrap_or(0) / 8;
             (sbe, overlap_offset, inner) = self.find_hidden_store(prop_id, mem_addr_id, mem_addr, bytes, (sbe, overlap_offset, inner));
         }
@@ -1382,12 +1343,6 @@ impl<'a> Sim<'a> {
                 let older = self.find_older_store(prop_id, mem_addr_id, mem_addr, load_width.unwrap_or(0) / 8, sbe);
                 self.uops[u as usize].older_store = older;
             }
-        }
-        if prop_flags & (pf::EARLY_FORWARD | pf::EARLY_FROM_GPR) != 0 && sbe != NONE && !self.uops[u as usize].forward_fails {
-            // storeForwardEarly
-            let appended = prop_flags & pf::TRACKED != 0 && self.rn.canonical.as_ref().is_some_and(|c| c.appended);
-            let early = prop_flags & pf::EARLY_FORWARD != 0 || !self.rn.sbes[sbe as usize].vector;
-            self.uops[u as usize].early_forward = early && !appended;
         }
         if self.uops[u as usize].forward_fails && cfg.store_write_buffer.is_some() {
             let stores = self.find_fail_stores(prop_id, mem_addr_id, mem_addr, load_width.unwrap_or(0) / 8);
@@ -1447,7 +1402,7 @@ impl<'a> Sim<'a> {
         if cfg.mem_renaming_widths.as_ref().is_some_and(|w| !w.is_empty()) {
             uop.mem_renaming_blocked = !sb.renamable || load_width > store_width || overlap_offset > 0;
         }
-        uop.mem_renaming_blocked |= !renaming_allowed || sb.folded && !(load_width == 64 && self.prep.info[ii].is_plain_mov);
+        uop.mem_renaming_blocked |= !renaming_allowed;
         if prop_flags & pf::MEM_RENAMING != 0 && !uop.mem_renaming_blocked {
             self.uops[u as usize].renamed_from = self.stored_operand(sbe);
         }
@@ -1460,7 +1415,6 @@ impl<'a> Sim<'a> {
         let (in_start, n_in) = self.prep.props[prop_id].in_keys;
         // foldedInputs: a register whose value was computed by the renamer, read by an instruction that gets it later
         let late_register = self.prep.props[prop_id].fold_delay;
-        let folds = late_register || self.cfg.folded_flag_delay != 0;
         let mut folded_in = 0u32;
         for i in in_start..in_start + n_in {
             let k = &self.prep.in_key_list[i as usize];
@@ -1478,8 +1432,7 @@ impl<'a> Sim<'a> {
                 );
                 ren_op
             } else {
-                // (width 0: the flags of such an instruction, see foldedFlagDelay)
-                if folds && self.rn.folded_width[key as usize].is_some_and(|w| w == 0 || late_register) && i - in_start < 32 {
+                if late_register && self.rn.folded_width[key as usize].is_some() && i - in_start < 32 {
                     folded_in |= 1 << (i - in_start);
                 }
                 self.rename_dict_setdefault(key).renamed_op
@@ -1525,30 +1478,17 @@ impl<'a> Sim<'a> {
         let info = &self.prep.info[ii];
         let (out_start, n_out) = info.out_regs;
         let folded_input_reg = info.folded_input_reg;
-        let flags = info.renamer_flags.into_iter().filter(|&k| k != KEY_NONE);
         for i in out_start..out_start + n_out {
             let (out_key, out_size) = self.prep.out_reg_list[i as usize];
             if let Some(folded_input_reg) = folded_input_reg {
                 let entry = self.rename_dict_setdefault(folded_input_reg);
                 self.set_name(out_key, entry.renamed_op);
                 dict_set(&mut self.rn.cur_instr_folded_width, out_key, out_size);
-                for key in flags.clone() {
-                    // foldedFlagDelay
-                    self.set_name(key, entry.renamed_op);
-                    dict_set(&mut self.rn.cur_instr_folded_width, key, 0);
-                }
                 // the register has a new value (e.g., add r9, 1 changes the address of [rax+r9*4])
                 self.set_abstract_value_for_cur_instr(out_key, ii);
             } else {
                 let r = self.new_renamed_operand(u, -1, 1);
                 self.set_name(out_key, r);
-            }
-        }
-        if folded_input_reg.is_none() {
-            for key in flags {
-                // idiomWritesFlags
-                let r = self.new_renamed_operand(u, -1, 1);
-                self.set_name(key, r);
             }
         }
     }

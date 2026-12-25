@@ -3,10 +3,10 @@
 # tar_sha256 (of the uncompressed tar) is for checking a rebuild: xz versions may compress differently.
 tag=ci-data-v17
 file=wuica-ci-data.tar.xz
-sha256=10ec8c2a64f51ffb27ca995b4500d9ecc0d71deefbaf6a813e639ee9534abcff
-bytes=85331368
-tar_sha256=417d04f7b290482630da20f029bb520cfddd4678272a7662bda35b404a445f18
-tar_bytes=137267200
+sha256=3b25a0f6966b12c3fa3cf889ff629d5927853503e72bb696769a31b7df65daf3
+bytes=85244844
+tar_sha256=36d271753483888414275a1af39259a962deafdae5a5ba28f4d95309af78473d
+tar_bytes=137175040
 files=24
-wuica_commit=7a3a83bd793ba6917956e0f3d7c58f6fc9853533
-uica_commit=d56f259 (power-limiter)
+wuica_commit=8840050018dcec51503aa37ff58f21316c447f5b
+uica_commit=a9cfbcf (power-limiter)

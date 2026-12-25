@@ -3,8 +3,8 @@
 //! `tools/gen_model_r14_cases.py`:
 //!
 //! - `model_r14.jsonl.gz`: blocks with one parameter switched on in a configuration that does not have it (`aesBypassDelay` in SKL,
-//!   HSW, ADL-P and ZEN3, `shaSrcBypassDelay` and `regLatencyOverrides` in ICL, ADL-P, ZEN3 and SKL, `DSBSets` with a few sets in
-//!   SKL, ICL, HSW and ADL-P), switched off in ICX, or given another value there (a delay of 3, 32 sets of 12, 6 retained entries,
+//!   HSW, ADL-P and ZEN3, `regLatencyOverrides` in ICL, ZEN3 and SKL, `DSBSets` with a few sets in
+//!   SKL, ICL, HSW and ADL-P), switched off in ICX, or given another value there (a delay of 3, 32 sets, 6 retained entries,
 //!   smaller queues). The parameter must change the result (otherwise the case would not test it).
 //! - `model_r14_boundary.jsonl.gz`: small blocks at the edges of each mechanism: every producer and consumer that the AES rule tells
 //!   apart (another round, integer, floating-point and shuffle operations, loads, store data, a hop through a general-purpose

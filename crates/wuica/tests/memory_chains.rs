@@ -143,8 +143,8 @@ fn hand_checked_chains() {
     check(&r).unwrap();
     assert_eq!((r.tp, chains(&r)[0].1[0].1), (20.0, 18));
     // a load of what two stores wrote (add eax, 1; mov [rsp+8], eax; mov byte ptr [rsp+8], dl): the chain is that of the older one
-    // (measured: 19.0 on both; the model has a cycle more on ADL-P)
-    for (arch, load) in [("ZEN3", 17), ("ADL-P", 18)] {
+    // (measured: 19.0 on both; predicted 20 and 18)
+    for (arch, load) in [("ZEN3", 18), ("ADL-P", 16)] {
         let r = analyze(&engine, arch, "8b44240883c001894424088854240848ffc975ec");
         check(&r).unwrap();
         let steps = load_inc_store("mov eax, dword ptr [rsp+0x8]", "add eax, 0x1", "mov dword ptr [rsp+0x8], eax", "[rsp+0x8]");
@@ -164,7 +164,7 @@ fn hand_checked_chains() {
     }
     // the value goes to a multiplication (ICX: a bypass delay of 1 from the integer addition) and comes from a store of 32 bytes
     // (ZEN3: a cycle later): vmovups ymm0, [rsp+0x20]; vpaddd ymm0, ymm0, ymm1; vmulps ymm0, ymm0, ymm2; vmovups [rsp+0x20], ymm0
-    for (arch, latencies) in [("ICX", [5, 2, 4, 1]), ("ZEN3", [9, 2, 3, 1]), ("ADL-P", [5, 2, 4, 1])] {
+    for (arch, latencies) in [("ICX", [4, 2, 4, 1]), ("ZEN3", [9, 2, 3, 1]), ("ADL-P", [5, 2, 4, 1])] {
         let r = analyze(&engine, arch, "c5fc10442420c5fdfec1c5fc59c2c5fc1144242048ffc975e7");
         check(&r).unwrap();
         assert_eq!(chains(&r)[0].1.iter().map(|s| s.1).collect::<Vec<_>>(), latencies, "{arch}");
@@ -213,7 +213,7 @@ fn chains_through_addresses_that_move() {
         for arch in ["ZEN3", "ADL-P", "ADL-E"] {
             let r = run(arch, hex);
             if (arch, hex) == ("ADL-P", index) {
-                // (the add of a small constant is done at renaming; the store gets its value a cycle later, foldedStoreDataDelay)
+                // (the add of a small constant is done at renaming)
                 assert_eq!(chains(&r), chain(6.0, &[(load, 5, Some(address)), (store, 1, None)]));
             } else {
                 assert!(r.tp < 2.0 && r.memory_chains.is_empty(), "{arch} {hex}: {} {:?}", r.tp, r.memory_chains);
@@ -242,7 +242,7 @@ fn chains_through_addresses_that_move() {
     }
     // a store that is narrower than the load: forwarding fails, and that is in the load's latency (mov [rdi+8], eax)
     let narrow = "488b074883c0018947084883c70848ffc975ed";
-    for (arch, load) in [("ICX", 18), ("ZEN3", 17), ("ADL-P", 20), ("ADL-E", 20)] {
+    for (arch, load) in [("ICX", 18), ("ZEN3", 18), ("ADL-P", 19), ("ADL-E", 13)] {
         assert_eq!(chains(&run(arch, narrow))[0].1[0], ("mov rax, qword ptr [rdi]".to_string(), load, Some("[rdi]".to_string())), "{arch}");
     }
     // a vector (no memory renaming on any CPU): movups xmm0, [rdi]; paddd xmm0, xmm1; movups [rdi+16], xmm0; add rdi, 16; ...

@@ -26,9 +26,6 @@ BREAKS = {
  'R11-zero': (SCHED_DISPATCH, '(op.ready < 0 && !is_store_data)', '(false && !is_store_data)', 'zero idioms are read from the register file'),
  'R12-zero-data': (SCHED_DISPATCH, '(op.ready < 0 && !is_store_data)', '(op.ready < 0)', 'a stored zero needs no read'),
  'R13-gpr': (SCHED_DISPATCH, 'prep.keys.info[keys[i].key as usize].is_gpr;', 'keys[i].key != 0;', 'vector registers and flags count'),
- # gprReadPorts and the uop that is chosen
- 'G4-chosen': (SCHED_DISPATCH, 'let n = Self::n_gpr_reads(&self.prep, uop, &self.ren_lists, &self.ren_ops, clock);', 'let n = if self.sched.may_go(&self.prep.props[uop.prop as usize]) { Self::n_gpr_reads(&self.prep, uop, &self.ren_lists, &self.ren_ops, clock) } else { 0 };', 'a uop that waits for its account is not counted'),
- 'G5-goes': (SCHED_DISPATCH, 'let n = Self::n_gpr_reads(&self.prep, uop, &self.ren_lists, &self.ren_ops, clock);', 'let may = |x: &u32| self.sched.may_go(&self.prep.props[self.uops[*x as usize].prop as usize]);\n                let uop = self.sched.ready_uops(queue).iter().map(|&Reverse(x)| x).filter(may).min().map_or(uop, |x| &self.uops[x as usize]);\n                let n = Self::n_gpr_reads(&self.prep, uop, &self.ren_lists, &self.ren_ops, clock);', 'the uop that goes counts, not the oldest'),
  # zeroLatencyDestNotRead (the parameter of ADL-P and ADL-E, with the forms that only ICX has)
  'U1-read': (OPERANDS, "            && !rw(self.dec.d, inp_n).contains('R')\n            && !self.output_dict", '            && !self.output_dict', 'operands that are read too'),
  'U2-mask': (OPERANDS, '            && !merges_under_mask(&self.entry.string)\n', '', 'forms that merge under a mask too'),

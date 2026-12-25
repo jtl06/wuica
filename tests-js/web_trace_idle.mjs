@@ -95,7 +95,7 @@ const is = (m, ports, c, want, what) => { const got = idleText(m, [].concat(port
   // every reason of the simulator has a text ('P': the pair of ports, above)
   const src = fs.readFileSync(new URL('../crates/wuica-core/src/sim/scheduler/holds.rs', import.meta.url), 'utf8');
   const letters = [...src.matchAll(/^pub const \w+: u8 = b'(\w)';$/gm)].map((x) => x[1]);
-  check(letters.length >= 10 && sorted(letters.map((c) => c.charCodeAt(0))) === sorted(['P', ...Object.keys(HOLDS)].map((c) => c.charCodeAt(0))), 'the reasons of the simulator and their texts', letters.join(''));
+  check(letters.length >= 9 && sorted(letters.map((c) => c.charCodeAt(0))) === sorted(['P', ...Object.keys(HOLDS)].map((c) => c.charCodeAt(0))), 'the reasons of the simulator and their texts', letters.join(''));
 }
 
 // ---- 2: real traces -----------------------------------------------------------------------------------------------------
@@ -174,7 +174,6 @@ for (const [arch, hex, re, what] of /** @type {[string, string, RegExp, string][
   ['ICX', 'c5fd7f4e2062f1ff486f6c470148ffc975ee', /^Port \w+: the power limiter has stopped the core$/, 'a 256-bit store and a 512-bit load'],
   ['ICX', 'c5eb587608c5eb587608420f131ccf48ffc975ec', /^Port \w+: the power limiter has stopped the core$/, 'additions with loads, and a store'],
   ['ICX', '4883c7014883c701c44293f6e6c44293f6e648ffc975e9', /^Port [15]: its result would collide with another on this port$/, 'additions and MULX'],
-  ['ADL-P', '41f7f348ffc975f8', /^Port 1: the (divide before still occupies the port|divider is busy)$/, 'DIV'],
   ['ZEN3', '410f92c04d39e37400410f92c14d39eb740048ffc975e9', /^BR: ALU3 took a uop that needs both$/, 'SETC and two branches'],
   ['ADL-P', WB, /^Port 1: its result would collide with another on this port$/, 'additions and POPCNT']])) {
   const m = await modelOf(hex, arch), got = new Map();

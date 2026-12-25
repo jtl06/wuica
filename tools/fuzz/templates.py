@@ -139,7 +139,7 @@ TEMPLATES = {
       'add rsi, rcx', 'shr rcx, 3', 'and ecx, 7', 'add rdi, 8', 'lea rsi, [rsi+rcx]', 'movzx edx, byte ptr [rsi+1]',
       'vmovdqu ymmword ptr [rsi], {ys}', 'mov {l32}, dword ptr [rsi+14]', 'mov {l64}, qword ptr [rsi+12]', 'vmovdqu {ys}, ymmword ptr [rsi]',
    ],
-   # model round 17: values that the renamer computes and their readers (renamerImmediateLimit, folded*, idiomWritesFlags, memRenaming*)
+   # model round 17: values that the renamer computes and their readers (folded*, memRenaming*)
    'fold': [
       'add {a64}, {im}', 'sub {a64}, {im}', 'add {a64}, {as}', 'inc {a64}', 'dec {a64}', 'lea {a64}, [{a64}+{im}]', 'mov {a64}, {im}',
       'mov {a32}, {a32}', 'movzx {a32}, {a8}', 'movzx {r32}, r13b', 'movzx {r32}, sil', 'bswap {a64}', 'bt {a64}, 3', 'bzhi {r64}, {a64}, {a64}',
@@ -148,7 +148,7 @@ TEMPLATES = {
       'adc {a64}, 0', 'sbb {a64}, {a64}=', 'setc {a8}', 'cmovc {a64}, {a64}', 'sub {a32}, {a32}=', 'xor {a32}, {a32}=', 'cmp {a64}, {a64}=', 'clc',
       'movq qword ptr [rsi], {xs}', 'shl {a64}, 3', 'ror {a64}, 7', 'push {a64}', 'pop {a64}', 'popcnt {r32}, {a32}', 'popcnt {r16}, {a16}',
    ],
-   # model round 17: divisions (with a carried remainder), multiplies and carries (divCarriedRemainder, intDivider*, mulHighSecondUop,
+   # model round 17: divisions (also with a carried remainder), multiplies and carries (intDividerPort, mulHighSecondUop,
    # adcMemLateCarry, wb*)
    'widediv': [
       'div rbx', 'div ebx', 'div cx', 'div cl', 'idiv rbx', 'div qword ptr [rsi]', 'mov rax, qword ptr [rsi]', 'mov eax, dword ptr [rsi]',
@@ -156,8 +156,8 @@ TEMPLATES = {
       'adc qword ptr [rsi], r8', 'sbb qword ptr [rsi+8], r9', 'adc dword ptr [rsi], eax', 'adc r9, r8', 'adc r8, 0', 'sbb r9, r10', 'shld r8, r9, 5',
       'shrd r9, r8, cl', 'bsf r8, r9', 'bsr r9, r8', 'cmpxchg qword ptr [rsi], r8', 'xchg r8, r9', 'rcr r8, 1', 'cmp r8, r9', 'test r9, r9',
    ],
-   # model round 17: moves between the register files, the FP schedulers and the units of the vector ports (gprToVec*, fpSchedulers,
-   # vecBypassCosts, zeroLiveInOperands, clusterBypassDelay, microcodeExtraCycles, sharedThroughputKeys)
+   # model round 17: moves between the register files, the FP schedulers and the units of the vector ports (gprToVecNoFpEntry, fpSchedulers,
+   # vecBypassCosts, clusterBypassDelay, microcodeExtraCycles, sharedThroughputKeys)
    'gprvec': [
       'movd {xs}, {r32}', 'movq {xs}, {r64}', 'vpinsrq {xs}, {xs}, {r64}, 1', 'pinsrd {xs}, {r32}, 2', 'vcvtsi2sd {xs}, {xs}, {r64}',
       'cvtsi2ss {xs}, {r32}', 'movq {r64}, {xs}', 'vmovd {r32}, {xs}', 'pmovmskb {r32}, {xs}', 'aesenc {xs}, {xs}', 'aesdeclast {xs}, {xs}',

@@ -75,8 +75,6 @@ mod item {
     pub const BRANCH: u8 = 1;
     /// a branch that also needs the ALU of queue 3
     pub const ALU_BRANCH: u8 = 1 << 1;
-    /// a move from a general-purpose to a vector register (`gprToVecOnePerCycle`)
-    pub const TO_VEC: u8 = 1 << 2;
     /// a store alone
     pub const STORE: u8 = 1 << 3;
     /// the store of a read-modify-write instruction: goes to the queue of the item before it
@@ -156,9 +154,6 @@ impl QueueBinding {
                     }
                     if has(alu3) && (has(branch_unit) || !has(alu12)) {
                         k.flags |= item::ALU_BRANCH;
-                    }
-                    if cfg.gpr_to_vec_one_per_cycle && prep.info[p.instr as usize].gpr_to_vec {
-                        k.flags |= item::TO_VEC;
                     }
                 }
             }
@@ -404,11 +399,10 @@ fn load_queues(set: u8, order: &[u8; 4], n_mem: usize) -> List {
 
 /// `Item::queue` for the ALU micro-ops `alu` of one cycle; false if they do not fit
 fn place_round(items: &mut [Item], alu: &[u8], order: &[u8; 4]) -> bool {
-    let (mut used, mut n_fixed, mut n_to_vec) = (0u8, [0; 4], 0);
+    let (mut used, mut n_fixed) = (0u8, [0; 4]);
     let mut free = List::default();
     for &i in alu {
         let it = &mut items[i as usize];
-        n_to_vec += it.has(item::TO_VEC) as i32;
         if it.kind.mask.count_ones() > 1 {
             free.push(i);
             continue;
@@ -419,9 +413,6 @@ fn place_round(items: &mut [Item], alu: &[u8], order: &[u8; 4]) -> bool {
             return false;
         }
         used |= it.kind.mask;
-    }
-    if n_to_vec > 1 {
-        return false;
     }
     // one branch (it has a port of its own in queue 3) and two stores may join four other micro-ops
     let mut branch_unit_used = false;
@@ -533,7 +524,5 @@ mod tests {
         // a fifth one: a branch, or a store
         assert_eq!(place(&[(ANY, 0), (ANY, 0), (ANY, 0), (ANY, 0), (0b1001, item::BRANCH)]).unwrap(), [0, 1, 2, 3, 3]);
         assert_eq!(place(&[(ANY, 0), (0b0111, item::STORE), (ANY, 0), (ANY, 0), (ANY, 0)]).unwrap(), [0, 1, 1, 2, 3]);
-        // gprToVecOnePerCycle
-        assert!(place(&[(ANY, item::TO_VEC); 2]).is_none());
     }
 }

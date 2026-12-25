@@ -300,7 +300,7 @@ fn issue_summary(log: &IssueLog) -> Option<IssueSummary> {
         match log.cause[c] {
             issue_cause::FRONT_END => slots.front_end += lost,
             // (what a uop holds until it retires: an entry of the reorder buffer, of the load or store buffer, a register)
-            issue_cause::ROB_FULL | issue_cause::STORES_FULL | issue_cause::LOADS_FULL | issue_cause::NO_VEC_REG | issue_cause::NO_GPR => slots.rob += lost,
+            issue_cause::ROB_FULL | issue_cause::STORES_FULL | issue_cause::LOADS_FULL | issue_cause::NO_VEC_REG => slots.rob += lost,
             issue_cause::RS_FULL => slots.rs += lost,
             issue_cause::OTHER => slots.other += lost,
             _ => {}

@@ -13,12 +13,11 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 ADDS4 = 'hex:4805785634124881c3785634124881c2785634124881c67856341248ffc975e0'
 CASES = [
    # (variant, base configuration, parameters, file, options)
-   ('regfiles', 'SKL', {'vecRegFileSize': 40, 'vecRegFreeDelay': 10, 'gprRegFileSize': 30, 'gprRegFreeDelay': 3}, 'x_r11_window', [{}]),
-   ('regfiles', 'SKL', {'vecRegFileSize': 40, 'vecRegFreeDelay': 10, 'gprRegFileSize': 30, 'gprRegFreeDelay': 3}, 'x_r11_fastadd', [{}]),
+   ('regfiles', 'SKL', {'vecRegFileSize': 40, 'vecRegFreeDelay': 10}, 'x_r11_window', [{}]),
+   ('regfiles', 'SKL', {'vecRegFileSize': 40, 'vecRegFreeDelay': 10}, 'x_r11_fastadd', [{}]),
    ('vecfile', 'ICL', {'vecRegFileSize': 6}, 'x_r11_fastadd', [{}, {'simpleFrontEnd': True}]),
-   ('stlf', 'SKL', {'storeForwardOverlap': True, 'vectorStoreForwardDelay': [2, 3], 'storeForwardFailInterval': 19}, 'x_r11_stlf', [{}, {'initPolicy': 'same'}]),
+   ('stlf', 'SKL', {'storeForwardOverlap': True, 'vectorStoreForwardDelay': [2, 3]}, 'x_r11_stlf', [{}, {'initPolicy': 'same'}]),
    ('stlf-overlap', 'SKL', {'storeForwardOverlap': True}, 'x_r11_stlf', [{}]),
-   ('stlf-interval', 'SKL', {'storeForwardFailInterval': 7}, 'x_r11_stlf', [{}]),
    ('stlf-vec', 'HSW', {'vectorStoreForwardDelay': [0, 1]}, 'x_r11_stlf', [{}]),
    ('branchports', 'SKL', {'branchPorts': '06'}, 'x_r11_cmpmem', [{}]),
    ('branchports', 'SKL', {'branchPorts': '06'}, 'x_r11_moves', [{}]),
@@ -35,7 +34,7 @@ CASES = [
 ]
 
 
-KEEP_JSON = {'vecfile', 'stlf', 'stlf-interval', 'branchports', 'zen3-nofusedalu', 'moveslots', 'lsdlines', 'queues', 'fastadd'}
+KEEP_JSON = {'vecfile', 'stlf', 'branchports', 'zen3-nofusedalu', 'moveslots', 'lsdlines', 'queues', 'fastadd'}
 
 
 def py(v):
