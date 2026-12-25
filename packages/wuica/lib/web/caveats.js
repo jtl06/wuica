@@ -24,7 +24,7 @@
 //              aligned to the width, some of them cross a 64-byte line (split loads cost extra). Per CPU (`config`, its
 //              configuration in uarch.json): where splitLoadCycles is 0 (the stock Intel models) no crossing is charged,
 //              so every such load warns. Where it is > 0 (ZEN3, ADL-P, ICX, ADL-E) the model charges the crossings of a load
-//              whose address registers change only by adding an immediate (add, sub, inc, dec; instr_builder.rs,
+//              whose address registers change only by adding an immediate (add, sub, inc, dec; instr_builder/addresses.rs,
 //              split_load_patterns), assuming the start alignment with the fewest crossings; only loads with an
 //              address register written otherwise (mov, lea, a load, ...) warn, worded for that.
 
@@ -40,7 +40,7 @@ const NO_ACCESS = /^(?:lea|nop\w*|prefetch\w*|clflush\w*|clwb|cldemote)$/;
 const STORE_ONLY = /^(?:v?mov\w*|movnt\w*|stos\w*|set\w+|v?pextr\w+|v?extract\w*|vextract\w+|v?pmovm\w*|vp?scatter\w+|vmaskmov\w*|vpmaskmov\w*|v?cvt\w*|push\w*|pop\w*|fstp?\w*|fistp?\w*)$/;
 const COND_BRANCH = /^(?:j(?!mp)[a-z]+|loop\w*)$/;
 // Splits with a split-load cost: what writes a general-purpose register. An add or sub of an immediate, inc or dec, to a
-// 32- or 64-bit register keeps it advancing by a constant (instr_builder.rs, affine_delta); any other write does not.
+// 32- or 64-bit register keeps it advancing by a constant (instr_builder/addresses.rs, affine_delta); any other write does not.
 // Without a register destination (cmp, test, bt, push, branches) the first operand is only read.
 const READS_FIRST = /^(?:cmp|test|bt|push\w*|call\w*|jmp|j[a-z]+|loop\w*|out\w*|v?u?comis[sd]|v?ptest|kortest\w|ktest\w|nop\w*|prefetch\w*|clflush\w*|clwb|cldemote)$/;
 const BOTH_WRITTEN = /^(?:xchg|xadd|mulx)$/; // the second register operand is written too

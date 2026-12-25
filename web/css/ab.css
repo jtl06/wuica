@@ -70,7 +70,7 @@ body.ab-on .toolbar .choice, .ab-head .choice { gap: 0.25rem 0.8rem; }
 .ab-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ab-tp + .meta { margin-top: 0.1rem; }
 /* two lines, whatever the font and the scrollbars take: the second is cut with … (its whole text in its title); in the
-   first the unit gives way, never the verdict: it goes on a line of its own when it still does not fit (ab.js: .ab-wrap);
+   first the unit gives way, never the verdict: it goes on a line of its own when it still does not fit (ab-headline.js: .ab-wrap);
    phones wrap */
 @media (min-width: 641px) {
   .ab-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -156,7 +156,7 @@ table.grid.ab-limits { width: auto; min-width: min(100%, 36rem); }
 #results.side-empty[data-side-view="1"] #ab-side-empty { display: block; }
 #results.side-empty[data-side-view="1"] #more > .row { display: none !important; }
 
-/* the diff tab: what differs, in the tables (ab.js markChanges): a bar in the side's colour, the differing cells framed,
+/* the diff tab: what differs, in the tables (ab-tables.js markChanges): a bar in the side's colour, the differing cells framed,
    a row only one side has tinted (as in the Δ fold) */
 .ab-col { --side: var(--accent); }
 .ab-col[data-side="b"] { --side: var(--code); }
@@ -167,7 +167,7 @@ table.grid.ab-limits { width: auto; min-width: min(100%, 36rem); }
 .ab-col .grid.uops tbody tr.abd-only > th.first { box-shadow: inset 3px 0 var(--side), inset -1px 0 var(--border); }
 
 /* wide: the table per CPU and the two lines on top side by side, so the tabs start higher; only while the two lines fit
-   beside the table (ab.js sets .ab-beside) */
+   beside the table (ab-headline.js sets .ab-beside) */
 @media (min-width: 1200px) {
   body.ab-on #result-body.ab-beside { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
   body.ab-on #result-body.ab-beside > * { grid-column: 1 / -1; min-width: 0; }

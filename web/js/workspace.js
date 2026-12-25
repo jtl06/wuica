@@ -120,7 +120,7 @@
   }
   // A–B's diff tab: the changes and the full tables, or only the changes. Both when the pane shows, under each other, 12 rows
   // of Δ and 8 of each table (all of a shorter one), with their heads and totals, and the line of closed folds. Measured
-  // once per drawn view with both open; the pages that scroll (under 1200 px) show both. (ab.js arrange: what opens)
+  // once per drawn view with both open; the pages that scroll (under 1200 px) show both. (ab-folds.js arrange: what opens)
   var ROWS_DELTA = 12, ROWS_TABLE = 8;
   /** @typedef {{diff: HTMLElement, tables: HTMLElement, set: (roomy: boolean) => void, both: (f: () => void) => void, show: () => void, size?: {delta: number, one: number, extra: number}}} Arrange */
   function arrange(pane) {

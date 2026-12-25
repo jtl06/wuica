@@ -1,4 +1,4 @@
-// QA round 2 (docs/plans/qa-r2.md): the views and details of features rounds 1 and 2 in headless Chrome (started with
+// The views and details of features rounds 1 and 2 in headless Chrome (started with
 // --headless and --remote-debugging-port through tests-js/cdp.mjs), with the real analyzer:
 // - the URL state with each view open (bound, try, bytes, deps, trace, a selected row and its card): reload, and the copied
 //   link in a new tab, give the same state and the same numbers
