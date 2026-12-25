@@ -164,16 +164,22 @@ def generateLatencyGraph(instructions: List[Instr], uArchConfig: MicroArchConfig
 
    prevWriteToKey = dict() # key -> (instr, outOp, fastPtrChasing, iteration)
    absValGen = AbstractValueGenerator(initPolicy)
+   # MicroArchConfig.canonicalAddresses: as in the simulator. This graph does not model memory renaming; a load that the simulator renames because of
+   # its canonical address keeps the store that the operand-by-operand comparison finds, so that no chain with a forwarding latency is added
+   # here that the simulator does not have
+   canonicalAddr = CanonicalAddresses(initPolicy) if uArchConfig.canonicalAddresses else None
+   canonicalWrites = {} # address -> (instr, outOp, fastPtrChasing, curRound, number of the store)
+   latestWrites = {} # memory output operand -> number of its latest store
+   nStores = 0
+   nPrevRounds = 8 if canonicalAddr else 2 # a pointer that advances can read what was stored several iterations before
 
-   def getOpKey(op):
+   def getOpKey(op, instr):
       if isinstance(op, RegOperand):
          return getCanonicalReg(op.reg)
       elif isinstance(op, FlagOperand):
          return op.flags
       elif isinstance(op, MemOperand):
-         memAddr = op.memAddr
-         return (absValGen.getAbstractValueForReg(memAddr.get('base')), absValGen.getAbstractValueForReg(memAddr.get('index')),
-                  memAddr.get('scale'), memAddr.get('disp'))
+         return absValGen.getAddressKey(op.memAddr, instr)
       else:
          return None
 
@@ -191,21 +197,47 @@ def generateLatencyGraph(instructions: List[Instr], uArchConfig: MicroArchConfig
 
          fastPtrChasing = latReducedDueToFastPtrChasing(uArchConfig, instr.inputMemOperands[0].memAddr, baseInstr, indexInstr, baseRenamedBy32BitMove)
 
-      nonlocal RSPImplicitlyChanged
+      nonlocal RSPImplicitlyChanged, nStores
       if instr.implicitRSPChange:
          RSPImplicitlyChanged = True
       elif any((getCanonicalReg(op.reg) == 'RSP') for op in instr.inputRegOperands+instr.memAddrOperands+instr.outputRegOperands):
          RSPImplicitlyChanged = False
 
       for outOp in instr.outputRegOperands + instr.outputFlagOperands + instr.outputMemOperands:
-         prevWriteToKey[getOpKey(outOp)] = (instr, outOp, fastPtrChasing, iteration)
+         if curRound >= nPrevRounds - 2:
+            prevWriteToKey[getOpKey(outOp, instr)] = (instr, outOp, fastPtrChasing, iteration)
+         if canonicalAddr and isinstance(outOp, MemOperand):
+            nStores += 1
+            latestWrites[outOp] = nStores
+            canonicalWrites[canonicalAddr.getAddress(outOp.memAddr, instr, True)] = (instr, outOp, fastPtrChasing, curRound, nStores)
          if isinstance(outOp, RegOperand):
-            absValGen.setAbstractValueForCurInstr(getOpKey(outOp), instr)
+            absValGen.setAbstractValueForCurInstr(getOpKey(outOp, instr), instr)
 
       absValGen.finishCurInstr()
+      if canonicalAddr:
+         canonicalAddr.finishInstr(instr)
 
-   for instr in instructions * 2:
-      processInstrOutputs(instr, 0)
+   def getPrevWrite(instr, op):
+      # the last write to the operand (instr, outOp, fastPtrChasing) and the number of iterations between the write and the read; None if there is none
+      prevWrite = prevWriteToKey.get(getOpKey(op, instr))
+      distance = (0 if prevWrite[3] else 1) if prevWrite else None
+      if canonicalAddr and isinstance(op, MemOperand):
+         canonicalWrite = canonicalWrites.get(canonicalAddr.getAddress(op.memAddr, instr, False))
+         renamed = False
+         if canonicalWrite and instr.memRenaming and uArchConfig.canonicalMatchRenamed:
+            storeInstr, storeOp, _, _, storeNo = canonicalWrite
+            loadWidth, storeWidth = accessWidth(instr) or 0, accessWidth(storeInstr) or 0
+            renamed = ((loadWidth <= storeWidth) and (not storeInstr.instrStr.startswith('CALL')) and ((not uArchConfig.memRenamingWidths) or (storeWidth in uArchConfig.memRenamingWidths))
+                       and mayBeMemRenamed(uArchConfig, instr, op.memAddr, storeOp.memAddr, latestWrites[storeOp] == storeNo, nStores - storeNo))
+         if not renamed:
+            prevWrite = canonicalWrite
+            distance = (nPrevRounds - prevWrite[3]) if prevWrite else None
+      return (prevWrite[:3] + (distance,)) if prevWrite else None
+
+   for curRound in range(nPrevRounds):
+      for instr in instructions:
+         processInstrOutputs(instr, 0)
+   curRound = nPrevRounds
 
    nodesForInstr = {}
    edgesForNode = {}
@@ -215,8 +247,9 @@ def generateLatencyGraph(instructions: List[Instr], uArchConfig: MicroArchConfig
       for op in instr.inputRegOperands + instr.memAddrOperands + instr.inputFlagOperands + instr.inputMemOperands:
          nodesForInstr[instr].append(op)
 
-         if getOpKey(op) in prevWriteToKey:
-            prevInstr, prevOutOp, fastPtrChasing, prevIt = prevWriteToKey[getOpKey(op)]
+         prevWrite = getPrevWrite(instr, op)
+         if prevWrite:
+            prevInstr, prevOutOp, fastPtrChasing, distance = prevWrite
             for prevInOp in prevInstr.inputRegOperands + prevInstr.memAddrOperands + prevInstr.inputFlagOperands + prevInstr.inputMemOperands:
                if prevInstr.mayBeEliminated:
                   lat = 0
@@ -232,7 +265,7 @@ def generateLatencyGraph(instructions: List[Instr], uArchConfig: MicroArchConfig
                else:
                   continue
 
-               edge = LatGraphEdge(prevInOp, op, lat, (0 if prevIt else 1))
+               edge = LatGraphEdge(prevInOp, op, lat, distance)
                edgesForNode.setdefault(prevInOp, []).append(edge)
 
       processInstrOutputs(instr, 1)

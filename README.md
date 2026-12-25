@@ -112,7 +112,7 @@ Runs on Zen 4, Zen 5, desktop Zen 3 and recent Intel cores would help most.
 wuica is a separate project, not affiliated with [uiCA](https://github.com/andreas-abel/uiCA) or its authors (paper: *uiCA:
 Accurate Throughput Prediction of Basic Blocks on Recent Intel Microarchitectures*, ICS 2022; official web version:
 [uiCA.uops.info](https://uiCA.uops.info)). At equal options it gives exactly the report of the Python code in the fork
-[jtl06/uiCA](https://github.com/jtl06/uiCA), about 40 times faster ([how that is checked](docs/VERIFICATION.md)); the fork
+[jtl06/uiCA](https://github.com/jtl06/uiCA), about 40 times faster ([how that is checked](docs/TOUR.md#checking-a-change)); the fork
 corrects a few mistakes in uiCA ([list](docs/DEVIATIONS.md)). By default wuica simulates at least 1,000 cycles, uiCA 500:
 `-minCycles 500` gives uiCA's window.
 
@@ -121,7 +121,7 @@ corrects a few mistakes in uiCA ([list](docs/DEVIATIONS.md)). By default wuica s
     scripts/check.sh            # builds what changed and runs the quick tests (about a minute)
     scripts/check.sh full       # every suite: Rust, WebAssembly, web page, npm package
 
-Start with [docs/VERIFICATION.md](docs/VERIFICATION.md): the parts, the build commands and where the other documents are. A
+Start with [docs/TOUR.md](docs/TOUR.md): how the code works, how to change it and where the other documents are. A
 prediction that disagrees with a measurement is the most useful kind of [issue](https://github.com/jtl06/wuica/issues): include
 the loop, the CPU and both numbers. What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 

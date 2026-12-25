@@ -10,19 +10,14 @@ detailed results (port usage per instruction, bottlenecks, cycle-by-cycle events
 
 The reference ("oracle") is the Python uiCA of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA). The commit whose model and
 data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (round 17: `934dd19`, branch
-`improve-r17`). `wuica --version -json` and `GET /api/version` report this commit, and `docs/PORTING.md`
-("The reference") lists the branches it builds on.
-
-History: the first reference was the branch `perf`, commit `8f24bd3`, with the fixes for the inputs on which it raised an
-exception, in the branch `crash-fixes` (`docs/DEVIATIONS.md`, `docs/PORTING.md`). `8f24bd3` is improve-r4 `a5ef6c2` plus the
-determinism fix `9b69d9d`. The port depends on that fix: before it, the scheduler iterated over a set of objects, so results could
-differ between runs. The current fixtures are exported from the shipped reference above.
+`improve-r17`). `wuica --version -json` and `GET /api/version` report this commit. `docs/PORTING.md`,
+"The reference", says how to read it and how to run it.
 
 ### Model round 17
 
 ZEN3, ADL-P and ICX change in most parts of the pipeline, ADL-E in one parameter. The reference is the fork's branch
 `improve-r17`, commit `934dd19`. The Rust and the Python were written separately from the same rules
-(`docs/PORTING.md`, "Round 17: two programs from one set of rules"); what the round is worth is in `docs/ACCURACY.md`, "Round 17".
+(`docs/PORTING.md`, "Model rounds"); what the round is worth is in `docs/ACCURACY.md`, "Round 17".
 
 Every new parameter is off by default, and `config.rs` has the exact rule of each one. "Fit" marks numbers or rules that reproduce
 measurements without a known cause; the others were read from probe loops. A dash: off, or as before.
@@ -132,8 +127,7 @@ measurements without a known cause; the others were read from probe loops. A das
 
 Replaced: `microcodeNextEntryOps` is gone; `fpSchedulers` is used instead of ZEN3's `fpSchedulerSize`, `vecBypassCosts` instead
 of ICX's `aesBypassDelay`; ZEN3 and ADL-P no longer set `storeForwardFailInterval`, nor ZEN3 `storeLineRestrictedPorts` and
-`narrowStorePenalty` (only tests use these two). `twoSlotFusedMem`, `twoSlotOpCache`, `unsplitPairs` and `dispatchBranches` were
-tried and not adopted: no configuration sets them.
+`narrowStorePenalty` (only tests use these two).
 
 **Rules without a parameter**, on every CPU:
 
@@ -152,7 +146,7 @@ twelve. `docs/DEVIATIONS.md` lists both.
 
 - ZEN3: MUL, MULX and one-operand IMUL carry `extraUops` `mul`: four uops without inputs that only occupy ALUs. Moves from a
   vector to a general-purpose register carry `move`: a loop loses their ALU uops for as many of them, the first ones, as it has
-  such multiplies (both fits; `remove_extra_uops` in `instr_builder.rs`). `nop [m]`, and XOR, SUB and CMP of a 32- or 64-bit
+  such multiplies (both fits; `remove_extra_uops` in `instr_builder/block_rules.rs`). `nop [m]`, and XOR, SUB and CMP of a 32- or 64-bit
   register with itself, take no uop. XCHG of two such registers takes two slots and swaps the names (`swap_names` in
   `sim/renamer.rs`). Moves from general-purpose to vector registers have a uop on FP2.
 - ICX: gathers are not microcoded, indexed read-modify-writes, GPR-vector moves, KMOV and the integer DIV follow measurements,
@@ -170,7 +164,7 @@ part of a 4-byte unit can wait. The cycles are computed once per loop from the c
 `diff` and value numbering) and limit the first store like a throughput of its own; they do not delay its retirement
 (`Instr::store_commit_cycles`).
 
-**The accounts** (`budget_cost`, `budget128` and `activity_cost` in `sim/prep.rs`; `sim/scheduler.rs`). Each cycle adds to an
+**The accounts** (`budget_cost`, `budget128` and `activity_cost` in `sim/prep/costs.rs`; `sim/scheduler/`). Each cycle adds to an
 account up to its cap; a uop takes its weight when it is dispatched. A uop that has to wait lets younger ones of its port pass;
 only a load or store that waits for `accessBudget` holds its port. `vecMemBudget` also sets the order of the ports: memory
 before 0, 1 and 5, each group by the age of the oldest ready uop. It is left out if no uop of the block waits for it. The page
@@ -230,10 +224,6 @@ of forwarding (the blocks `spill_wrong_operands` and `spill_wrong_operands2` of 
 wuica's own part: an edge of the critical path over two or more iterations names the number (`CriticalEdge.iterations`; "2 iterations
 before"), and the memory-chain line of the report (`memchain.rs`) names the chains that the canonical addresses add.
 
-The references of round 15 (the ADL-E model, the ADL-P write-back conflicts), round 14 (ICX: `aesBypassDelay`, `shaSrcBypassDelay`,
-`regLatencyOverrides`, the uop cache per set), round 13 (ZEN3's vector domains and prefetches) and
-round 12 are in [DESIGN-HISTORY.md](DESIGN-HISTORY.md), with the rounds before them.
-
 Not ported:
 
 - the `CLX_SimplePorts*` configurations (they use Python's `random.choice`; they are ablation variants of the uiCA paper);
@@ -250,11 +240,11 @@ machine code ──► wuica-xed ──► DecodedInstr ──► wuica-core::in
                                   arch data (JSON) ─────┘       uarch config (= microArchConfigs.py)
 ```
 
-- `crates/wuica-xed`: the pinned XED decoder plus a C shim that produces the same records as uiCA's Python `xed` module. Done.
+- `crates/wuica-xed`: the pinned XED decoder plus a C shim that produces the same records as uiCA's Python `xed` module.
 - `crates/wuica-core`: no C, no I/O. Data model, instruction builder, simulator, bottleneck analysis, result serialization.
-- `crates/wuica-cli`: native command-line tool, for comparing with the reference and for general use.
+- `crates/wuica-cli`: a native binary for comparing with the reference. It takes machine code only; the tool for users is the npm package's.
 - `crates/wuica-wasm`: the WebAssembly interface (plain exports; JavaScript reads and writes the module's memory).
-- `web/`: a static page (its parts and layout: [SPEC.md](SPEC.md), section 4).
+- `web/`: a static page; `packages/wuica/`: the npm package; `server/`: the hosted API. All three use the WebAssembly module.
 - `tools/`: Python scripts that run against a uiCA checkout: data export and fixture export.
 
 ### Data layout in the simulator
@@ -323,26 +313,3 @@ These are the places where a straightforward translation gives different results
 | symbols and term sets of canonical addresses | `u32` (30 bits) | created at most once or twice per instruction instance; panics past the range like the entity ids |
 | `alignmentOffset`, instruction addresses | `i64` | addresses are the offset plus code offsets (below 2^35 for 1 MiB of code over 10^8 cycles); offsets beyond ±2^62 are refused (`analyze::MAX_ALIGNMENT_OFFSET`; docs/DEVIATIONS.md). Before, i64::MAX wrapped silently |
 | `decodeErrors`, instruction counts, table indices | `u32`/`usize` | the input (at most 1 MiB of machine code in the hosts) and the tables |
-
-## Work packages
-
-After the decoder, the port splits into pieces with fixture-defined boundaries:
-
-1. **Data export and loader**: `tools/export_data.py` (per architecture: `instrData`, `attrData`, `perfData`, `uArchInfo`; the
-   `MicroArchConfig` objects) and the Rust types and loader. The `lat` dictionaries have tuple keys; sets must be sorted.
-2. **Instruction builder**: `instructions.py::getInstructions` and `xed.matchXMLAttributes`, plus
-   `adjustLatenciesAndAddMergeUops` and `computeUopProperties` from `uiCA.py`. Checked at the second boundary.
-3. **Simulator**: front end (predecoder, decoder, DSB, LSD, microcode sequencer, op cache), renamer, scheduler, reorder buffer,
-   the main loop and the throughput computation. Tightly coupled: one piece of work. Checked at the third boundary.
-4. **Results**: the uop table data, `-json` output, bottleneck analysis (`facile.py`'s limits and the latency graph).
-5. **Front ends**: CLI, WebAssembly interface, web page.
-
-Packages 1 and 2 define the input of 3; 4 and 5 only consume its output.
-
-## Open questions
-
-- **Input.** Settled: assembly text is assembled in the browser by LLVM's assembler compiled to WebAssembly (`assembler/`).
-- **uops.info data.** The tables are derived from uops.info data via uiCA and generated locally; the repository does not state
-  a license for them.
-- **Size.** The analyzer module (XED and the simulator) is 4.31 MB (0.92 MB gzipped, 0.63 MB brotli); the instruction tables
-  are 0.46–1.77 MB of JSON per table, loaded per table on demand (`docs/SPEC.md`, "Sizes of what ships").

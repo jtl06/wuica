@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // What the host's analytics script sends from the live page. Run by hand before a release that keeps the script
-// allowed (docs/SPEC.md, "Analytics"); not part of check.sh, since it depends on a script the host injects and may
+// allowed (docs/PORTING.md, "Analytics"); not part of check.sh, since it depends on a script the host injects and may
 // change at any time.
 //
 //   node scripts/beacon-capture.mjs [--url https://wuica.jacen.li/] [--chrome PATH] [--json] [--deployed-policy]
