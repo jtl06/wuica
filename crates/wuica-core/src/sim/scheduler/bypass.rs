@@ -1,108 +1,13 @@
 //! `Scheduler.getReadyForDispatchCycle`: the cycle in which a uop can be dispatched, from the ready cycles of its inputs and the bypass
-//! delays between the units of the producer and of the consumer (one rule per parameter with "Bypass" in its name).
+//! delays between the units of the producer and of the consumer (the tables: `sim/prep/bypass_table.rs`, and `vecBypassCosts`).
 
-use crate::config::UArchConfig;
-use crate::sim::prep::{domain_index, inf, pf, vc, vr, InstrInfo, PropInfo, NONE};
-use crate::sim::prep::{CL_AES, CL_FLOGIC, CL_FMUL, CL_IMUL, CL_INT};
+use crate::sim::prep::{pf, vc, vr, When, NONE};
 use crate::sim::{crash, opt, Sim, SimError, NO_PORT};
-
-/// An input that a uop (the producer, `prod`) writes and another one (the consumer, `cons`) reads, with the attributes of their
-/// instructions. The rules give the delay in cycles.
-struct Link<'s> {
-    cfg: &'s UArchConfig,
-    prod: &'s PropInfo,
-    cons: &'s PropInfo,
-    prod_instr: &'s InstrInfo,
-    cons_instr: &'s InstrInfo,
-}
-
-impl Link<'_> {
-    /// the second source of SHA1RNDS4 (input `i`) from another instruction (see shaSrcBypassDelay)
-    #[inline(always)]
-    fn sha_src_delay(&self, i: u32) -> i64 {
-        if self.cfg.sha_src_bypass_delay != 0
-            && self.cons_instr.has(inf::SHA1RNDS4)
-            && !self.prod.has(pf::LOAD)
-            && !self.prod_instr.has(inf::SHA1RNDS4)
-            && self.cons.src_only_in & (1u32.checked_shl(i).unwrap_or(0)) != 0
-        {
-            self.cfg.sha_src_bypass_delay
-        } else {
-            0
-        }
-    }
-
-    /// an input from an instruction of another vector domain (see domainBypassDelay)
-    #[inline(always)]
-    fn domain_delay(&self) -> i64 {
-        if self.cfg.domain_bypass_delay == 0 || self.cons.has(pf::STORE_DATA) {
-            return 0;
-        }
-        let dp = self.prod_instr.flags & inf::DOMAINS;
-        let dc = self.cons_instr.flags & inf::DOMAINS;
-        if !self.prod.has(pf::LOAD) && dp != 0 && dc != 0 && dp != dc { self.cfg.domain_bypass_delay } else { 0 }
-    }
-
-    /// an input from an instruction of another vector domain, by the producer's mnemonic (see domainBypassDelayMap)
-    #[inline(always)]
-    fn mapped_domain_delay(&self) -> i64 {
-        if self.cfg.domain_bypass_delay_map.is_empty() || self.cons.has(pf::STORE_DATA) {
-            return 0;
-        }
-        let (dp, dc) = (self.prod_instr.map_domain, self.cons_instr.map_domain);
-        if !self.prod.has(pf::LOAD) && dp != 0 && dc != 0 && dp != dc { self.prod_instr.map_delay[domain_index(dc)] } else { 0 }
-    }
-
-    /// between the multipliers and the 1-cycle vector units (see clusterBypassDelay); `prod_on01`, `cons_on01`: the uop is on port 0 or 1
-    #[inline(always)]
-    fn cluster_delay(&self, prod_on01: impl Fn() -> bool, cons_on01: impl Fn() -> bool) -> i64 {
-        if self.cfg.cluster_bypass_delay == 0 || self.cons.has(pf::STORE_DATA | pf::LOAD) || self.prod.has(pf::LOAD) {
-            return 0;
-        }
-        let is_delayed = match (self.prod_instr.cluster, self.cons_instr.cluster) {
-            (CL_IMUL | CL_FMUL, CL_INT | CL_FLOGIC | CL_AES) => cons_on01(),
-            (CL_INT, CL_FMUL) => true,
-            (CL_FLOGIC, CL_FMUL) => prod_on01(),
-            _ => false,
-        };
-        let n = if self.cons_instr.round { 2 } else { 1 };
-        if is_delayed { n * self.cfg.cluster_bypass_delay } else { 0 }
-    }
-
-    /// between an AES round and another vector instruction, in both directions (see aesBypassDelay)
-    #[inline(always)]
-    fn aes_delay(&self) -> i64 {
-        if self.cfg.aes_bypass_delay == 0 || self.cons.has(pf::STORE_DATA) {
-            return 0;
-        }
-        let (fp, fc) = (self.prod_instr.flags, self.cons_instr.flags);
-        let both_vec = fp & inf::VEC_OP != 0 && fc & inf::VEC_OP != 0;
-        if !self.prod.has(pf::LOAD) && both_vec && (fp & inf::AES != 0) != (fc & inf::AES != 0) { self.cfg.aes_bypass_delay } else { 0 }
-    }
-
-    /// the result of a fast FP add/sub read by an instruction that is not one (see fastAddBypassDelay)
-    #[inline(always)]
-    fn fast_add_delay(&self) -> i64 {
-        let Some(delay) = self.cfg.fast_add_bypass_delay else { return 0 };
-        if delay != 0
-            && !self.cons.has(pf::STORE_DATA)
-            && !self.prod.has(pf::LOAD)
-            && self.prod_instr.has(inf::FAST_ADD)
-            && !self.cons_instr.has(inf::FAST_ADD)
-            // (the stack-synchronization uop before a fast add writes RSP)
-            && !self.prod.has(pf::STACK_SYNC)
-        {
-            delay
-        } else {
-            0
-        }
-    }
-}
 
 impl Sim<'_> {
     /// `Scheduler.getReadyForDispatchCycle` (None: the ready cycle of an input is not known yet)
     pub(in crate::sim) fn get_ready_for_dispatch_cycle(&mut self, clock: i64, u: u32) -> Result<Option<i64>, SimError> {
-        let op_ready_cycle = if self.prep.props[self.uops[u as usize].prop as usize].bypass {
+        let op_ready_cycle = if self.prep.props[self.uops[u as usize].prop as usize].has_bypass {
             self.inputs_ready_with_bypass(u)
         } else {
             // (most uops: no bypass delay can apply)
@@ -137,9 +42,8 @@ impl Sim<'_> {
         // vecBypassCosts: the row of the uop, the largest cost so far, and the last value from memory
         let costs = cfg.vec_bypass_costs.as_ref().map(|c| (c, self.vec_row(u))).filter(|c| c.1 != vr::NONE).map(|(c, row)| c[row as usize]);
         let (mut bypass_cost, mut load_cycle) = (0, -1);
-        let mut cluster_delay = 0;
-        // fastAddDelaysAllInputs: the delay if a fast FP add/sub wrote an input
-        let mut fast_add_delay = 0;
+        // the largest delay of the whole uop
+        let mut uop_delay = None;
         let (folded_in, ren_start) = (self.uops[u as usize].folded_in, self.uops[u as usize].ren);
         for j in self.uops[u as usize].ren_in() {
             let (i, r) = (j - ren_start, self.ren_lists[j as usize]);
@@ -149,15 +53,9 @@ impl Sim<'_> {
             }
             let producer = self.ren_ops[r as usize].uop;
             if producer != NONE {
-                let link = self.link(producer, u);
-                c += link.sha_src_delay(i) + link.domain_delay() + link.mapped_domain_delay() + link.aes_delay();
-                cluster_delay = cluster_delay.max(link.cluster_delay(|| self.is_on_port_0_or_1(producer), || self.is_on_port_0_or_1(u)));
-                let after_fast_add = link.fast_add_delay();
-                if !cfg.fast_add_delays_all_inputs {
-                    c += after_fast_add;
-                } else if after_fast_add != 0 {
-                    fast_add_delay = after_fast_add;
-                }
+                let (input, whole_uop) = self.bypass_delay(producer, u, i);
+                c += input;
+                uop_delay = uop_delay.max(whole_uop);
             }
             if let Some(costs) = &costs {
                 let class = self.vec_input_class(u, r);
@@ -183,21 +81,36 @@ impl Sim<'_> {
             }
             op_ready_cycle = (op_ready_cycle + bypass_cost).max(load_cycle);
         }
-        // (the larger of the two delays; fastAddBypassDelay may be negative)
-        op_ready_cycle += if cluster_delay != 0 { cluster_delay.max(fast_add_delay) } else { fast_add_delay };
+        op_ready_cycle += uop_delay.unwrap_or(0);
         Some(op_ready_cycle)
     }
 
-    /// the input of `consumer` that `producer` writes
+    /// the delays of the value that input `i` of `consumer` gets from `producer`: of this input, and of the whole uop
     #[inline(always)]
-    fn link(&self, producer: u32, consumer: u32) -> Link<'_> {
-        let prod = &self.prep.props[self.uops[producer as usize].prop as usize];
-        let cons = &self.prep.props[self.uops[consumer as usize].prop as usize];
-        let (prod_instr, cons_instr) = (&self.prep.info[prod.instr as usize], &self.prep.info[cons.instr as usize]);
-        Link { cfg: self.cfg, prod, cons, prod_instr, cons_instr }
+    fn bypass_delay(&self, producer: u32, consumer: u32, i: u32) -> (i64, Option<i64>) {
+        let from = self.prep.props[self.uops[producer as usize].prop as usize].bypass.from;
+        let reader = &self.prep.props[self.uops[consumer as usize].prop as usize];
+        let (mut input, mut whole_uop) = (0, None);
+        let mut rows = from & reader.bypass.to;
+        while rows != 0 {
+            let row = self.prep.bypass_delays[rows.trailing_zeros() as usize];
+            rows &= rows - 1;
+            let applies = match row.when {
+                When::Always => true,
+                When::ProducerOnPort01 => self.is_on_port_0_or_1(producer),
+                When::ConsumerOnPort01 => self.is_on_port_0_or_1(consumer),
+                When::OnlyRead => reader.src_only_in & 1u32.checked_shl(i).unwrap_or(0) != 0,
+            };
+            if applies && row.whole_uop {
+                whole_uop = whole_uop.max(Some(row.cycles));
+            } else if applies {
+                input += row.cycles;
+            }
+        }
+        (input, whole_uop)
     }
 
-    /// whether a uop is bound to port 0 or 1 (`clusterBypassDelay`)
+    /// whether a uop is bound to port 0 or 1
     #[inline(always)]
     fn is_on_port_0_or_1(&self, u: u32) -> bool {
         let names = &self.sched.names;

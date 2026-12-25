@@ -1,7 +1,8 @@
 //! What the name of an instruction or of a register says: `instrStr` tests of the Python code (domains, units and classes of vector
 //! instructions, kinds of loads and shifts, register files). They run once per instruction, before the simulation.
 
-use super::{inf, pf, FIRST_MMX, NO_VREG};
+use super::bypass_table::unit;
+use super::{pf, FIRST_MMX, NO_VREG};
 use crate::substr::has;
 
 /// the first word of an instruction string, without a leading V and without what follows an underscore
@@ -113,26 +114,6 @@ pub(crate) fn is_budget_op(instr_str: &str) -> bool {
     OPS.iter().any(|m| mnemonic_is(instr_str, m))
 }
 
-/// the [`inf`] bit of a domain name of `domainBypassDelayMap` (0: none)
-pub(super) fn domain_bit(name: &str) -> u32 {
-    match name {
-        "int" => inf::DOMAIN_INT,
-        "fp" => inf::DOMAIN_FP,
-        "xlane" => inf::DOMAIN_XLANE,
-        _ => 0,
-    }
-}
-
-/// index of a single [`inf`] domain bit in [`super::InstrInfo::map_delay`]
-#[inline]
-pub(crate) fn domain_index(bit: u32) -> usize {
-    match bit {
-        inf::DOMAIN_INT => 0,
-        inf::DOMAIN_FP => 1,
-        _ => 2,
-    }
-}
-
 /// `isAES`: `re.match(r'^V?AES(ENC|DEC)(LAST)?[ _]', instrStr)` (a string that starts with 'V' cannot also match without it)
 pub(crate) fn is_aes(instr_str: &str) -> bool {
     let m = instr_str.strip_prefix('V').unwrap_or(instr_str);
@@ -146,18 +127,11 @@ pub(crate) fn is_vec_op(instr_str: &str) -> bool {
     has(instr_str, "XMM") || has(instr_str, "YMM") || has(instr_str, "ZMM")
 }
 
-/// units of [`cluster`]
-pub(crate) const CL_IMUL: u8 = 1;
-pub(crate) const CL_FMUL: u8 = 2;
-pub(crate) const CL_INT: u8 = 3;
-pub(crate) const CL_FLOGIC: u8 = 4;
-pub(crate) const CL_AES: u8 = 5;
-
 /// The unit of a vector instruction for `clusterBypassDelay`: vector integer multiplications, FP operations of 4 cycles, 1-cycle
 /// integer operations (also PSADBW and the VEX forms of BLENDVPS, BLENDVPD and PBLENDVB, which have three uops), 1-cycle FP operations
 /// (logic and other blends, also PBLENDD, the legacy PBLENDVB and MOVSS/MOVSD between registers), AES
-/// rounds (only as consumers); 0 for all others.
-pub(crate) fn cluster(instr_str: &str) -> u8 {
+/// rounds; 0 for all others.
+pub(crate) fn unit_of(instr_str: &str) -> u32 {
     if !(has(instr_str, "XMM") || has(instr_str, "YMM")) {
         return 0;
     }
@@ -167,22 +141,22 @@ pub(crate) fn cluster(instr_str: &str) -> u8 {
     let fp = ["PS", "PD", "SS", "SD"].iter().any(|s| m.ends_with(s));
     let starts = |l: &[&str]| l.iter().any(|p| m.starts_with(p));
     if starts(&["PMUL", "PMADD"]) {
-        CL_IMUL
+        unit::INT_MUL
     } else if starts(&["FMADD", "FMSUB", "FNMADD", "FNMSUB", "FMADDSUB", "FMSUBADD", "CVTDQ2PS", "CVTPS2DQ", "CVTTPS2DQ"])
         || fp && starts(&["MUL", "MAX", "MIN", "CMP", "DIV", "SQRT", "RCP", "RSQRT", "ROUND"])
     {
-        CL_FMUL
+        unit::FP_MUL
     } else if instr_str.starts_with("VBLENDV") || instr_str.starts_with("VPBLENDVB") {
-        CL_INT
+        unit::INT_SIMPLE
     } else if fp && starts(&["AND", "OR", "XOR", "BLEND"]) || m == "PBLENDD" || m == "PBLENDVB" || is_scalar_vec_move(instr_str) {
-        CL_FLOGIC
+        unit::FP_SIMPLE
     } else if m == "PSLLDQ" || m == "PSRLDQ" || m == "PCMPGTQ" {
         0
     } else if starts(&["PAND", "POR", "PXOR", "PADD", "PSUB", "PCMPEQ", "PCMPGT", "PMIN", "PMAX", "PAVG", "PABS", "PSLL", "PSRL", "PSRA", "PSIGN", "PSADBW"])
         || m == "MOVQ" && instr_str.ends_with("(XMM, XMM)") {
-        CL_INT
+        unit::INT_SIMPLE
     } else if is_aes(instr_str) {
-        CL_AES
+        unit::AES
     } else {
         0
     }
@@ -213,19 +187,19 @@ pub(crate) fn vector_domain(instr_str: &str) -> u32 {
     let m = m.strip_prefix('V').unwrap_or(m);
     let name = m.split('_').next().unwrap_or(""); // without the suffix of an encoding variant (MOVQ_0F7E, VSHUFPS_EVEX)
     if m.starts_with("MOVQ") && instr_str.ends_with("(XMM, XMM)") {
-        inf::DOMAIN_INT
+        unit::INT_DOMAIN
     } else if INT_DOMAIN_FP_SHUFFLES.contains(&name) {
-        inf::DOMAIN_INT
+        unit::INT_DOMAIN
     } else if (name == "MOVSS" || name == "MOVSD") && !(has(instr_str, "(M") || has(instr_str, ", M")) {
-        inf::DOMAIN_FP
+        unit::FP_DOMAIN
     } else if ["MOV", "BROADCAST", "EXTRACT", "INSERT", "CVT"].iter().any(|p| m.starts_with(p)) {
         0
     } else if m.starts_with("PERM2") {
-        inf::DOMAIN_XLANE
+        unit::LANE_CROSSING
     } else if m.starts_with('P') {
-        inf::DOMAIN_INT
+        unit::INT_DOMAIN
     } else if ["PS", "PD", "SS", "SD"].iter().any(|s| m.ends_with(s)) || ["FMADD", "FMSUB", "FNMADD", "FNMSUB"].iter().any(|p| m.starts_with(p)) {
-        inf::DOMAIN_FP
+        unit::FP_DOMAIN
     } else {
         0
     }
@@ -332,21 +306,21 @@ mod tests {
     #[test]
     fn units_of_the_cluster_bypass() {
         for (s, unit) in [
-            ("PMULLW (XMM, XMM)", CL_IMUL),
-            ("VPMADDWD (YMM, YMM, YMM)", CL_IMUL),
-            ("VFNMADD213PD (YMM, YMM, YMM)", CL_FMUL),
-            ("ROUNDSD (XMM, XMM, I8)", CL_FMUL),
+            ("PMULLW (XMM, XMM)", unit::INT_MUL),
+            ("VPMADDWD (YMM, YMM, YMM)", unit::INT_MUL),
+            ("VFNMADD213PD (YMM, YMM, YMM)", unit::FP_MUL),
+            ("ROUNDSD (XMM, XMM, I8)", unit::FP_MUL),
             ("ADDPS (XMM, XMM)", 0),
-            ("VPADDD (YMM, YMM, YMM)", CL_INT),
-            ("VBLENDVPS (XMM, XMM, XMM, XMM)", CL_INT),
-            ("PBLENDVB (XMM, XMM)", CL_FLOGIC),
-            ("XORPS (XMM, XMM)", CL_FLOGIC),
+            ("VPADDD (YMM, YMM, YMM)", unit::INT_SIMPLE),
+            ("VBLENDVPS (XMM, XMM, XMM, XMM)", unit::INT_SIMPLE),
+            ("PBLENDVB (XMM, XMM)", unit::FP_SIMPLE),
+            ("XORPS (XMM, XMM)", unit::FP_SIMPLE),
             ("PSLLDQ (XMM, I8)", 0),
-            ("PSLLQ (XMM, I8)", CL_INT),
-            ("AESDEC (XMM, XMM)", CL_AES),
+            ("PSLLQ (XMM, I8)", unit::INT_SIMPLE),
+            ("AESDEC (XMM, XMM)", unit::AES),
             ("IMUL (R64, R64)", 0),
         ] {
-            assert_eq!(cluster(s), unit, "{s}");
+            assert_eq!(unit_of(s), unit, "{s}");
         }
     }
 
@@ -403,15 +377,15 @@ mod tests {
             let (domain, instr_str) = line.split_once('\t').expect("domain, tab, instruction string");
             let (i, expected) = match domain {
                 "-" => (0, 0),
-                "int" => (1, inf::DOMAIN_INT),
-                "fp" => (2, inf::DOMAIN_FP),
-                "xlane" => (3, inf::DOMAIN_XLANE),
+                "int" => (1, unit::INT_DOMAIN),
+                "fp" => (2, unit::FP_DOMAIN),
+                "xlane" => (3, unit::LANE_CROSSING),
                 other => panic!("unknown domain {other:?}"),
             };
             count[i] += 1;
             let got = vector_domain(instr_str);
             if got != expected {
-                let name = |d: u32| [(inf::DOMAIN_INT, "int"), (inf::DOMAIN_FP, "fp"), (inf::DOMAIN_XLANE, "xlane")].iter().find(|x| x.0 == d).map_or("-", |x| x.1);
+                let name = |d: u32| [(unit::INT_DOMAIN, "int"), (unit::FP_DOMAIN, "fp"), (unit::LANE_CROSSING, "xlane")].iter().find(|x| x.0 == d).map_or("-", |x| x.1);
                 wrong.push(format!("{instr_str}: {} (reference: {domain})", name(got)));
             }
         }

@@ -1,8 +1,7 @@
 //! The attributes of the instructions ([`InstrInfo`]).
 
 use super::builder::{invalid, Builder, Current, PropRanges};
-use super::classes::{bare_mnemonic, cluster, domain_bit, domain_index, is_aes, is_fast_add, is_narrow_load, is_scalar_vec_move, is_vec_op};
-use super::classes::{mnemonic_is, starts_with_one_of, vc, vec_class, vector_domain, vr};
+use super::classes::{bare_mnemonic, is_narrow_load, is_vec_op, mnemonic_is, starts_with_one_of, vc, vec_class, vr};
 use super::uop_props::set_flags;
 use super::{inf, AvKind, InstrInfo, Key, KEY_NONE, NONE};
 use crate::config::UArchConfig;
@@ -40,7 +39,6 @@ impl Builder<'_> {
         };
         let in_mem0 = self.first_input_mem(cur)?;
         let flags = self.instr_flags(instr, &regs);
-        let (map_domain, map_delay) = domain_delays(config, s, flags);
         let extra_issue_slots = self.extra_issue_slots(instr, &regs);
         let renamer_flags = self.renamer_flags(instr);
         let folded_input_reg = instr.folded_input_reg.as_deref().map(|r| self.prep.keys.intern(r));
@@ -88,10 +86,6 @@ impl Builder<'_> {
             in_mem0,
             av_kind: av_kind(instr),
             dsb_required_entries: instr.uops_mite.max(1),
-            map_domain,
-            cluster: cluster(s),
-            round: s.strip_prefix('V').unwrap_or(s).starts_with("ROUND"),
-            map_delay,
             vec_class,
             vec_out: s.split_once(" (").is_some_and(|(m, ops)| !m.contains("TEST") && ops.starts_with(['X', 'Y', 'Z'])),
             zero_live_in: vec_class.1 != vr::NONE && config.zero_live_in_operands.iter().any(|x| x == bare_mnemonic(s)),
@@ -143,8 +137,7 @@ impl Builder<'_> {
         let changes_stack_or_high8 = instr.implicit_rsp_change != 0 || out_regs.iter().any(|r| r.is_high8);
         let can_be_used_by_lsd = !(instr.uops_ms != 0 || !config.lsd_stack_and_high8 && changes_stack_or_high8);
         let reads_rsp_explicitly = in_regs.iter().chain(&regs.addr).any(|r| r.key == rsp && !r.is_implicit_stack_operand);
-        vector_domain(s)
-            | set_flags(&[
+        set_flags(&[
                 (instr.macro_fused_with_prev_instr, inf::MACRO_FUSED_PREV),
                 (instr.macro_fused_with_next_instr, inf::MACRO_FUSED_NEXT),
                 (instr.is_branch_instr, inf::BRANCH),
@@ -163,10 +156,7 @@ impl Builder<'_> {
                 (out_regs.iter().any(|r| r.key == rsp), inf::WRITES_RSP),
                 (!instr.input_mem_operands.is_empty(), inf::HAS_INPUT_MEM),
                 (!instr.output_mem_operands.is_empty(), inf::HAS_OUTPUT_MEM),
-                (is_fast_add(s), inf::FAST_ADD),
-                (is_aes(s), inf::AES),
                 (is_vec_op(s), inf::VEC_OP),
-                (s.starts_with("SHA1RNDS4"), inf::SHA1RNDS4),
             ])
     }
 
@@ -231,31 +221,6 @@ fn requires_extra_dsb_entry(instr: &Instr) -> bool {
     instr.immediate.is_some_and(|imm| {
         !(-(1i64 << 31)..(1i64 << 31)).contains(&imm) || (!(-(1i64 << 15)..(1i64 << 15)).contains(&imm) && !instr.mem_addr_operands.is_empty())
     })
-}
-
-/// `domainBypassDelayMap`: [`InstrInfo::map_domain`] and [`InstrInfo::map_delay`]; `flags`: [`InstrInfo::flags`]
-fn domain_delays(config: &UArchConfig, s: &str, flags: u32) -> (u32, [i64; 3]) {
-    let mut map_delay = [0i64; 3];
-    let mut map_domain = flags & inf::DOMAINS;
-    if config.domain_bypass_delay_map.is_empty() || map_domain == 0 {
-        return (0, map_delay);
-    }
-    if config.scalar_move_int_domain && is_scalar_vec_move(s) {
-        map_domain = inf::DOMAIN_INT;
-    }
-    let pm = s.split(' ').next().unwrap_or("");
-    let pm = pm.strip_prefix('V').unwrap_or(pm);
-    for dc in [inf::DOMAIN_INT, inf::DOMAIN_FP, inf::DOMAIN_XLANE] {
-        if dc == map_domain {
-            continue;
-        }
-        map_delay[domain_index(dc)] = config
-            .domain_bypass_delay_map
-            .iter()
-            .find(|(a, b, pre, _)| domain_bit(a) == map_domain && domain_bit(b) == dc && pm.starts_with(pre.as_str()))
-            .map_or(0, |e| e.3);
-    }
-    (map_domain, map_delay)
 }
 
 /// [`InstrInfo::microcode_dispatch`]

@@ -7,6 +7,7 @@ PREP, FRONT, REN, SCHED, MOD, OPC = SIM + 'prep.rs', SIM + 'frontend.rs', SIM + 
 QUEUE, BUFFER, SEARCH = SIM + 'queue_binding.rs', SIM + 'write_buffer.rs', SIM + 'store_search.rs'
 PREP_BUILD, PREP_CLASSES, PREP_COSTS, PREP_INSTR, PREP_UOPS = SIM + 'prep/builder.rs', SIM + 'prep/classes.rs', SIM + 'prep/costs.rs', SIM + 'prep/instr_info.rs', SIM + 'prep/uop_props.rs'
 SCHED_BYPASS, SCHED_DISPATCH, SCHED_PORTS = SIM + 'scheduler/bypass.rs', SIM + 'scheduler/dispatch.rs', SIM + 'scheduler/port_choice.rs'
+BYPASS_TABLE = CORE + 'sim/prep/bypass_table.rs'
 BREAKS = {
  # memOpsPerGroup, aguGroupPort, twoSlotIndexedMem, loadQueueSize, loadQueueHold
  'A1-memops-less': (REN, 'n_mem_ops + n > self.cfg.mem_ops_per_group', 'n_mem_ops + n >= self.cfg.mem_ops_per_group', 'one memory operation less per group'),
@@ -143,10 +144,10 @@ BREAKS = {
  'V7-fma': (SCHED_BYPASS, 'if class == vc::FMA || class == vc::AES {\n                        c -= 1;', 'if false {\n                        c -= 1;', 'vecBypassCosts: the values of the multipliers are not earlier'),
  'V8-old-dest': (SCHED_BYPASS, 'if self.uops[u as usize].old_dest != NONE {', 'if false {', 'vecBypassCosts: the old value of the destination'),
  'V9-zero-live-in': (SCHED_BYPASS, 'if zero_live_in { vc::ZERO } else', 'if false && zero_live_in { vc::ZERO } else', 'zeroLiveInOperands does nothing'),
- 'V10-cluster-off': (SCHED_BYPASS, 'if is_delayed { n * self.cfg.cluster_bypass_delay } else { 0 }', 'if is_delayed { 0 * n } else { 0 }', 'clusterBypassDelay does nothing'),
- 'V11-cluster-round': (SCHED_BYPASS, 'let n = if self.cons_instr.round { 2 } else { 1 };', 'let n = 1;', 'clusterBypassDelay: a rounding waits as long as the others'),
- 'V12-cluster-back': (SCHED_BYPASS, '(CL_INT, CL_FMUL) => true,', '(CL_INT, CL_FMUL) => false,', 'clusterBypassDelay: not from an integer unit to a multiplier'),
- 'V13-cluster-port': (SCHED_BYPASS, '(CL_FLOGIC, CL_FMUL) => prod_on01(),', '(CL_FLOGIC, CL_FMUL) => true,', 'clusterBypassDelay: from port 5 too'),
+ 'V10-cluster-off': (BYPASS_TABLE, 'let c = cfg.cluster_bypass_delay;', 'let c = 0 * cfg.cluster_bypass_delay;', 'clusterBypassDelay does nothing'),
+ 'V11-cluster-round': (BYPASS_TABLE, '(any(ROUND), 2 * c)', '(any(ROUND), c)', 'clusterBypassDelay: a rounding waits as long as the others'),
+ 'V12-cluster-back': (BYPASS_TABLE, '            t.push(Row::new(any(INT_SIMPLE), to, c).whole_uop(true));\n', '', 'clusterBypassDelay: not from an integer unit to a multiplier'),
+ 'V13-cluster-port': (BYPASS_TABLE, '.when(When::ProducerOnPort01)', '', 'clusterBypassDelay: from port 5 too'),
  # movzxLow4NotEliminated, foldedNarrowMoveExecutes, fusedCompareNotUnlaminated, renamerImmediateLimit
  'E1-low4': (KNOWN_INSTR, '(movzx_special_case && config.movzx_low4_not_eliminated)', '(false && config.movzx_low4_not_eliminated)', 'movzxLow4NotEliminated does nothing'),
  'E2-narrow': (REN, 'if cfg.folded_narrow_move_executes && self.uops[u as usize].eliminated {', 'if false && self.uops[u as usize].eliminated {', 'foldedNarrowMoveExecutes does nothing'),
@@ -254,7 +255,7 @@ BREAKS = {
  'J11-two-addresses': (COMMIT, 'operands.iter().map(|o| uses.of_address(o.mem_addr)).collect();', 'operands.iter().map(|o| list.instrs[o.instr].input_mem_operands.iter().filter_map(|&m| match &list.operands[m as usize] { Operand::Mem { mem_addr } => Some(uses.of_address(mem_addr)), _ => None }).flatten().chain(uses.of_address(o.mem_addr)).collect()).collect();', 'storeCommitBlocksLoads: the stream of a store also has the registers of the other address of its instruction'),
  'J12-no-width': (ADDRESSES, 'instr.access_width().map_or(0, |_| width(instr))', 'width(instr)', 'loadBanks: a store without a width in its name has 4 bytes'),
  'J13-movbe': (REN, 'info.stores_plain && ', 'info.is_plain_mov && ', 'memRenamingFoldedOnlyMov: MOVBE stores the value of the renamer'),
- 'J14-sync-add': (SCHED_BYPASS, '            && !self.prod.has(pf::STACK_SYNC)\n', '', 'fastAddBypassDelay: the stack-synchronization uop counts as the fast add behind it'),
+ 'J14-sync-add': (BYPASS_TABLE, 'if is_stack_sync { from & self.any_register } else { from }', 'from', 'fastAddBypassDelay: the stack-synchronization uop counts as the fast add behind it'),
  'J15-odd-entry': (FRONT, '                    if let (Some(run), true) = (&mut self.fe.dsb_run, loop_branch) {', '                    if let (Some(run), true) = (&mut self.fe.dsb_run, false) {', 'microcodeAfterOddCycles: never after the loop branch'),
  'J16-odd-extra': (FRONT, '                if entry.requires_extra_entry && remaining_slots < 2 {\n                    return Ok(());', '                if entry.requires_extra_entry && remaining_slots < 2 {\n                    if let Some(run) = &mut self.fe.dsb_run {\n                        run.joined_taken_branch = true;\n                    }\n                    return Ok(());', 'microcodeAfterOddCycles: an entry that does not fit counts as read'),
  'J10-popcnt-line': (ADDRESSES, ' && !instr.instr_str.starts_with("POPCNT"))\n            {', ')\n            {', 'splitLoadCycles: POPCNT counts as a POP'),

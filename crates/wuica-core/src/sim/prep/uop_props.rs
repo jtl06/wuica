@@ -1,7 +1,7 @@
 //! The properties of the uops ([`PropInfo`]), made from the `UopProperties` of an instruction.
 
 use super::builder::{invalid, Builder, Current, PropRanges};
-use super::classes::{is_vec_op, reg_file_kind, starts_with_one_of, string_flags, vec_reg_number};
+use super::classes::{is_vec_op, reg_file_kind, starts_with_one_of, string_flags, vec_class, vec_reg_number, vr};
 use super::costs::{activity_cost, budget128, budget_cost, int_div};
 use super::{pf, InKey, Key, OutKey, PropInfo, VecRegUse, KEY_NONE, NONE, NO_VREG, NO_WB};
 use crate::config::UArchConfig;
@@ -46,6 +46,7 @@ impl Builder<'_> {
         let flags = instr_prop_flags(instr, from_string, flags) | reg_files;
         let p015 = self.prep.p015;
         let only_p015 = mask != 0 && mask & !p015 == 0;
+        let bypass = self.bypass_table.of_uop(cur.bypass, p.is_load_uop, p.is_store_data_uop, false, self.reads_vector(in_keys));
         Ok(PropInfo {
             flags,
             instr: cur.ii as u32,
@@ -67,7 +68,8 @@ impl Builder<'_> {
             wb_lat,
             wb_gpr_lat,
             budget128: if self.has_store { budget128(config, instr, p) } else { (0, false) },
-            bypass: false,
+            bypass,
+            has_bypass: bypass.to != 0 || config.vec_bypass_costs.is_some() && vec_class(&instr.instr_str).1 != vr::NONE,
             fold_delay: has_fold_delay(config, instr, p, flags),
             budget: budget_cost(config, &instr.instr_str, flags, p.div_cycles, wb_lat, only_p015),
             dispatch_effects: self.has_dispatch_effects(instr, p, flags, mask),
@@ -82,6 +84,7 @@ impl Builder<'_> {
         let (config, instr, uop) = (self.config, cur.instr, &self.stack_sync);
         let (ports, alu_mask, p015) = (uop.ports, uop.ports.mask, self.prep.p015);
         let has_ports = if ports.n > 0 { pf::HAS_PORTS } else { 0 };
+        let bypass = self.bypass_table.of_uop(cur.bypass, false, false, true, false);
         let flags = instr_prop_flags(instr, from_string, pf::FIRST | pf::STACK_SYNC | reg_file_kind("RSP") | has_ports);
         PropInfo {
             flags,
@@ -106,7 +109,8 @@ impl Builder<'_> {
             wb_lat: 1,
             wb_gpr_lat: 1,
             budget128: (0, false),
-            bypass: false,
+            bypass,
+            has_bypass: bypass.to != 0,
             fold_delay: false,
             budget: budget_cost(config, &instr.instr_str, flags, 0, 1, alu_mask != 0 && alu_mask & !p015 == 0),
             dispatch_effects: !config.queue_binding.is_empty(),
@@ -145,6 +149,12 @@ impl Builder<'_> {
             self.prep.in_key_list.push(InKey { op, is_pseudo, key });
         }
         Ok((start, idx(p.input_operands.len())))
+    }
+
+    /// whether one of the inputs is in a vector register, or passed on inside of the instruction
+    fn reads_vector(&self, in_keys: (u32, u32)) -> bool {
+        let inputs = &self.prep.in_key_list[in_keys.0 as usize..(in_keys.0 + in_keys.1) as usize];
+        inputs.iter().any(|k| k.key == KEY_NONE || self.prep.keys.info[k.key as usize].has_mm)
     }
 
     /// adds the output operands; returns `PropInfo::out_keys` and the register files that they count toward ([`reg_file_kind`])

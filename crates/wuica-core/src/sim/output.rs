@@ -450,7 +450,7 @@ impl Sim<'_> {
             let uop = &self.uops[u];
             if self.insts[uop.instr_instance as usize].rnd != rnd
                 || uop.dispatched == UNSET
-                || !(self.prep.props[uop.prop as usize].bypass || uop.folded_in != 0)
+                || !(self.prep.props[uop.prop as usize].has_bypass || uop.folded_in != 0)
             {
                 continue;
             }

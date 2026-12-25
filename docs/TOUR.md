@@ -32,8 +32,9 @@ Each simulated cycle runs these parts. Uops pass through them in this order:
    them in a queue (the IDQ).
 2. **Renamer** (`sim/renamer.rs`): takes a few uops from the queue per cycle. It gives every written register a new name, eliminates
    moves, and decides which store a load reads from. Start at `renamer_cycle`, then `rename_uop`.
-3. **Scheduler** (`sim/scheduler.rs`): picks a port for each uop (`port_choice.rs`), holds it until its inputs are ready (`bypass.rs`),
-   and lets every port take one ready uop per cycle (`dispatch.rs`).
+3. **Scheduler** (`sim/scheduler.rs`): picks a port for each uop (`port_choice.rs`), holds it until its inputs are ready (`bypass.rs`;
+   the delays between units are a table per CPU in `sim/prep/bypass_table.rs`), and lets every port take one ready uop per cycle
+   (`dispatch.rs`).
 4. **Reorder buffer** (in `sim/frontend.rs`): retires finished uops in program order.
 
 Words you will meet:

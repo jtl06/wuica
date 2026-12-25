@@ -6,6 +6,7 @@ FRONT, RENAME = CORE + 'sim/frontend.rs', CORE + 'sim/renamer.rs'
 NOT_READ = '&& !self.output_dict.is_empty()\n            && self.output_dict.iter().'
 PREP_CLASSES, PREP_COSTS, PREP_UOPS = CORE + 'sim/prep/classes.rs', CORE + 'sim/prep/costs.rs', CORE + 'sim/prep/uop_props.rs'
 SCHED_BYPASS, SCHED_DISPATCH = CORE + 'sim/scheduler/bypass.rs', CORE + 'sim/scheduler/dispatch.rs'
+BYPASS_TABLE = CORE + 'sim/prep/bypass_table.rs'
 BREAKS_ADLP = {
  # zeroLatencyDestNotRead
  'D1-off': (OPERANDS, 'self.config.zero_latency_dest_not_read\n', 'false && self.config.zero_latency_dest_not_read\n', 'the destination is an input'),
@@ -17,8 +18,8 @@ BREAKS_ADLP = {
  'O2-more': (SCHED_DISPATCH, '*n > max\n', '*n > max + 1\n', 'one cycle more'),
  'O3-keep': (SCHED_DISPATCH, '            s.wb_waits.remove(&u);\n', '            s.wb_waits.clear();\n', 'a dispatched uop resets all counts'),
  # fastAddDelaysAllInputs
- 'F1-one-input': (SCHED_BYPASS, 'if !cfg.fast_add_delays_all_inputs {', 'if true {', 'only the input of the add is late'),
- 'F2-twice': (SCHED_BYPASS, 'fast_add_delay = after_fast_add;\n', 'fast_add_delay = after_fast_add;\n                    c += after_fast_add;\n', 'the input of the add is late twice'),
+ 'F1-one-input': (BYPASS_TABLE, '.whole_uop(cfg.fast_add_delays_all_inputs)', '.whole_uop(false)', 'only the input of the add is late'),
+ 'F2-twice': (SCHED_BYPASS, 'whole_uop = whole_uop.max(Some(row.cycles));', 'whole_uop = whole_uop.max(Some(row.cycles));\n                input += row.cycles;', 'the input of the add is late twice'),
  # foldedShiftPortCycles
  'H1-one-less': (SCHED_DISPATCH, 's.blocked_resources[1 + port] = cfg.folded_shift_port_cycles as f64;', 's.blocked_resources[1 + port] = cfg.folded_shift_port_cycles as f64 - 1.0;', 'one cycle fewer'),
  'H2-all': (SCHED_DISPATCH, 'if cfg.folded_shift_port_cycles != 0 && uop.folded_in != 0 && prop.has(pf::FOLD_SHIFT) && gets_register_later() {', 'if cfg.folded_shift_port_cycles != 0 && prop.has(pf::FOLD_SHIFT) {', 'every shift occupies its port'),

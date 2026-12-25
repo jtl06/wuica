@@ -4,17 +4,13 @@ KNOWN_INSTR = 'crates/wuica-core/src/instr_builder/known_instr.rs'
 OPERANDS = 'crates/wuica-core/src/instr_builder/instr_operands.rs'
 UOP_PROPS = 'crates/wuica-core/src/instr_builder/uop_properties.rs'
 PREP_CLASSES = 'crates/wuica-core/src/sim/prep/classes.rs'
-PREP_INSTR = 'crates/wuica-core/src/sim/prep/instr_info.rs'
 PREP_UOPS = 'crates/wuica-core/src/sim/prep/uop_props.rs'
-SCHED_BYPASS = 'crates/wuica-core/src/sim/scheduler/bypass.rs'
 SCHED_DISPATCH = 'crates/wuica-core/src/sim/scheduler/dispatch.rs'
+BYPASS_TABLE = 'crates/wuica-core/src/sim/prep/bypass_table.rs'
 BREAKS = {
- 'E1-map-last-match': (PREP_INSTR, '.domain_bypass_delay_map\n            .iter()\n            .find(',
-                       '.domain_bypass_delay_map\n            .iter()\n            .rev()\n            .find(',
-                       'the last matching entry of the domain map applies, not the first'),
- 'E2-map-load': (SCHED_BYPASS, 'if !self.prod.has(pf::LOAD) && dp != 0 && dc != 0 && dp != dc { self.prod_instr.map_delay', 'if dp != 0 && dc != 0 && dp != dc { self.prod_instr.map_delay', 'a load uop as producer gets the map delay'),
- 'E4-map-prefix-v': (PREP_INSTR, 'let pm = s.split(\' \').next().unwrap_or("");\n    let pm = pm.strip_prefix(\'V\').unwrap_or(pm);',
-                     "let pm = s.split(' ').next().unwrap_or(\"\");", 'the prefix is matched with the leading V of a VEX mnemonic'),
+ 'E1-map-last-match': (BYPASS_TABLE, 'mnemonic.starts_with(row.mnemonic) && !an_earlier_one_fits() {\n', 'mnemonic.starts_with(row.mnemonic) {\n                if an_earlier_one_fits() {\n                    (0..i).filter(|&k| self.rows[k].from == row.from && self.rows[k].to == row.to).for_each(|k| m.from &= !(1 << k));\n                }\n', 'the last matching entry of the domain map applies, not the first'),
+ 'E2-map-load': (BYPASS_TABLE, 'let from = if is_load { 0 } else { instr.from };', 'let from = instr.from;', 'a load uop as producer gets the map delay'),
+ 'E4-map-prefix-v': (BYPASS_TABLE, "let mnemonic = instr_str.strip_prefix('V').unwrap_or(instr_str);", 'let mnemonic = instr_str;', 'the prefix is matched with the leading V of a VEX mnemonic'),
  'E6-scalar-legacy': (PREP_CLASSES, "    let m = instr_str.split(' ').next().unwrap_or(\"\");\n    let m = m.strip_prefix('V').unwrap_or(m);\n    matches!(m.split('_')",
                       "    let m = instr_str.split(' ').next().unwrap_or(\"\");\n    matches!(m.split('_')", 'VMOVSS/VMOVSD are not scalar moves'),
  'E7-gprvec-all-pairs': (KNOWN_INSTR, 'e.out.starts_with("REG") && gpr(&e.inp) != gpr(&e.out)', 'e.out.starts_with("REG")',

@@ -15,12 +15,14 @@ use crate::substr::has;
 use crate::x64::{canonical_reg_cow, is_gp_reg};
 
 mod builder;
+mod bypass_table;
 mod classes;
 mod costs;
 mod instr_info;
 mod uop_props;
 
-pub(crate) use classes::{domain_index, vc, vr, CL_AES, CL_FLOGIC, CL_FMUL, CL_IMUL, CL_INT};
+pub(crate) use bypass_table::{BypassDelay, Rows, When};
+pub(crate) use classes::{vc, vr};
 
 pub(crate) const NONE: u32 = u32::MAX;
 /// index of 'div' in `blockedResources`; 'port' + p is at 1 + (index of p), the TP keys follow
@@ -223,8 +225,10 @@ pub(crate) struct PropInfo {
     pub wb_gpr_lat: i64,
     /// `vecStoreBudget`: the weight, and whether the uop waits
     pub budget128: (i64, bool),
-    /// whether an input can have a bypass delay (`getReadyForDispatchCycle`: the parameters with "Bypass" in their names)
-    pub bypass: bool,
+    /// the rows of the CPU's table of bypass delays that the uop matches
+    pub bypass: Rows,
+    /// whether an input can have a bypass delay, by that table or by `vecBypassCosts`
+    pub has_bypass: bool,
     /// gets a value computed by the renamer `foldedShiftDelay` cycles later: the uops of shifts, rotates and `foldedDelayInstrs` that
     /// neither load nor store
     pub fold_delay: bool,
@@ -322,19 +326,8 @@ pub(crate) mod inf {
     pub const WRITES_RSP: u32 = 1 << 15;
     pub const HAS_INPUT_MEM: u32 = 1 << 16;
     pub const HAS_OUTPUT_MEM: u32 = 1 << 17;
-    /// `vectorDomain(instrStr)` (see `domainBypassDelay`): 'int', 'fp' or 'xlane' (none of them: no domain)
-    pub const DOMAIN_INT: u32 = 1 << 18;
-    pub const DOMAIN_FP: u32 = 1 << 19;
-    pub const DOMAIN_XLANE: u32 = 1 << 20;
-    pub const DOMAINS: u32 = DOMAIN_INT | DOMAIN_FP | DOMAIN_XLANE;
-    /// `isFastAdd(instrStr)` (see `fastAddBypassDelay`)
-    pub const FAST_ADD: u32 = 1 << 21;
-    /// `isAES(instrStr)` (see `aesBypassDelay`)
-    pub const AES: u32 = 1 << 22;
-    /// `isVecOp(instrStr)` (see `aesBypassDelay`)
-    pub const VEC_OP: u32 = 1 << 23;
-    /// `instrStr.startswith('SHA1RNDS4')` (see `shaSrcBypassDelay`)
-    pub const SHA1RNDS4: u32 = 1 << 24;
+    /// `isVecOp(instrStr)`
+    pub const VEC_OP: u32 = 1 << 18;
 }
 
 pub(crate) struct InstrInfo {
@@ -403,16 +396,6 @@ pub(crate) struct InstrInfo {
     pub av_kind: AvKind,
     /// `getDSBBlocks`
     pub dsb_required_entries: i64,
-    /// `domainBypassDelayMap`: the domain of the instruction as a producer and as a consumer (`vectorDomain`, or INT for a scalar
-    /// move with `scalarMoveIntDomain`; an [`inf`] domain bit or 0)
-    pub map_domain: u32,
-    /// `cluster` (see `clusterBypassDelay`)
-    pub cluster: u8,
-    /// ROUND: `clusterBypassDelay` counts twice for its inputs
-    pub round: bool,
-    /// `domainBypassDelayMap`: the delay of an input of this instruction (as the producer) read by an instruction of each other
-    /// domain ([`domain_index`]): the first matching entry
-    pub map_delay: [i64; 3],
     /// [`classes::vec_class`] (without `vecBypassCosts`: not a vector instruction)
     pub vec_class: (u8, u8),
     /// has a vector destination
@@ -472,6 +455,7 @@ pub(crate) struct Prep {
     /// the address expressions of the uop properties and instructions
     pub mem_addrs: Vec<MemAddrInfo>,
     pub keys: Keys,
+    pub bypass_delays: Vec<BypassDelay>,
     pub props: Vec<PropInfo>,
     pub info: Vec<InstrInfo>,
     /// the ports as characters

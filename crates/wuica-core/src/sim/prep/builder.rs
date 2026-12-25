@@ -1,9 +1,9 @@
 //! `Prep::new`: builds the tables of [`Prep`], instruction by instruction. [`Builder`] owns the tables while they grow. The properties of the
 //! uops are made in [`super::uop_props`], the attributes of the instructions in [`super::instr_info`].
 
-use super::classes::vr;
-use super::{inf, pf, InKey, InstrInfo, Key, Keys, MemAddrInfo, OutKey, PortList, Prep, PropInfo};
-use super::{CL_AES, CL_FLOGIC, CL_FMUL, CL_IMUL, CL_INT, KEY_NONE, NONE, NO_WB, RES_DIV};
+use super::bypass_table::{BypassTable, Rows};
+use super::{pf, InKey, Key, Keys, MemAddrInfo, OutKey, PortList, Prep, PropInfo};
+use super::{NONE, NO_WB, RES_DIV};
 use crate::config::{UArch, UArchConfig};
 use crate::decoded::MemAddr;
 use crate::model::{Instr, InstrList, TpKey, UopProperties};
@@ -28,6 +28,7 @@ pub(super) struct Builder<'a> {
     pub wide_code: bool,
     /// the stack-sync uops of all instructions have the same ports and operands
     pub stack_sync: StackSyncUop,
+    pub bypass_table: BypassTable<'a>,
     /// throughput key -> index into `blockedResources`
     tp_res: FxHashMap<&'a TpKey, usize>,
 }
@@ -59,6 +60,8 @@ pub(super) struct Current<'a> {
     pub ii: usize,
     /// index into `blockedResources` of its throughput key
     pub tp_res: usize,
+    /// the bypass delays that its name matches
+    pub bypass: Rows,
 }
 
 /// where the properties of an instruction are in `Prep::props`
@@ -72,7 +75,7 @@ impl Prep {
     pub fn new(list: &InstrList, config: &UArchConfig, uarch: &UArch) -> Result<Prep, SimError> {
         let mut b = Builder::new(list, config, uarch)?;
         for (ii, instr) in list.instrs.iter().enumerate() {
-            let cur = Current { instr, ii, tp_res: b.throughput_resource(&instr.tp_key) };
+            let cur = Current { instr, ii, tp_res: b.throughput_resource(&instr.tp_key), bypass: b.bypass_table.of_instr(&instr.instr_str) };
             let props = b.add_props(&cur)?;
             let grouping = b.add_grouping(instr);
             let info = b.instr_info(&cur, props, grouping)?;
@@ -116,6 +119,7 @@ impl Prep {
             tp_key_blocks_port: false,
             // the tables that grow with the instructions
             keys: Keys::new(),
+            bypass_delays: Vec::new(),
             props: Vec::new(),
             info: Vec::new(),
             port_lists: Vec::new(),
@@ -147,6 +151,8 @@ impl<'a> Builder<'a> {
         let alu_ports = uarch.alu_ports.get(&config.name).ok_or_else(|| invalid("no ALU ports for this configuration"))?;
         check_parameters(config, alu_ports)?;
         let mut prep = Prep::empty(list, config, all_ports)?;
+        let bypass_table = BypassTable::new(config)?;
+        prep.bypass_delays = bypass_table.delays();
         let rsp = prep.keys.intern("RSP");
         let ports = prep.add_ports(alu_ports)?;
         let stack_sync = StackSyncUop { ports, in_key: idx(prep.in_key_list.len()), out_key: idx(prep.out_key_list.len()) };
@@ -160,6 +166,7 @@ impl<'a> Builder<'a> {
             has_store: list.instrs.iter().any(|i| i.uop_properties_list.iter().any(|p| p.is_store_data_uop)),
             wide_code: !config.access_budget.is_empty() && list.instrs.iter().any(|i| has(&i.instr_str, "ZMM")),
             stack_sync,
+            bypass_table,
             tp_res: FxHashMap::default(),
         })
     }
@@ -217,7 +224,6 @@ impl<'a> Builder<'a> {
     /// the attributes that depend on the finished tables of the properties and instructions, and the templates of the instances
     fn finish(self) -> Prep {
         let (config, mut prep) = (self.config, self.prep);
-        set_bypass(&mut prep.props, &prep.info, &prep.in_key_list, &prep.keys, config);
         prep.max_gpr_in = prep.props.iter().map(|p| prep.n_gpr_in(p)).max().unwrap_or(0);
         // (if no uop waits for an account, the budget changes nothing, except with gprReadPorts: the budget's order of the ports then
         // decides whose registers are read)
@@ -349,28 +355,4 @@ fn compute_uop_grouping(instr: &Instr, props: &[UopProperties], config: &UArchCo
     }
     lam_sizes.push((fused.len() - pos) as u32);
     fused_sizes.extend(fused.iter().map(|f| f.1 as u32));
-}
-
-/// sets `PropInfo::bypass`: false only if no bypass delay can apply to the uop, whatever wrote its inputs
-fn set_bypass(props: &mut [PropInfo], info: &[InstrInfo], in_key_list: &[InKey], keys: &Keys, cfg: &UArchConfig) {
-    let fast_add = cfg.fast_add_bypass_delay.is_some_and(|d| d != 0);
-    for p in props {
-        let i = &info[p.instr as usize];
-        let store_data = p.has(pf::STORE_DATA);
-        let reads_vec = || {
-            in_key_list[p.in_keys.0 as usize..(p.in_keys.0 + p.in_keys.1) as usize]
-                .iter()
-                .any(|k| k.key == KEY_NONE || keys.info[k.key as usize].has_mm)
-        };
-        p.bypass = cfg.sha_src_bypass_delay != 0 && i.has(inf::SHA1RNDS4)
-            || cfg.vec_bypass_costs.is_some() && i.vec_class.1 != vr::NONE
-            || !store_data
-                && (cfg.domain_bypass_delay != 0 && i.flags & inf::DOMAINS != 0
-                    || !cfg.domain_bypass_delay_map.is_empty() && i.map_domain != 0
-                    || cfg.cluster_bypass_delay != 0
-                        && !p.has(pf::LOAD)
-                        && matches!(i.cluster, CL_IMUL | CL_FMUL | CL_INT | CL_FLOGIC | CL_AES)
-                    || cfg.aes_bypass_delay != 0 && i.has(inf::VEC_OP)
-                    || fast_add && !i.has(inf::FAST_ADD) && reads_vec());
-    }
 }
