@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The reference's isAES(), isVecOp() and isScalarVecMove() and its test for an FMA uop (wbFmaOnly) for every instruction string of every
 instruction table, for the unit test of their port (`is_aes`, `is_vec_op`, `is_scalar_vec_move` and `is_fma` in
-crates/wuica-core/src/sim/prep.rs; see aesBypassDelay, scalarMoveIntDomain and wbFmaOnly).
+crates/wuica-core/src/sim/prep/classes.rs; see aesBypassDelay, scalarMoveIntDomain and wbFmaOnly).
 
 Usage: export_instr_classes.py UICA_DIR OUT.txt.gz
 

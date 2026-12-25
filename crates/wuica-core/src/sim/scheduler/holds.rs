@@ -86,7 +86,7 @@ impl Sim<'_> {
         if s.activity[1] <= 0 && prop(u).activity[1] != 0 {
             return Some(ACCESS);
         }
-        // the account that the uop waits for (`may` of `dispatch_uops`)
+        // the account that the uop waits for (`Scheduler::may_go`)
         let account = |u: u32| {
             let p = prop(u);
             if p.activity[0] != 0 && s.activity[0] < p.activity[0] && !p.has(pf::LOAD | pf::STORE_DATA) {

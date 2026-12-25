@@ -320,8 +320,6 @@ pub(crate) struct LamCounts {
     pub mem_ops: u16,
     /// the issue slots besides those of its fused uops (`twoSlotIndexedMem`)
     pub extra_slots: u8,
-    /// `unsplitPairs`: it needs at least two slots
-    pub pair: bool,
     /// `vecRegMap`: one of its uops takes a vector register
     pub takes_vec: bool,
 }

@@ -1,4 +1,4 @@
-//! The parameters of model round 11, one at a time (see docs/PORTING.md, "Model round 11"). Two sets of cases that the reference
+//! The parameters of model round 11, one at a time (see docs/PORTING.md, "Model rounds"). Two sets of cases that the reference
 //! (the fork's `improve-r11`) ran with round-11 parameters set in a configuration, each in a new process:
 //!
 //! - `model_r11.jsonl.gz` (`tools/gen_model_r11_cases.py`): a block per mechanism with one parameter switched on in a configuration

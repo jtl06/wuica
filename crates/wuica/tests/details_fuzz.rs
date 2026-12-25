@@ -3,7 +3,7 @@
 //! from the rows' `portData` finds (Facile's unions of two allowed port sets) and gives the "Ports" limit; a row's uops in the uop
 //! table run only on the allowed ports of its `uopList`, as many as it lists; the issue log's issued uops per iteration are the
 //! table's "Issued" uops, and its window's cycles per iteration are the throughput (but in at most 1 % of the blocks without a
-//! trace: docs/plans/qa-r2.md, D1). `WUICA_DETAILS_FUZZ_SEED` and `WUICA_DETAILS_FUZZ_BLOCKS` change the seed and the number
+//! trace, see `issue_log_is_steady`). `WUICA_DETAILS_FUZZ_SEED` and `WUICA_DETAILS_FUZZ_BLOCKS` change the seed and the number
 //! of blocks (default 3000).
 mod fuzz;
 
@@ -180,8 +180,8 @@ pub fn invariants(r: &Response, d: &Details, simple_front_end: bool, notes: &mut
         if !simple_front_end && (table - s.issued).abs() > tol {
             return Err(format!("issued per iteration: log {} but the table {table} (tolerance {tol:.3})", s.issued));
         }
-        // the window is in the steady state: its cycles per iteration are the throughput (finding D1 of docs/plans/qa-r2.md: issue
-        // runs ahead of retirement until the reorder buffer or the scheduler is full, and a simulation of minCycles often ends
+        // the window is in the steady state: its cycles per iteration are the throughput (issue runs
+        // ahead of retirement until the reorder buffer or the scheduler is full, and a simulation of minCycles often ends
         // before; without a trace, a longer simulation gives the log). A note, counted by the caller: with a trace (the log is
         // that of the trace's cycles), or a block whose longer simulation would be too large or is not steady either.
         let cpi = issue.cycles as f64 / it;
@@ -201,7 +201,7 @@ fn sha256_hex() -> String {
     js[start..end].split('\'').skip(1).step_by(2).collect()
 }
 
-/// Finding D1 (docs/plans/qa-r2.md): the page's pointer-chasing example (mov rax, [rax]; dec rcx; jnz) is latency-bound, but
+/// The page's pointer-chasing example (mov rax, [rax]; dec rcx; jnz) is latency-bound, but
 /// the simulation of 500 cycles ends while issue still runs ahead of retirement (on ADL-P: 48 iterations issued in 16 cycles,
 /// "100 % issued"). The issue slots must be those of the steady state: cycles per iteration = the throughput, slots lost.
 #[test]
@@ -346,7 +346,7 @@ fn details_agree_with_the_response_on_random_blocks() {
     for (note, k) in &counts {
         println!("note: {k} × {note}");
     }
-    // the issue slots are of the steady state but in at most 1 % of the cases without a trace (before qa-r2: about 25 %)
+    // the issue slots are of the steady state but in at most 1 % of the cases without a trace (it was about 25 % once)
     let unsteady: usize = counts.iter().filter(|(k, _)| k.starts_with("not steady") && !k.contains("trace")).map(|(_, v)| v).sum();
     assert!(unsteady * 100 <= n, "{unsteady} of {n} cases without a trace have issue slots that are not of the steady state");
     for f in failures.iter().take(std::env::var("WUICA_DETAILS_FUZZ_SHOW").ok().map_or(40, |s| s.parse().unwrap())) {

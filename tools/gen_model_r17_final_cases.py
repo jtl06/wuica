@@ -12,8 +12,7 @@ configuration, with other options, and on the other CPUs).
 
 The cases use the configurations as they are: `set` is empty in CASES, and `against` switches one rule off (or gives it another value). Only
 wuica runs with `against`, so the reference does not need a switch. Rules without a parameter (section "without a parameter") only have
-boundary cases. twoSlotFusedMem, twoSlotOpCache, unsplitPairs and dispatchBranches are in wuica only and no configuration sets them:
-round17_parameters.rs has their tests."""
+boundary cases."""
 import json, os, random, signal, sys
 from multiprocessing import Pool
 

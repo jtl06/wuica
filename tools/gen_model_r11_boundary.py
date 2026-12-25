@@ -7,7 +7,7 @@ Usage: gen_model_r11_boundary.py UICA_DIR IN.jsonl OUT.jsonl.gz [JSON_EVERY]
 IN: one case per line with `arch` (or `base`), `set` (parameters and their JSON values), `options`, `hex`, and `file`, `variant`
 (names; also `mech`). The cases of the repository's file were chosen from the generated blocks of the review of model round 11
 (r11targ.py and lsdend.py on the reference machine, /data/projects/wuica-r11-review/targ): for each of a list of deliberate
-changes of the port (docs/PORTING.md, "Model round 11"), blocks on which the changed port differs from the reference.
+changes of the port (docs/PORTING.md, "Model rounds"), blocks on which the changed port differs from the reference.
 The output has the reference's TP and text (or its input error) and, for every JSON_EVERY-th case (default 24) whose block is at
 most 100 bytes, the -json output.
 """

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The reference's vectorDomain() for every instruction string of every instruction table, for the unit test of its port
-(`vector_domain` in crates/wuica-core/src/sim/prep.rs).
+(`vector_domain` in crates/wuica-core/src/sim/prep/classes.rs).
 
 Usage: export_vector_domains.py UICA_DIR OUT.txt.gz
 

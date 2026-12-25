@@ -226,13 +226,6 @@ pub struct UArchConfig {
     /// second value and it keeps the divider busy for the third (`divCarriedRemainder`)
     #[serde(rename = "divCarriedRemainder", default)]
     pub div_carried_remainder: Vec<(Vec<String>, i64, i64)>,
-    /// > 0: at most this many branches are dispatched in one cycle; an instruction and the branch fused with it are one
-    /// (`dispatchBranches`)
-    #[serde(rename = "dispatchBranches", default)]
-    pub dispatch_branches: i64,
-    /// the second issue slot of `twoSlotIndexedMem` and `twoSlotFusedMem` is also one in the op-cache entry (`twoSlotOpCache`)
-    #[serde(rename = "twoSlotOpCache", default)]
-    pub two_slot_op_cache: bool,
     /// `renameImmediateFolding`: additional latency for a shift or rotate that reads a register whose value was computed by the
     /// renamer (`foldedShiftDelay`; 0 in data exported before the field existed)
     #[serde(rename = "foldedShiftDelay", default)]
@@ -459,10 +452,6 @@ pub struct UArchConfig {
     /// read-modify-writes; and CMOVcc from memory (`twoSlotIndexedMem`)
     #[serde(rename = "twoSlotIndexedMem", default)]
     pub two_slot_indexed_mem: bool,
-    /// if true: `twoSlotIndexedMem` also holds for an instruction that reads memory (any address) and is fused with a branch
-    /// (`twoSlotFusedMem`)
-    #[serde(rename = "twoSlotFusedMem", default)]
-    pub two_slot_fused_mem: bool,
     /// if != 0: the entries of the load queue. A load takes one at issue and frees it `loadQueueHold` cycles after its micro-op was
     /// dispatched to a port (one more for an address that `complexAddressLoadDelay` delays); an issue group with more loads than
     /// free entries waits as a whole (`loadQueueSize`)
@@ -470,9 +459,6 @@ pub struct UArchConfig {
     pub load_queue_size: i64,
     #[serde(rename = "loadQueueHold", default)]
     pub load_queue_hold: i64,
-    /// if true: the two micro-ops of an instruction that has exactly two are issued in the same cycle (`unsplitPairs`)
-    #[serde(rename = "unsplitPairs", default)]
-    pub unsplit_pairs: bool,
     /// AMD: the ALU slots that widening multiplies and moves from vector to general-purpose registers lose (`extraUops`) coincide with those
     /// of the instructions that `microcodeDispatch` dispatches for more than one cycle: one multiply or move for each such cycle
     /// (`aluSlotMicrocodeCovers`)
@@ -791,8 +777,8 @@ pub(crate) mod tests {
     fn a_parameter_that_the_data_do_not_have_is_off() {
         let config = serde_json::to_value(config_with(json!({}))).unwrap();
         let first = json!({
-            "memOpsPerGroup": 0, "aguGroupPort": "", "twoSlotIndexedMem": false, "twoSlotFusedMem": false, "twoSlotOpCache": false,
-            "unsplitPairs": false, "loadQueueSize": 0, "loadQueueHold": 0, "microcodeDispatch": [], "dispatchBranches": 0,
+            "memOpsPerGroup": 0, "aguGroupPort": "", "twoSlotIndexedMem": false,
+            "loadQueueSize": 0, "loadQueueHold": 0, "microcodeDispatch": [],
             "divCarriedRemainder": [], "storeForwardAppend": false, "portRankWindow": 0, "portRankEliminated": false,
             "splitLoadAllocatesReg": false, "internalUopAllocatesReg": false, "loadBufferSize": null, "storeBufferSize": null,
             "gprReadPorts": 0, "wbFlags": false, "wbFirstResult": false, "wbNoLoopBranch": false, "loadBanks": 0,

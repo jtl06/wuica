@@ -50,7 +50,6 @@ REACH_PARAMS = [('vecRegFileSize', None), ('gprRegFileSize', None), ('vecRegFree
               ('storePairFoldedOffsets', False), ('preDecodeBlockSize', 16), ('DSBSets', None),
               # round 17, waves 2 and 3
               ('memOpsPerGroup', 0), ('aguGroupPort', ''), ('twoSlotIndexedMem', False), ('loadQueueSize', 0), ('loadQueueHold', 0),
-              ('twoSlotFusedMem', False), ('twoSlotOpCache', False), ('unsplitPairs', False), ('dispatchBranches', 0),
               ('microcodeDispatch', []), ('microcodeAlone', False), ('microcodeExtraCycles', []), ('microcodeAfterOddCycles', False),
               ('aluSlotMicrocodeCovers', False), ('dsbTakenBranchEndsCycle', False), ('lsdStackAndHigh8', False),
               ('divCarriedRemainder', []), ('intDividerPort', ''), ('intDividerPortCycles', 0), ('intDividerPortCyclesBySize', []),

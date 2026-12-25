@@ -6,7 +6,7 @@
 #
 #   TAG  the release tag it will be uploaded to (ci-data-v1, ci-data-v2, ...)
 #   SRC  a checkout that has data/, fixtures/generated/, assembler/dist/wuica_asm.wasm and mca/dist/wuica_mca.wasm (default: this repository)
-#   UICA_COMMIT (environment): the fork's model commit the data come from, for ci/data-asset.txt (default: read from docs/DESIGN.md)
+#   UICA_COMMIT (environment): the fork's model commit the data come from, for ci/data-asset.txt (default: the one in ci/data-asset.txt now)
 #
 # Contents: data/ (instruction tables, uarch.json), the four fixture files the suites read
 # (fixtures/generated/{,extra_}{instr,sim}_fixtures.jsonl.gz), the accuracy table of the accuracy gate
@@ -68,9 +68,9 @@ EOF
 )"
 
 if command -v sha256sum >/dev/null 2>&1; then sha() { sha256sum "$1" | cut -d' ' -f1; }; else sha() { shasum -a 256 "$1" | cut -d' ' -f1; }; fi
-# the commit of this repository the asset was made (and checked) with, and the uiCA commit the fixtures come from (docs/DESIGN.md)
+# the commit of this repository the asset was made (and checked) with, and the uiCA commit the fixtures come from
 commit="$(git -C "$root" rev-parse HEAD)"
-uica="${UICA_COMMIT:-$(tr '\n' ' ' < "$root/docs/DESIGN.md" | sed -n 's/.*branch `perf`, commit *`\([0-9a-f]*\)`.*/\1/p')}"
+uica="${UICA_COMMIT:-$(sed -n 's/^uica_commit=//p' "$root/ci/data-asset.txt")}"
 cat > "$root/ci/data-asset.txt" <<EOT
 # The data asset of the CI workflow (.github/workflows/ci.yml), written by ci/make-data-asset.sh. The workflow downloads
 # \`file\` from the release \`tag\`, checks \`sha256\` (of the .tar.xz), unpacks it and checks MANIFEST.txt inside.

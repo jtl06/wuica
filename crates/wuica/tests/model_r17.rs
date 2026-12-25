@@ -1,4 +1,4 @@
-//! The parameters of model round 17 (see docs/PORTING.md, "Model round 17"): loops that do not fit in ZEN3's op cache (`opCacheSets`,
+//! The parameters of model round 17 (see docs/PORTING.md, "Model rounds"): loops that do not fit in ZEN3's op cache (`opCacheSets`,
 //! `opCacheWays`, `opCacheFillEntries`, `decodeInstrs`, `decodeBytes`, `decodeLongInstrBytes`), and the cycles in which the stores of a
 //! loop leave the store queue (`storeCommitRule`). Two sets of cases that the reference ran, each in a new process, both made by
 //! `tools/gen_model_r17_cases.py`, which has a section per mechanism:

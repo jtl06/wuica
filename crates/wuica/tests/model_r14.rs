@@ -1,4 +1,4 @@
-//! The parameters of model round 14 (see docs/PORTING.md, "Model round 14"). Two sets of cases that the reference (the fork's
+//! The parameters of model round 14 (see docs/PORTING.md, "Model rounds"). Two sets of cases that the reference (the fork's
 //! `improve-r14`) ran with round-14 parameters set in a configuration, each in a new process, both made by
 //! `tools/gen_model_r14_cases.py`:
 //!

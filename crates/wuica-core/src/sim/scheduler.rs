@@ -1,8 +1,10 @@
 //! `Scheduler`: port assignment, dispatch, and the tracking of when uops become ready and finish.
+//!
+//! This file has the state, the cycle, the entry of new uops and the tracking of the dispatched and waiting ones. The rules are in files of
+//! their own: [`port_choice`] (the port of a new uop), [`bypass`] (when its inputs are ready), [`dispatch`] (which ready uops go), and
+//! [`holds`] (why a port took none, for the issue log).
 
-use super::renamer::same_line_folded_offsets;
-use super::prep::{domain_index, inf, pf, vc, vr, PortList, Prep, NONE, NO_WB, RES_DIV};
-use super::prep::{CL_AES, CL_FLOGIC, CL_FMUL, CL_IMUL, CL_INT};
+use super::prep::{pf, Prep, NONE, NO_WB};
 use super::queue_binding::{Bound, QueueBinding};
 use super::idx;
 use super::{crash, opt, FxHashMap, Sim, SimError, NO_PORT};
@@ -10,7 +12,10 @@ use crate::config::UArchConfig;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 
+mod bypass;
+mod dispatch;
 pub mod holds;
+mod port_choice;
 
 /// the rule of `addNewUops` for uops with more than one port
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,6 +56,15 @@ struct PortNames {
     rank_hex: [u8; 32],
 }
 
+/// one of the queues of ready uops
+#[derive(Clone, Copy)]
+enum ReadyQueue {
+    /// of a port (index)
+    Port(usize),
+    /// of the uops that wait for the divider, or for the integer divider (`intDividerPort`)
+    Divider,
+    IntDivider,
+}
 
 pub(crate) struct Scheduler {
     /// `len(self.uops)`
@@ -82,6 +96,9 @@ pub(crate) struct Scheduler {
     /// used as a tie-breaker on AMD CPUs
     port_last_assigned: Vec<i64>,
     n_ports_assigned: i64,
+    /// the possible ports (a mask) of the uops with several ports issued in this cycle (`PortAssignment::Icl`): with the number of these
+    /// uops, or one entry per uop with its issue slot (`portRankWindow`)
+    port_combinations_in_cur_cycle: Vec<(u32, usize)>,
     /// the mask of the load ports
     pub(crate) agu_mask: u32,
     /// `aguGroupPort`: the preferred load port, and the uops of the current issue group on each port
@@ -105,7 +122,6 @@ pub(crate) struct Scheduler {
     non_ready_uops_spare: Vec<u32>,
     pending_uops_spare: Vec<u32>,
     uops_dispatched_spare: Vec<u32>,
-    port_combinations_buf: Vec<(u32, usize)>,
     dispatched_sorted_buf: Vec<u32>,
     /// dispatched, but not finished uops (sorted)
     pending_uops: Vec<u32>,
@@ -360,7 +376,7 @@ impl Scheduler {
             non_ready_uops_spare: Vec::new(),
             pending_uops_spare: Vec::new(),
             uops_dispatched_spare: Vec::new(),
-            port_combinations_buf: Vec::new(),
+            port_combinations_in_cur_cycle: Vec::new(),
             dispatched_sorted_buf: Vec::new(),
             pending_uops: Vec::new(),
             pending_store_fence_uops: VecDeque::new(),
@@ -407,6 +423,33 @@ impl Scheduler {
             self.blocked_is_active[r] = true;
             self.blocked_active.push(r as u32);
         }
+    }
+
+    #[inline(always)]
+    fn ready_uops(&self, queue: ReadyQueue) -> &BinaryHeap<Reverse<u32>> {
+        match queue {
+            ReadyQueue::Port(port) => &self.ready_queue[port],
+            ReadyQueue::Divider => &self.ready_div_uops,
+            ReadyQueue::IntDivider => &self.ready_int_div_uops,
+        }
+    }
+
+    #[inline(always)]
+    fn ready_uops_mut(&mut self, queue: ReadyQueue) -> &mut BinaryHeap<Reverse<u32>> {
+        match queue {
+            ReadyQueue::Port(port) => &mut self.ready_queue[port],
+            ReadyQueue::Divider => &mut self.ready_div_uops,
+            ReadyQueue::IntDivider => &mut self.ready_int_div_uops,
+        }
+    }
+
+    /// the uops of a ready queue by age, in `wb_sorted_buf`
+    fn sort_ready_uops(&mut self, queue: ReadyQueue) {
+        let mut sorted = std::mem::take(&mut self.wb_sorted_buf);
+        sorted.clear();
+        sorted.extend(self.ready_uops(queue).iter().map(|&Reverse(u)| u));
+        sorted.sort_unstable();
+        self.wb_sorted_buf = sorted;
     }
 
     /// reserves space for about `n_uops` uops
@@ -497,38 +540,6 @@ impl<'a> Sim<'a> {
         self.prep.fp_scheduler_mask & 1 << port != 0
     }
 
-    /// `Scheduler.nGPRReads` (`gprReadPorts`): the general-purpose registers that the ready uop reads from the register file if it is
-    /// dispatched in this cycle
-    #[inline(never)]
-    fn n_gpr_reads(prep: &Prep, uop: &super::SUop, ren_lists: &[u32], ren_ops: &[super::RenamedOperand], clock: i64) -> i64 {
-        let prop = &prep.props[uop.prop as usize];
-        let (n, ren) = (uop.n_in as usize, uop.ren as usize);
-        let (keys, inputs) = (&prep.in_key_list[prop.in_keys.0 as usize..][..n], &ren_lists[ren..ren + n]);
-        let is_store_data = prop.has(pf::STORE_DATA);
-        let is_alu = !prop.has(pf::LOAD | pf::STORE_ADDR | pf::STORE_DATA);
-        // (memory and pseudo operands have KEY_NONE)
-        let is_gpr = |i: usize| prep.keys.info[keys[i].key as usize].is_gpr;
-        let mut reads = 0;
-        for i in 0..n {
-            // (the same renamed operand counts once)
-            let r = inputs[i];
-            if !is_gpr(i) || (0..i).any(|j| inputs[j] == r && is_gpr(j)) {
-                continue;
-            }
-            let op = &ren_ops[r as usize];
-            if op.uop != NONE {
-                // (the ready cycles of the inputs of a ready uop are known)
-                debug_assert!(op.ready != super::READY_UNSET);
-                // the value of a zero idiom, or one that becomes ready in this cycle (bypass)
-                if (op.ready < 0 && !is_store_data) || (is_alu && op.ready >= clock) {
-                    continue;
-                }
-            }
-            reads += 1;
-        }
-        reads
-    }
-
     /// the accounts (`vecStoreBudget`, `fmaUnitBudget`, `accessBudget`, `vecMemBudget`) get what `cycles` cycles give them
     fn accrue_budgets(&mut self, cycles: i64) {
         let (cfg, s) = (self.cfg, &mut self.sched);
@@ -546,338 +557,6 @@ impl<'a> Sim<'a> {
             for b in &mut s.budgets {
                 *b = (*b + cycles * cfg.vec_mem_budget).min(cfg.vec_mem_budget_cap);
             }
-        }
-    }
-
-    /// `Scheduler.dispatchUops`
-    fn dispatch_uops(&mut self, clock: i64) -> Result<(), SimError> {
-        let cfg = self.cfg;
-        // the applicable ports (a mask of port indices): those for which a uop is ready
-        let mut applicable = self.sched.ready_mask;
-        let (div, int_div) = (&self.sched.ready_div_uops, &self.sched.ready_int_div_uops);
-        for (queue, port) in [(div, self.sched.names.divider), (int_div, self.sched.names.int_divider)] {
-            if port != NO_PORT && !queue.is_empty() {
-                applicable |= 1 << port;
-            }
-        }
-        let (p2, p3, p4, p9) = (self.sched.names.p2, self.sched.names.p3, self.sched.names.p4, self.sched.names.p9);
-
-        if p4 != NO_PORT && p9 != NO_PORT && applicable >> p4 & applicable >> p9 & 1 != 0 {
-            let (p4, p9) = (p4 as usize, p9 as usize);
-            if let (Some(&Reverse(uop4)), Some(&Reverse(uop9))) = (self.sched.ready_queue[p4].peek(), self.sched.ready_queue[p9].peek()) {
-                // two stores can be executed in the same cycle if they access the same cache line
-                let sbe4 = self.uops[uop4 as usize].store_buffer_entry;
-                let sbe9 = self.uops[uop9 as usize].store_buffer_entry;
-                if sbe4 == NONE || sbe9 == NONE {
-                    // unreachable: only store-data uops can use ports 4 and 9 (tables), and every store-data uop has a store
-                    // buffer entry
-                    return Err(crash("AttributeError: 'NoneType' object has no attribute 'abstractAddress'"));
-                }
-                let addrs = &self.rn.addrs.values;
-                if let (Some(addr4), Some(addr9)) =
-                    (addrs[self.rn.sbes[sbe4 as usize].abstract_address as usize], addrs[self.rn.sbes[sbe9 as usize].abstract_address as usize])
-                {
-                    let different = if cfg.store_pair_folded_offsets {
-                        !same_line_folded_offsets(&addr4, &addr9)
-                    } else if addr4.0 != addr9.0 || addr4.1 != addr9.1 || addr4.2 != addr9.2 {
-                        true
-                    } else {
-                        // an address without a displacement (e.g. the stack slot of PUSH m) has displacement 0 (fork fix; upstream:
-                        // TypeError for None - None)
-                        (addr4.3.unwrap_or(0) - addr9.3.unwrap_or(0)).abs() >= 64
-                    };
-                    if different {
-                        if uop4 <= uop9 {
-                            applicable &= !(1 << p9);
-                        } else {
-                            applicable &= !(1 << p4);
-                        }
-                    }
-                }
-            }
-        }
-
-        if cfg.slow_256bit_mem_acc {
-            if p2 == NO_PORT || p3 == NO_PORT {
-                // unreachable: slow256BitMemAcc is only set for SNB and IVB, which have ports 2 and 3
-                return Err(crash("KeyError: '2'"));
-            }
-            let (p2, p3) = (p2 as usize, p3 as usize);
-            if let (Some(&Reverse(uop2)), Some(&Reverse(uop3))) = (self.sched.ready_queue[p2].peek(), self.sched.ready_queue[p3].peek()) {
-                let is_load = |u: u32| self.prep.props[self.uops[u as usize].prop as usize].has(pf::LOAD);
-                let m256 = |u: u32| self.prep.props[self.uops[u as usize].prop as usize].has(pf::M256);
-                if is_load(uop2) && is_load(uop3) && (m256(uop2) || m256(uop3)) {
-                    applicable &= !(1 << if uop2 < uop3 { p3 } else { p2 });
-                }
-            }
-        }
-
-        self.sched.held_by_pair = !applicable;
-        let divider_port = self.sched.names.divider as usize;
-        let int_divider_port = self.sched.names.int_divider as usize;
-        let mut uops_dispatched = std::mem::take(&mut self.sched.uops_dispatched_spare);
-        uops_dispatched.clear();
-        self.accrue_budgets(1);
-        let b128 = !cfg.vec_store_budget.is_empty();
-        let use_activity = self.prep.uses_activity;
-        // (none in most configurations)
-        let accounts = b128 || use_activity || self.prep.uses_budget;
-        let mut gpr_reads_left = cfg.gpr_read_ports;
-        // (gprReadPorts: not checked if the ports cannot use up the reads)
-        let count_reads = cfg.gpr_read_ports != 0 && applicable.count_ones() as i64 * self.prep.max_gpr_in > cfg.gpr_read_ports;
-        // vecMemBudget: loads and stores before the operations (which wait for what is left), each by the age of the oldest ready uop
-        let use_budget = self.prep.uses_budget;
-        let mut budgets = self.sched.budgets;
-        let mut port_order = [0u8; 32];
-        let mut n_visited = if use_budget { 0 } else { self.n_ports };
-        if use_budget {
-            let key = |p: u8| (self.prep.p015 >> p & 1, self.sched.ready_queue[p as usize].peek().map_or(0, |&Reverse(u)| u));
-            for p in set_bits(applicable).map(|p| p as u8) {
-                // (insertion sort of the few ports; stable)
-                let mut j = n_visited;
-                let k = key(p);
-                while j > 0 && key(port_order[j - 1]) > k {
-                    port_order[j] = port_order[j - 1];
-                    j -= 1;
-                }
-                port_order[j] = p;
-                n_visited += 1;
-            }
-        }
-        let mut not_visited = u32::MAX;
-        for i in 0..n_visited {
-            let port = if use_budget { port_order[i] as usize } else { self.sched.dispatch_order[i] as usize };
-            if applicable & not_visited == 0 {
-                break; // (no uop for the other ports)
-            }
-            if applicable & (1 << port) == 0 {
-                continue;
-            }
-            not_visited &= !(1 << port);
-            let s = &mut self.sched;
-            let mut use_div_queue = false;
-            if port == divider_port && s.blocked_resources[RES_DIV] == 0.0 {
-                if let Some(&Reverse(div)) = s.ready_div_uops.peek() {
-                    if s.ready_queue[port].peek().map_or(true, |&Reverse(u)| div < u) {
-                        use_div_queue = true;
-                    }
-                }
-            }
-            let mut use_int_div_queue = false;
-            if port == int_divider_port {
-                if clock < s.int_div_port_free {
-                    continue;
-                }
-                if clock >= s.int_div_free {
-                    if let Some(&Reverse(div)) = s.ready_int_div_uops.peek() {
-                        use_int_div_queue = s.ready_queue[port].peek().map_or(true, |&Reverse(u)| div < u);
-                    }
-                }
-            }
-            if s.ports_can_block && s.blocked_resources[1 + port] != 0.0 {
-                continue;
-            }
-            let queue = match (use_int_div_queue, use_div_queue) {
-                (true, _) => &mut s.ready_int_div_uops,
-                (_, true) => &mut s.ready_div_uops,
-                _ => &mut s.ready_queue[port],
-            };
-            let wb = s.wb_slot[port];
-            let (budget128, activity) = (s.budget128, s.activity);
-            // whether a uop does not have to wait for an account
-            let may = |u: u32| {
-                let prop = &self.prep.props[self.uops[u as usize].prop as usize];
-                // (fmaUnitBudget: a load or store takes from the account, but does not wait for it)
-                let fma_wait = || prop.activity[0] != 0 && activity[0] < prop.activity[0] && !prop.has(pf::LOAD | pf::STORE_DATA);
-                (!use_budget || prop.budget.waits_for.map_or(true, |a| budgets[a as usize] > 0))
-                    && !(b128 && prop.budget128.1 && budget128 <= 0)
-                    && !(use_activity && (fma_wait() || prop.activity[1] != 0 && activity[1] <= 0))
-            };
-            let Some(&Reverse(first)) = queue.peek() else { continue };
-            let uop = &self.uops[first as usize];
-            // accessBudget: no uop goes on the port of a load or store that waits
-            if use_activity && activity[1] <= 0 && self.prep.props[uop.prop as usize].activity[1] != 0 {
-                continue;
-            }
-            // gprReadPorts: the registers of the oldest ready uop count, whichever uop goes
-            if count_reads {
-                let n = Self::n_gpr_reads(&self.prep, uop, &self.ren_lists, &self.ren_ops, clock);
-                if n > gpr_reads_left {
-                    continue;
-                }
-                gpr_reads_left -= n;
-            }
-            let u = if wb == NONE {
-                if !accounts || may(first) {
-                    queue.pop();
-                    first
-                } else {
-                    // the oldest ready uop that does not wait for its account
-                    let Some(u) = queue.iter().map(|&Reverse(u)| u).filter(|&u| may(u)).min() else { continue };
-                    queue.retain(|&Reverse(x)| x != u);
-                    u
-                }
-            } else {
-                // wbConflictPorts: the oldest ready uop whose result cycle is free on this port
-                let sorted = &mut s.wb_sorted_buf;
-                sorted.clear();
-                let taken = &mut s.wb_taken[wb as usize];
-                let ring = taken.len() - 1;
-                let mut chosen = None;
-                let (mut u, mut k) = (first, 0);
-                loop {
-                    if !accounts || may(u) {
-                        let prop = &self.prep.props[self.uops[u as usize].prop as usize];
-                        let lat = if cfg.wb_gpr_only { prop.wb_gpr_lat } else { prop.wb_lat };
-                        let mut cls = if cfg.wb_fma_only && prop.has(pf::FMA) { 1 } else { 0 };
-                        if cfg.wb_lat_classes && cls == 0 && lat != NO_WB && lat > 1 {
-                            cls = 2;
-                        }
-                        let cycle = clock + if lat == NO_WB { 0 } else { lat };
-                        let entry = &mut taken[cycle as usize & ring];
-                        let m = if entry.0 == cycle { entry.1 } else { 0 };
-                        if lat == NO_WB || (if cfg.wb_fma_only { m & !(1u8 << cls) } else { m }) == 0 {
-                            chosen = Some(u);
-                            if lat != NO_WB {
-                                *entry = (cycle, m | 1u8 << cls);
-                            }
-                            break;
-                        }
-                        if let Some(max) = cfg.wb_max_overtakes {
-                            // no younger uop goes instead of one that has waited in more than this many cycles
-                            let n = s.wb_waits.entry(u).or_insert(0);
-                            *n += 1;
-                            if *n > max {
-                                break;
-                            }
-                        }
-                    }
-                    if k == 0 {
-                        // (the oldest uop is taken in most cycles)
-                        sorted.extend(queue.iter().map(|&Reverse(u)| u));
-                        sorted.sort_unstable();
-                    }
-                    k += 1;
-                    let Some(&next) = sorted.get(k) else { break };
-                    u = next;
-                }
-                let Some(u) = chosen else { continue };
-                if k == 0 {
-                    queue.pop();
-                } else {
-                    queue.retain(|&Reverse(x)| x != u);
-                }
-                if !s.wb_waits.is_empty() {
-                    s.wb_waits.remove(&u);
-                }
-                u
-            };
-            if !use_div_queue && !use_int_div_queue && queue.is_empty() {
-                s.ready_mask &= !(1 << port);
-            }
-
-            if use_activity {
-                let cost = self.prep.props[self.uops[u as usize].prop as usize].activity;
-                s.activity[0] -= cost[0];
-                s.activity[1] -= cost[1];
-            }
-            if b128 {
-                s.budget128 = (s.budget128 - self.prep.props[self.uops[u as usize].prop as usize].budget128.0).max(-cfg.vec_store_budget[7]);
-            }
-            if use_budget {
-                let cost = self.prep.props[self.uops[u as usize].prop as usize].budget.cost;
-                budgets[0] -= cost[0];
-                budgets[1] -= cost[1];
-            }
-
-            self.uops[u as usize].dispatched = clock;
-            s.n_uops -= 1;
-            // (the queue of the port that dispatches it: for a uop of the divider queue, the divider port)
-            if !s.queue_count.is_empty() {
-                let q = s.queue_of_port[port];
-                if q != NONE {
-                    s.queue_count[q as usize] -= 1;
-                }
-            }
-            let bound = self.uops[u as usize].actual_port as usize;
-            if s.fp_sched_of_port[bound] != NONE {
-                if !self.prep.props[self.uops[u as usize].prop as usize].no_fp_entry {
-                    s.fp_sched_count[s.fp_sched_of_port[bound] as usize] -= 1;
-                    s.fp_port_count[bound] -= 1;
-                }
-            } else if self.prep.fp_scheduler_mask & 1 << port != 0 {
-                s.n_fp_uops_in_scheduler -= 1;
-            }
-            // also added to pendingUops (in processPendingUops)
-            uops_dispatched.push(u);
-            let div_cycles = self.prep.props[self.uops[u as usize].prop as usize].div_cycles;
-            let int_div = self.prep.props[self.uops[u as usize].prop as usize].int_div;
-            if int_div != 0 {
-                s.int_div_free = clock + div_cycles;
-                s.int_div_port_free = clock + int_div;
-            } else if div_cycles != 0 {
-                s.blocked_resources[RES_DIV] += div_cycles as f64;
-                s.mark_blocked(RES_DIV);
-            }
-            if self.prep.props[self.uops[u as usize].prop as usize].dispatch_effects {
-                applicable &= !self.dispatch_effects(clock, u, port);
-            }
-        }
-
-        self.sched.budgets = budgets;
-
-        for i in 0..self.sched.uops_dispatched_in_prev_cycle.len() {
-            let u = self.sched.uops_dispatched_in_prev_cycle[i];
-            let port = self.uops[u as usize].actual_port;
-            if port == NO_PORT {
-                // unreachable: dispatched uops come from the ready queues, which only hold uops with a port
-                return Err(crash("KeyError: None (portUsage)"));
-            }
-            self.sched.port_usage[port as usize] -= 1;
-        }
-        if let Some(b) = &mut self.sched.binding {
-            b.end_dispatch(clock, self.sched.uops_dispatched_in_prev_cycle.iter().map(|&u| self.uops[u as usize].queue));
-        }
-        self.sched.uops_dispatched_spare = std::mem::replace(&mut self.sched.uops_dispatched_in_prev_cycle, uops_dispatched);
-        Ok(())
-    }
-
-    /// what a dispatched uop with `PropInfo::dispatch_effects` does to the ports and to the load queue; returns the ports (a mask) that take
-    /// no uop in the rest of the cycle
-    #[inline(never)]
-    fn dispatch_effects(&mut self, clock: i64, u: u32, port: usize) -> u32 {
-        let (cfg, s) = (self.cfg, &mut self.sched);
-        let uop = &self.uops[u as usize];
-        let prop = &self.prep.props[uop.prop as usize];
-        if cfg.load_queue_size != 0 && prop.has(pf::LOAD) {
-            let m = prop.mem_addr;
-            let delay = if m == NONE || !self.prep.mem_addrs[m as usize].is_complex() { 0 } else { cfg.complex_address_load_delay };
-            s.load_queue_free.push(Reverse(clock + cfg.load_queue_hold + delay));
-        }
-        if cfg.split_load_cycles != 0 && prop.has(pf::LOAD) {
-            if let Some(pattern) = &self.instrs[prop.instr as usize].split_load_pattern {
-                let rnd = self.insts[uop.instr_instance as usize].rnd;
-                if pattern[rnd.rem_euclid(pattern.len() as i64) as usize] {
-                    // a load that crosses a 64-byte line (see splitLoadCycles)
-                    s.blocked_resources[1 + port] = cfg.split_load_cycles as f64;
-                    s.mark_blocked(1 + port);
-                }
-            }
-        }
-        // (not for a shift that only gets flags later)
-        let is_gpr = |i: u32| self.prep.keys.info[self.prep.in_key_list[(prop.in_keys.0 + i) as usize].key as usize].is_gpr;
-        let gets_register_later = || (0..prop.in_keys.1.min(32)).any(|i| uop.folded_in >> i & 1 != 0 && is_gpr(i));
-        if cfg.folded_shift_port_cycles != 0 && uop.folded_in != 0 && prop.has(pf::FOLD_SHIFT) && gets_register_later() {
-            s.blocked_resources[1 + port] = cfg.folded_shift_port_cycles as f64;
-            s.mark_blocked(1 + port);
-        }
-        if cfg.slow_256bit_mem_acc && port == s.names.p4 as usize && prop.has(pf::M256) {
-            s.blocked_resources[1 + port] = 2.0;
-            s.mark_blocked(1 + port);
-        }
-        match &s.binding {
-            Some(b) if self.prep.ports[port] == b'd' => b.blocked_by_alu3(uop.prop),
-            _ => 0,
         }
     }
 
@@ -1112,9 +791,7 @@ impl<'a> Sim<'a> {
                 self.sched.port_usage_prev_cycle.copy_from_slice(&self.sched.port_usage);
             }
         }
-        // frozenset(possiblePorts) -> count
-        let mut port_combinations_in_cur_cycle = std::mem::take(&mut self.sched.port_combinations_buf);
-        port_combinations_in_cur_cycle.clear();
+        self.sched.port_combinations_in_cur_cycle.clear();
         self.sched.agu_in_group.fill(0);
         // the loop branches issued in this cycle (secondTakenBranchPort)
         let mut n_taken_branches = 0;
@@ -1134,7 +811,7 @@ impl<'a> Sim<'a> {
                 if !prop.has(pf::HAS_PORTS) || self.uops[u as usize].eliminated {
                     if self.cfg.port_rank_window != 0 && self.cfg.port_rank_eliminated && prop.port_mask != 0 {
                         // an eliminated move or a zero idiom takes no port, but counts for the rank of the uops behind it
-                        port_combinations_in_cur_cycle.push((prop.port_mask, issue_slot));
+                        self.sched.port_combinations_in_cur_cycle.push((prop.port_mask, issue_slot));
                     }
                     continue;
                 }
@@ -1177,8 +854,7 @@ impl<'a> Sim<'a> {
                     }
                     port
                 } else {
-                    let (mask, port_list, ports_start, n) = (prop.port_mask, prop.port_list, prop.ports_start as usize, prop.n_ports as usize);
-                    self.assign_port(issue_slot, mask, port_list, ports_start, n, &mut port_combinations_in_cur_cycle)?
+                    self.sched.assign_port(self.cfg, &self.prep, prop, issue_slot)?
                 };
 
                 self.uops[u as usize].actual_port = port as u8;
@@ -1216,7 +892,6 @@ impl<'a> Sim<'a> {
                 }
             }
         }
-        self.sched.port_combinations_buf = port_combinations_in_cur_cycle;
         Ok(())
     }
 
@@ -1284,176 +959,6 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// the port of a uop with more than one possible port (`mask`; in the order of `possiblePorts`:
-    /// `port_lists[ports_start .. ports_start + n]`)
-    fn assign_port(
-        &mut self,
-        issue_slot: usize,
-        mask: u32,
-        port_list: PortList,
-        ports_start: usize,
-        n: usize,
-        port_combinations_in_cur_cycle: &mut Vec<(u32, usize)>,
-    ) -> Result<usize, SimError> {
-        let s = &mut self.sched;
-        // alternates between two ports (which exist: they are the possible ports of the uop)
-        let alternate = |next: &mut u8, a: u8, b: u8| -> usize {
-            let p = *next;
-            *next = if p == a { b } else { a };
-            p as usize
-        };
-        match s.assignment {
-            PortAssignment::Amd => {
-                // least-loaded applicable port; ties are broken in favor of the port that was not used for the longest time
-                // (min returns the first of equal keys, in the order of possiblePorts)
-                let list = &self.prep.port_lists[ports_start..ports_start + n];
-                if s.agu_first != usize::MAX && mask & !s.agu_mask == 0 {
-                    // aguGroupPort
-                    let first = s.agu_first;
-                    let best = list.iter().map(|&p| p as usize).min_by_key(|&p| (s.agu_in_group[p], p != first, s.port_last_assigned[p]));
-                    let best = best.unwrap_or(list[0] as usize);
-                    s.agu_in_group[best] += 1;
-                    s.n_ports_assigned += 1;
-                    s.port_last_assigned[best] = s.n_ports_assigned;
-                    return Ok(best);
-                }
-                let mut best = list[0] as usize;
-                for &p in &list[1..] {
-                    let p = p as usize;
-                    if (s.port_usage[p], s.port_last_assigned[p]) < (s.port_usage[best], s.port_last_assigned[best]) {
-                        best = p;
-                    }
-                }
-                s.n_ports_assigned += 1;
-                s.port_last_assigned[best] = s.n_ports_assigned;
-                Ok(best)
-            }
-            PortAssignment::Icl => {
-                let window = self.cfg.port_rank_window;
-                let n_pc = if window != 0 {
-                    // (mask, issue slot) of the uops of the cycle; every slot before the window counts as a uop with the same ports
-                    let first = issue_slot.saturating_sub(window);
-                    let n = port_combinations_in_cur_cycle.iter().filter(|e| e.0 == mask && e.1 >= first && e.1 < issue_slot).count();
-                    port_combinations_in_cur_cycle.push((mask, issue_slot));
-                    first + n
-                } else {
-                    match port_combinations_in_cur_cycle.iter_mut().find(|e| e.0 == mask) {
-                        Some(e) => {
-                            e.1 += 1;
-                            e.1 - 1
-                        }
-                        None => {
-                            port_combinations_in_cur_cycle.push((mask, 1));
-                            0
-                        }
-                    }
-                };
-                let names = &s.names;
-                match port_list {
-                    PortList::P23 => return Ok(alternate(&mut s.next_p23_port, names.p2, names.p3)),
-                    PortList::P49 => return Ok(alternate(&mut s.next_p49_port, names.p4, names.p9)),
-                    PortList::P78 => return Ok(alternate(&mut s.next_p78_port, names.p7, names.p8)),
-                    _ => {}
-                }
-                // sorted((usage, -int(port, 16))): (usage, rank) are unique keys; insertion sort of the (few) ports
-                let mut sorted = [(0i64, 0u8, 0u8); 32];
-                let mut len = 0;
-                for p in set_bits(mask) {
-                    let k = (s.port_usage_prev_cycle[p], names.rank_neg_hex[p], p as u8);
-                    let mut i = len;
-                    while i > 0 && (sorted[i - 1].0, sorted[i - 1].1) > (k.0, k.1) {
-                        sorted[i] = sorted[i - 1];
-                        i -= 1;
-                    }
-                    sorted[i] = k;
-                    len += 1;
-                }
-                let min_port_usage = sorted[0].0;
-                // sortedPorts: the prefix with usage < min + 5
-                let n_sorted = sorted[..len].iter().take_while(|x| x.0 < min_port_usage + 5).count();
-                let i = if window != 0 {
-                    n_pc % n_sorted
-                } else if issue_slot == 4 {
-                    0
-                } else if issue_slot == 3 && n_pc == 0 && n_sorted > 1 {
-                    1
-                } else {
-                    n_pc % n_sorted
-                };
-                Ok(sorted[i].2 as usize)
-            }
-            PortAssignment::Eight => {
-                let names = &s.names;
-                // the applicable ports by (usage, -int(port, 16)); the keys are unique
-                let key = |p: usize| (s.port_usage_cur_cycle[p], names.rank_neg_hex[p]);
-                let min_excluding = |excluded: usize| -> Option<usize> {
-                    let mut m: Option<usize> = None;
-                    for p in set_bits(mask) {
-                        if p != excluded && m.map_or(true, |m| key(p) < key(m)) {
-                            m = Some(p);
-                        }
-                    }
-                    m
-                };
-                // port with minimum usage so far
-                let min_port = min_excluding(usize::MAX).unwrap();
-                if port_list == PortList::P23 {
-                    let (p2, p3) = (names.p2, names.p3);
-                    Ok(alternate(&mut s.next_p23_port, p2, p3))
-                } else if issue_slot % 2 == 0 {
-                    Ok(min_port)
-                } else {
-                    // port with second smallest usage so far
-                    let Some(min2_port) = min_excluding(min_port) else {
-                        // unreachable: no port combination in the tables repeats a port, so a uop with several ports has at
-                        // least two distinct ones
-                        return Err(crash("ValueError: min() arg is an empty sequence"));
-                    };
-                    Ok(if s.port_usage_cur_cycle[min2_port] >= s.port_usage_cur_cycle[min_port] + 3 { min_port } else { min2_port })
-                }
-            }
-            PortAssignment::Other => {
-                let names = &s.names;
-                // the applicable ports by (usage, int(port, 16)); the keys are unique
-                let key = |p: usize| (s.port_usage_cur_cycle[p], names.rank_hex[p]);
-                let mut min_port = usize::MAX;
-                let mut max_port = usize::MAX;
-                for p in set_bits(mask) {
-                    if min_port == usize::MAX || key(p) < key(min_port) {
-                        min_port = p;
-                    }
-                    if max_port == usize::MAX || key(p) > key(max_port) {
-                        max_port = p;
-                    }
-                }
-                let (max_usage, min_usage) = (s.port_usage_cur_cycle[max_port], s.port_usage_cur_cycle[min_port]);
-                if port_list == PortList::P23 {
-                    let (p2, p3) = (names.p2, names.p3);
-                    Ok(alternate(&mut s.next_p23_port, p2, p3))
-                } else if max_usage - min_usage >= 3 {
-                    Ok(min_port)
-                } else if port_list == PortList::P015 {
-                    let (p0, p1, p5) = (names.p0, names.p1, names.p5);
-                    let order: [u8; 4] = if min_port == p0 as usize {
-                        [p0, p5, p1, p0]
-                    } else if min_port == p1 as usize {
-                        [p1, p5, p0, p1]
-                    } else {
-                        [p5, p1, p0, p5]
-                    };
-                    // unreachable: only SNB and IVB (issue width 4) use this rule, and only register-merge uops (ports 1, 5)
-                    // are issued beyond the issue width
-                    let Some(&p) = order.get(issue_slot) else { return Err(crash("IndexError: list index out of range (issueSlot)")) };
-                    Ok(p as usize)
-                } else if issue_slot % 2 == 0 {
-                    Ok(min_port)
-                } else {
-                    Ok(max_port)
-                }
-            }
-        }
-    }
-
     /// `Scheduler.checkDependingUopsExecuted`: checks if the uop depends on a uop for which the finish time has not been determined
     /// yet; in this case, it is added to dependentUops for this uop; otherwise, it is added to nonReadyUops
     fn check_depending_uops_executed(&mut self, u: u32) {
@@ -1481,244 +986,6 @@ impl<'a> Sim<'a> {
             }
         }
         self.sched.non_ready_uops.push(u);
-    }
-
-    /// whether a uop may use port 0, and whether it is bound to port 0 or 1
-    fn port0_and_01(&self, u: u32) -> (bool, bool) {
-        let (mask, port) = (self.prep.props[self.uops[u as usize].prop as usize].port_mask, self.uops[u as usize].actual_port);
-        (mask & self.prep.p0_mask != 0, port != NO_PORT && self.prep.p01_mask & 1 << port != 0)
-    }
-
-    /// vecBypassCosts: the row ([`vr`]) of a uop
-    fn vec_row(&self, u: u32) -> u8 {
-        let prop = &self.prep.props[self.uops[u as usize].prop as usize];
-        let info = &self.prep.info[prop.instr as usize];
-        let row = info.vec_class.1;
-        if row == vr::NONE || prop.has(pf::LOAD) || prop.has(pf::STORE) || !prop.has(pf::HAS_PORTS) {
-            return vr::NONE;
-        }
-        match self.port0_and_01(u) {
-            // (a uop of the instruction that is not the arithmetic one is a shuffle)
-            (false, on01) => if on01 { vr::SHUFFLE1 } else { vr::PORT5 },
-            (true, on01) => if row == vr::PORT5 && on01 && info.vec_out { vr::PORT01 } else { row },
-        }
-    }
-
-    /// vecBypassCosts: the class ([`vc`]) of a renamed operand
-    fn vec_value_class(&self, ren_op: u32) -> u8 {
-        let u = self.ren_ops[ren_op as usize].uop;
-        if u == NONE {
-            return vc::LOAD;
-        }
-        let prop = &self.prep.props[self.uops[u as usize].prop as usize];
-        let class = self.prep.info[prop.instr as usize].vec_class.0;
-        if class == vc::LOAD || prop.has(pf::LOAD) {
-            vc::LOAD
-        } else if !prop.has(pf::HAS_PORTS) {
-            vc::ZERO
-        } else {
-            match (class, self.port0_and_01(u)) {
-                (vc::FMA, (false, _)) => vc::OTHER,
-                (vc::OTHER, (true, true)) => vc::INT,
-                _ => class,
-            }
-        }
-    }
-
-    /// `SUop::folded_in`: how much later the uop gets its input `i`
-    #[inline(never)]
-    fn folded_delay(&self, u: u32, i: u32) -> i64 {
-        let uop = &self.uops[u as usize];
-        if uop.folded_in & 1u32.checked_shl(i).unwrap_or(0) == 0 {
-            return 0;
-        }
-        let prop = &self.prep.props[uop.prop as usize];
-        let key = self.prep.in_key_list[(prop.in_keys.0 + i) as usize].key;
-        if !self.prep.keys.info[key as usize].is_gpr {
-            self.cfg.folded_flag_delay
-        } else if prop.has(pf::STORE_DATA) {
-            self.cfg.folded_store_data_delay
-        } else {
-            self.cfg.folded_shift_delay
-        }
-    }
-
-    /// `Scheduler.getReadyForDispatchCycle`
-    pub(super) fn get_ready_for_dispatch_cycle(&mut self, clock: i64, u: u32) -> Result<Option<i64>, SimError> {
-        let mut op_ready_cycle = -1;
-        if !self.prep.props[self.uops[u as usize].prop as usize].bypass {
-            // (most uops: no bypass delay can apply)
-            let (folded_in, ren_start) = (self.uops[u as usize].folded_in, self.uops[u as usize].ren);
-            for j in self.uops[u as usize].ren_in() {
-                let r = self.ren_lists[j as usize];
-                let Some(mut c) = self.get_ready_cycle(r) else { return Ok(None) };
-                if folded_in != 0 {
-                    c += self.folded_delay(u, j - ren_start);
-                }
-                op_ready_cycle = op_ready_cycle.max(c);
-            }
-            return self.after_issue(clock, u, op_ready_cycle);
-        }
-        // vecBypassCosts: the row of the uop, the largest cost so far, and the last value from memory
-        let costs = self.cfg.vec_bypass_costs.as_ref().map(|c| (c, self.vec_row(u))).filter(|c| c.1 != vr::NONE).map(|(c, row)| c[row as usize]);
-        let (mut bypass_cost, mut load_cycle) = (0, -1);
-        let mut cluster_input = 0;
-        // fastAddDelaysAllInputs: an input was written by a fast FP add/sub
-        let mut fast_add_input = false;
-        let folded_in = self.uops[u as usize].folded_in;
-        let ren_start = self.uops[u as usize].ren;
-        for j in self.uops[u as usize].ren_in() {
-            let r = self.ren_lists[j as usize];
-            match self.get_ready_cycle(r) {
-                None => return Ok(None),
-                Some(mut c) => {
-                    if self.cfg.sha_src_bypass_delay != 0 {
-                        // the second source of SHA1RNDS4 from another instruction (see shaSrcBypassDelay)
-                        let producer = self.ren_ops[r as usize].uop;
-                        let cons = &self.prep.props[self.uops[u as usize].prop as usize];
-                        if producer != NONE && self.prep.info[cons.instr as usize].has(inf::SHA1RNDS4) {
-                            let prod = &self.prep.props[self.uops[producer as usize].prop as usize];
-                            if !prod.has(pf::LOAD)
-                                && !self.prep.info[prod.instr as usize].has(inf::SHA1RNDS4)
-                                && cons.src_only_in & (1u32.checked_shl(j - ren_start).unwrap_or(0)) != 0
-                            {
-                                c += self.cfg.sha_src_bypass_delay;
-                            }
-                        }
-                    }
-                    if folded_in != 0 {
-                        c += self.folded_delay(u, j - ren_start);
-                    }
-                    if self.cfg.domain_bypass_delay != 0 {
-                        // an input from an instruction of another vector domain (see domainBypassDelay)
-                        let producer = self.ren_ops[r as usize].uop;
-                        let cons = &self.prep.props[self.uops[u as usize].prop as usize];
-                        if producer != NONE && !cons.has(pf::STORE_DATA) {
-                            let prod = &self.prep.props[self.uops[producer as usize].prop as usize];
-                            let dp = self.prep.info[prod.instr as usize].flags & inf::DOMAINS;
-                            let dc = self.prep.info[cons.instr as usize].flags & inf::DOMAINS;
-                            if !prod.has(pf::LOAD) && dp != 0 && dc != 0 && dp != dc {
-                                c += self.cfg.domain_bypass_delay;
-                            }
-                        }
-                    }
-                    if !self.cfg.domain_bypass_delay_map.is_empty() {
-                        // an input from an instruction of another vector domain, by the producer's mnemonic (see
-                        // domainBypassDelayMap)
-                        let producer = self.ren_ops[r as usize].uop;
-                        let cons = &self.prep.props[self.uops[u as usize].prop as usize];
-                        if producer != NONE && !cons.has(pf::STORE_DATA) {
-                            let prod = &self.prep.props[self.uops[producer as usize].prop as usize];
-                            let pi = &self.prep.info[prod.instr as usize];
-                            let dc = self.prep.info[cons.instr as usize].map_domain;
-                            if !prod.has(pf::LOAD) && pi.map_domain != 0 && dc != 0 && pi.map_domain != dc {
-                                c += pi.map_delay[domain_index(dc)];
-                            }
-                        }
-                    }
-                    if self.cfg.cluster_bypass_delay != 0 {
-                        // between the multipliers and the 1-cycle vector units (see clusterBypassDelay)
-                        let producer = self.ren_ops[r as usize].uop;
-                        let cons = &self.prep.props[self.uops[u as usize].prop as usize];
-                        if producer != NONE && !cons.has(pf::STORE_DATA) && !cons.has(pf::LOAD) {
-                            let prod = &self.prep.props[self.uops[producer as usize].prop as usize];
-                            let cp = self.prep.info[prod.instr as usize].cluster;
-                            let cc = self.prep.info[cons.instr as usize].cluster;
-                            let n = &self.sched.names;
-                            let on01 = |u: u32| [n.p0, n.p1].contains(&self.uops[u as usize].actual_port);
-                            if !prod.has(pf::LOAD) && match (cp, cc) {
-                                (CL_IMUL | CL_FMUL, CL_INT | CL_FLOGIC | CL_AES) => on01(u),
-                                (CL_INT, CL_FMUL) => true,
-                                (CL_FLOGIC, CL_FMUL) => on01(producer),
-                                _ => false,
-                            } {
-                                let n = if self.prep.info[cons.instr as usize].round { 2 } else { 1 };
-                                cluster_input = cluster_input.max(n * self.cfg.cluster_bypass_delay);
-                            }
-                        }
-                    }
-                    if self.cfg.aes_bypass_delay != 0 {
-                        // between an AES round and another vector instruction, in both directions (see aesBypassDelay)
-                        let producer = self.ren_ops[r as usize].uop;
-                        let cons = &self.prep.props[self.uops[u as usize].prop as usize];
-                        if producer != NONE && !cons.has(pf::STORE_DATA) {
-                            let prod = &self.prep.props[self.uops[producer as usize].prop as usize];
-                            let fp = self.prep.info[prod.instr as usize].flags;
-                            let fc = self.prep.info[cons.instr as usize].flags;
-                            if !prod.has(pf::LOAD) && fp & inf::VEC_OP != 0 && fc & inf::VEC_OP != 0 && (fp & inf::AES != 0) != (fc & inf::AES != 0) {
-                                c += self.cfg.aes_bypass_delay;
-                            }
-                        }
-                    }
-                    if let Some(delay) = self.cfg.fast_add_bypass_delay.filter(|&d| d != 0) {
-                        // the result of a fast FP add/sub read by an instruction that is not one (see fastAddBypassDelay)
-                        let producer = self.ren_ops[r as usize].uop;
-                        let cons = &self.prep.props[self.uops[u as usize].prop as usize];
-                        if producer != NONE && !cons.has(pf::STORE_DATA) {
-                            let prod = &self.prep.props[self.uops[producer as usize].prop as usize];
-                            // (the stack-synchronization uop before a fast add writes RSP)
-                            if !prod.has(pf::LOAD)
-                                && self.prep.info[prod.instr as usize].has(inf::FAST_ADD)
-                                && !self.prep.info[cons.instr as usize].has(inf::FAST_ADD)
-                                && !prod.has(pf::STACK_SYNC)
-                            {
-                                if self.cfg.fast_add_delays_all_inputs {
-                                    fast_add_input = true;
-                                } else {
-                                    c += delay;
-                                }
-                            }
-                        }
-                    }
-                    if let Some(costs) = &costs {
-                        let ii = self.prep.props[self.uops[u as usize].prop as usize].instr as usize;
-                        let zero_live_in = self.ren_ops[r as usize].uop == NONE && self.prep.info[ii].zero_live_in;
-                        let class = if zero_live_in { vc::ZERO } else { self.vec_value_class(r) };
-                        if class == vc::LOAD {
-                            load_cycle = load_cycle.max(c + costs[class as usize]);
-                            continue;
-                        }
-                        // (a general-purpose register has no bypass: neither the earlier value nor the cost)
-                        let first_key = self.prep.props[self.uops[u as usize].prop as usize].in_keys.0;
-                        let k = &self.prep.in_key_list[(first_key + j - ren_start) as usize];
-                        if k.is_pseudo || !self.prep.keys.info[k.key as usize].is_gpr {
-                            if class == vc::FMA || class == vc::AES {
-                                c -= 1;
-                            }
-                            bypass_cost = costs[class as usize].max(bypass_cost);
-                        }
-                    }
-                    if c > op_ready_cycle {
-                        op_ready_cycle = c;
-                    }
-                }
-            }
-        }
-        if let Some(costs) = &costs {
-            if self.uops[u as usize].old_dest != NONE {
-                bypass_cost = costs[self.vec_value_class(self.uops[u as usize].old_dest) as usize].max(bypass_cost);
-            }
-            op_ready_cycle = (op_ready_cycle + bypass_cost).max(load_cycle);
-        }
-        let fast_add_delay = if fast_add_input { self.cfg.fast_add_bypass_delay.unwrap_or(0) } else { 0 };
-        // (the larger of the two delays; fastAddBypassDelay may be negative)
-        op_ready_cycle += if cluster_input != 0 { cluster_input.max(fast_add_delay) } else { fast_add_delay };
-        self.after_issue(clock, u, op_ready_cycle)
-    }
-
-    /// the end of `Scheduler.getReadyForDispatchCycle`: the issue-to-dispatch delay
-    #[inline]
-    fn after_issue(&self, clock: i64, u: u32, op_ready_cycle: i64) -> Result<Option<i64>, SimError> {
-        // unreachable: uops reach checkUopReady only after addNewUops, which gets the uops issued in this cycle
-        let issued = opt(self.fused[self.uops[u as usize].fused_uop as usize].issued).ok_or_else(|| crash("TypeError: issued is None"))?;
-        let d = issued + self.cfg.issue_dispatch_delay;
-        let mut ready_cycle = op_ready_cycle;
-        if op_ready_cycle < d {
-            ready_cycle = d;
-        } else if op_ready_cycle == d || op_ready_cycle == d + 1 {
-            ready_cycle = op_ready_cycle + 1;
-        }
-        Ok(Some(ready_cycle.max(clock + 1)))
     }
 }
 

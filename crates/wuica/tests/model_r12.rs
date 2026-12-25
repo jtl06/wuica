@@ -1,4 +1,4 @@
-//! The parameters of model round 12, one at a time (see docs/PORTING.md, "Model round 12"). Two sets of cases that the reference
+//! The parameters of model round 12, one at a time (see docs/PORTING.md, "Model rounds"). Two sets of cases that the reference
 //! (the fork's `improve-r12`) ran with round-12 parameters set in a configuration, each in a new process, both made by
 //! `tools/gen_model_r12_cases.py`:
 //!

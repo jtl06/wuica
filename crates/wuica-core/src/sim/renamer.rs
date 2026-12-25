@@ -844,7 +844,7 @@ impl<'a> Sim<'a> {
     fn group_is_full(&self, lam: u32, n_slots: i64, n_mem_ops: i64) -> bool {
         let l = &self.lams[lam as usize];
         let n = l.counts.mem_ops as i64;
-        let slots = (l.n_fused_uops as i64 + l.counts.extra_slots as i64).max(if l.counts.pair { 2 } else { 0 });
+        let slots = l.n_fused_uops as i64 + l.counts.extra_slots as i64;
         n_slots + slots > self.cfg.issue_width || (n != 0 && n_mem_ops != 0 && n_mem_ops + n > self.cfg.mem_ops_per_group)
     }
 
@@ -904,18 +904,57 @@ impl<'a> Sim<'a> {
         n_loads
     }
 
-    /// `Renamer.cycle`: writes the fused uops that are issued in this cycle to `renamer_uops` (which must be empty)
+    /// `Renamer.cycle`: writes the fused uops that are issued in this cycle to `renamer_uops` (which must be empty). In order: take
+    /// uops from the IDQ as long as they fit; decide which moves are eliminated; rename every uop; count the move-elimination slots.
     pub(crate) fn renamer_cycle(&mut self, renamer_uops: &mut Vec<u32>) -> Result<(), SimError> {
+        debug_assert!(renamer_uops.is_empty());
+        self.rn.renamer_active_cycle += 1;
+
+        self.take_issue_group(renamer_uops);
+
+        if self.rn.microcode_cycles > 0 {
+            self.rn.microcode_cycles -= 1;
+        } else if !renamer_uops.is_empty() {
+            self.rn.microcode_slots = 0;
+        }
+
+        let (n_gpr_move_elim, n_simd_move_elim) = self.eliminate_moves(renamer_uops)?;
+        if n_gpr_move_elim == 0 && !self.cfg.move_elimination_gpr_all_aliases_must_be_overwritten {
+            self.rn.multi_use_gpr_dict.retain(|e| e.1.len() > 1);
+        }
+        if n_simd_move_elim == 0 {
+            self.rn.multi_use_simd_dict.retain(|e| e.1.len() > 1);
+        }
+
+        for &fused in renamer_uops.iter() {
+            for u in self.fused[fused as usize].unfused_uops() {
+                self.rename_uop(u)?;
+            }
+        }
+
+        self.rn.n_gpr_move_elim_in_cycle.push(n_gpr_move_elim);
+        self.rn.n_simd_move_elim_in_cycle.push(n_simd_move_elim);
+
+        self.rn.multi_use_gpr_dict.retain(|e| !e.1.is_empty());
+        let n = self.rn.multi_use_gpr_dict.len() as i64;
+        self.rn.multi_use_gpr_dict_use_in_cycle.push(n);
+
+        self.rn.multi_use_simd_dict.retain(|e| !e.1.is_empty());
+        let n = self.rn.multi_use_simd_dict.len() as i64;
+        self.rn.multi_use_simd_dict_use_in_cycle.push(n);
+
+        Ok(())
+    }
+
+    /// The first loop of `Renamer.cycle`: moves uops from the IDQ to `renamer_uops` until one of them has to wait for the next cycle.
+    /// Each `break` is a reason to wait.
+    #[inline]
+    fn take_issue_group(&mut self, renamer_uops: &mut Vec<u32>) {
         let cfg = self.cfg;
         let mut n_unlaminated: i64 = 0;
-        self.rn.renamer_active_cycle += 1;
-        let active_cycle = self.rn.renamer_active_cycle;
-
-        debug_assert!(renamer_uops.is_empty());
         let mut n_mem_ops = 0; // memOpsPerGroup
         let mut n_extra_slots = self.rn.microcode_slots; // twoSlotIndexedMem, microcodeDispatch
         let mut microcoded = false;
-        let mut n_branches = 0;
         // the entries of the IDQ that are issued in this cycle (without merge uops)
         let mut n_entries: i64 = 0;
         self.sched.dispatch_slots.clear();
@@ -924,33 +963,11 @@ impl<'a> Sim<'a> {
             let prop = &self.prep.props[self.uops[first_unfused_uop as usize].prop as usize];
             let (flags, ii) = (prop.flags, prop.instr as usize);
             if flags & pf::FIRST_MERGE != 0 {
-                let (first_merge_prop, n_merge_props) = (self.prep.info[ii].first_merge_prop, self.prep.info[ii].n_merge_props);
                 if !renamer_uops.is_empty() {
                     break;
                 }
                 if self.rn.last_reg_merge_issued != first_unfused_uop {
-                    let inst = self.uops[first_unfused_uop as usize].instr_instance;
-                    for merge_prop in first_merge_prop..first_merge_prop + n_merge_props {
-                        let u = self.new_uop(merge_prop, inst);
-                        let merge_lam = idx(self.lams.len());
-                        let merge_uop = idx(self.fused.len());
-                        let holds = self.prep.fused_holds(&self.uops[u as usize..u as usize + 1]);
-                        self.fused.push(SFused { first_uop: u, n_uops: 1, laminated_uop: merge_lam, issued: UNSET, retired: UNSET, retire_idx: UNSET, holds });
-                        self.uops[u as usize].fused_uop = merge_uop;
-                        self.sched.dispatch_slots.push(renamer_uops.len() as u8);
-                        renamer_uops.push(merge_uop);
-                        self.lams.push(SLam {
-                            first_fused_uop: merge_uop,
-                            n_fused_uops: 1,
-                            first_uop: u,
-                            n_uops: 1,
-                            added_to_idq: UNSET,
-                            uop_source: None,
-                            counts: LamCounts::default(), // (it never waits in the IDQ)
-                        });
-                        self.reg_merge_uops.push((inst, merge_lam));
-                    }
-                    self.rn.last_reg_merge_issued = first_unfused_uop;
+                    self.issue_merge_uops(first_unfused_uop, ii, renamer_uops);
                     break;
                 }
             }
@@ -981,15 +998,6 @@ impl<'a> Sim<'a> {
                 break;
             }
             let first_slot = renamer_uops.len() + n_extra_slots as usize; // (its own extra slots come after it)
-            if cfg.dispatch_branches > 0
-                && flags & pf::FIRST != 0
-                && (self.instrs[ii].is_branch_instr || self.instrs[ii].macro_fused_with_next_instr)
-            {
-                if n_branches == cfg.dispatch_branches {
-                    break;
-                }
-                n_branches += 1;
-            }
             n_extra_slots += self.lams[lam as usize].counts.extra_slots as i64;
             n_mem_ops += self.lams[lam as usize].counts.mem_ops as i64;
             if fused_uops.len() > 1 {
@@ -1006,93 +1014,92 @@ impl<'a> Sim<'a> {
             renamer_uops.extend(fused_uops);
             self.idq.pop_front();
         }
+    }
 
-        if self.rn.microcode_cycles > 0 {
-            self.rn.microcode_cycles -= 1;
-        } else if !renamer_uops.is_empty() {
-            self.rn.microcode_slots = 0;
+    /// Issues the register-merge uops of an instruction, in a cycle of their own before it. `first_uop`: the first uop of the
+    /// instruction `ii`
+    fn issue_merge_uops(&mut self, first_uop: u32, ii: usize, renamer_uops: &mut Vec<u32>) {
+        let (first_merge_prop, n_merge_props) = (self.prep.info[ii].first_merge_prop, self.prep.info[ii].n_merge_props);
+        let inst = self.uops[first_uop as usize].instr_instance;
+        for merge_prop in first_merge_prop..first_merge_prop + n_merge_props {
+            let u = self.new_uop(merge_prop, inst);
+            let merge_lam = idx(self.lams.len());
+            let merge_uop = idx(self.fused.len());
+            let holds = self.prep.fused_holds(&self.uops[u as usize..u as usize + 1]);
+            self.fused.push(SFused { first_uop: u, n_uops: 1, laminated_uop: merge_lam, issued: UNSET, retired: UNSET, retire_idx: UNSET, holds });
+            self.uops[u as usize].fused_uop = merge_uop;
+            self.sched.dispatch_slots.push(renamer_uops.len() as u8);
+            renamer_uops.push(merge_uop);
+            self.lams.push(SLam {
+                first_fused_uop: merge_uop,
+                n_fused_uops: 1,
+                first_uop: u,
+                n_uops: 1,
+                added_to_idq: UNSET,
+                uop_source: None,
+                counts: LamCounts::default(), // (it never waits in the IDQ)
+            });
+            self.reg_merge_uops.push((inst, merge_lam));
         }
+        self.rn.last_reg_merge_issued = first_uop;
+    }
 
+    /// Marks the moves of the issue group that are eliminated, as long as move-elimination slots are free. Returns how many moves
+    /// between general-purpose and between vector registers there are.
+    #[inline]
+    fn eliminate_moves(&mut self, renamer_uops: &[u32]) -> Result<(i64, i64), SimError> {
+        let cfg = self.cfg;
         let mut n_gpr_move_elim: i64 = 0;
         let mut n_simd_move_elim: i64 = 0;
-        let pipeline_length = cfg.move_elimination_pipeline_length;
-
+        if !self.prep.any_elim_candidate {
+            return Ok((0, 0));
+        }
         let blocked_slots = &cfg.move_elim_blocked_slots;
-        let candidates = if self.prep.any_elim_candidate { &renamer_uops[..] } else { &[] };
-        for (slot, &fused) in candidates.iter().enumerate() {
+        for (slot, &fused) in renamer_uops.iter().enumerate() {
             if !blocked_slots.is_empty() && blocked_slots.contains(&(slot as i64)) {
                 continue; // moveElimBlockedSlots
             }
             for u in self.fused[fused as usize].unfused_uops() {
                 let prop = &self.prep.props[self.uops[u as usize].prop as usize];
-                let ii = prop.instr as usize;
-                if prop.has(pf::ELIM_CANDIDATE) {
-                    let Some(canonical_inp_reg) = self.prep.info[ii].in_reg0 else {
-                        // unreachable: mayBeEliminated requires one input register operand, which is kept for such instructions
-                        return Err(crash("IndexError: list index out of range (inputRegOperands)"));
-                    };
-                    let key_info = &self.prep.keys.info[canonical_inp_reg as usize];
-                    if key_info.is_gpr {
-                        let n_possible = match &cfg.move_elimination_gpr_slots {
-                            Slots::Unlimited(_) => 1,
-                            Slots::Limited(slots) => {
-                                slots
-                                    - n_gpr_move_elim
-                                    - (1..pipeline_length).map(|i| self.rn.n_gpr_move_elim_in_cycle.get_or_0(active_cycle - i)).sum::<i64>()
-                                    - self.rn.multi_use_gpr_dict_use_in_cycle.get_or_0(active_cycle - pipeline_length)
-                            }
-                        };
-                        if n_possible > 0 {
-                            self.uops[u as usize].eliminated = true;
-                            n_gpr_move_elim += 1;
-                        }
-                    } else if key_info.has_mm {
-                        let n_possible = match &cfg.move_elimination_simd_slots {
-                            Slots::Unlimited(_) => 1,
-                            Slots::Limited(slots) => {
-                                slots
-                                    - n_simd_move_elim
-                                    - (1..pipeline_length).map(|i| self.rn.n_simd_move_elim_in_cycle.get_or_0(active_cycle - i)).sum::<i64>()
-                                    - self.rn.multi_use_simd_dict_use_in_cycle.get_or_0(active_cycle - pipeline_length)
-                            }
-                        };
-                        if n_possible > 0 {
-                            self.uops[u as usize].eliminated = true;
-                            n_simd_move_elim += 1;
-                        }
+                if !prop.has(pf::ELIM_CANDIDATE) {
+                    continue;
+                }
+                let Some(canonical_inp_reg) = self.prep.info[prop.instr as usize].in_reg0 else {
+                    // unreachable: mayBeEliminated requires one input register operand, which is kept for such instructions
+                    return Err(crash("IndexError: list index out of range (inputRegOperands)"));
+                };
+                let key_info = &self.prep.keys.info[canonical_inp_reg as usize];
+                let rn = &self.rn;
+                let (slots, n_eliminated, in_cycle, in_use) = if key_info.is_gpr {
+                    let used = (&rn.n_gpr_move_elim_in_cycle, &rn.multi_use_gpr_dict_use_in_cycle);
+                    (&cfg.move_elimination_gpr_slots, &mut n_gpr_move_elim, used.0, used.1)
+                } else if key_info.has_mm {
+                    let used = (&rn.n_simd_move_elim_in_cycle, &rn.multi_use_simd_dict_use_in_cycle);
+                    (&cfg.move_elimination_simd_slots, &mut n_simd_move_elim, used.0, used.1)
+                } else {
+                    continue;
+                };
+                let n_possible = match slots {
+                    Slots::Unlimited(_) => 1,
+                    Slots::Limited(slots) => {
+                        // the slots of the last cycles are not free again yet: those taken since then, and those in use before
+                        let (cycle, length) = (rn.renamer_active_cycle, cfg.move_elimination_pipeline_length);
+                        let taken = (1..length).map(|i| in_cycle.get_or_0(cycle - i)).sum::<i64>();
+                        slots - *n_eliminated - taken - in_use.get_or_0(cycle - length)
                     }
+                };
+                if n_possible > 0 {
+                    *n_eliminated += 1;
+                    self.uops[u as usize].eliminated = true;
                 }
             }
         }
-
-        if n_gpr_move_elim == 0 && !cfg.move_elimination_gpr_all_aliases_must_be_overwritten {
-            self.rn.multi_use_gpr_dict.retain(|e| e.1.len() > 1);
-        }
-        if n_simd_move_elim == 0 {
-            self.rn.multi_use_simd_dict.retain(|e| e.1.len() > 1);
-        }
-
-        for &fused in renamer_uops.iter() {
-            for u in self.fused[fused as usize].unfused_uops() {
-                self.rename_uop(u)?;
-            }
-        }
-
-        self.rn.n_gpr_move_elim_in_cycle.push(n_gpr_move_elim);
-        self.rn.n_simd_move_elim_in_cycle.push(n_simd_move_elim);
-
-        self.rn.multi_use_gpr_dict.retain(|e| !e.1.is_empty());
-        let n = self.rn.multi_use_gpr_dict.len() as i64;
-        self.rn.multi_use_gpr_dict_use_in_cycle.push(n);
-
-        self.rn.multi_use_simd_dict.retain(|e| !e.1.is_empty());
-        let n = self.rn.multi_use_simd_dict.len() as i64;
-        self.rn.multi_use_simd_dict_use_in_cycle.push(n);
-
-        Ok(())
+        Ok((n_gpr_move_elim, n_simd_move_elim))
     }
 
-    /// the body of the second loop over the uops in `Renamer.cycle`
+    /// The body of the second loop over the uops in `Renamer.cycle`: what the uop reads and writes gets its renamed operands, and a
+    /// load finds its store. There are four kinds of uops: an eliminated move, a uop that is executed, XCHG without a uop, and other
+    /// instructions that the renamer does by itself.
     fn rename_uop(&mut self, u: u32) -> Result<(), SimError> {
         let cfg = self.cfg;
         let prop_id = self.uops[u as usize].prop as usize;
@@ -1107,371 +1114,453 @@ impl<'a> Sim<'a> {
             }
         }
         if self.uops[u as usize].eliminated {
-            let info = &self.prep.info[ii];
-            let is_32bit_move = info.has(inf::OUT_REG0_IS_32);
-            // unreachable: mayBeEliminated requires one input register operand, which is kept for such instructions
-            let canonical_inp_reg = info.in_reg0.ok_or_else(|| crash("IndexError: list index out of range (inputRegOperands)"))?;
-            if info.out_regs.1 == 0 {
-                // unreachable: mayBeEliminated requires one output register operand
-                return Err(crash("IndexError: list index out of range (outputRegOperands)"));
-            }
-            let canonical_out_reg = self.prep.out_reg_list[info.out_regs.0 as usize].0;
-            let is_gpr = self.prep.keys.info[canonical_inp_reg as usize].is_gpr;
-
-            let entry = self.rename_dict_setdefault(canonical_inp_reg);
-            dict_set(
-                &mut self.rn.cur_instr_rnd_rename_dict,
-                canonical_out_reg,
-                RenameDictEntry { renamed_op: entry.renamed_op, renamed_by_elim_32bit_move: is_32bit_move },
-            );
-            if let Some(w) = self.rn.folded_width[canonical_inp_reg as usize] {
-                dict_set(&mut self.rn.cur_instr_folded_width, canonical_out_reg, w);
-            }
-            let cur_multi_use_dict = if is_gpr { &mut self.rn.multi_use_gpr_dict } else { &mut self.rn.multi_use_simd_dict };
-            let pos = match cur_multi_use_dict.iter().position(|e| e.0 == entry.renamed_op) {
-                Some(p) => p,
-                None => {
-                    cur_multi_use_dict.push((entry.renamed_op, SmallKeys::default()));
-                    cur_multi_use_dict.len() - 1
-                }
-            };
-            for k in [canonical_inp_reg, canonical_out_reg] {
-                if !cur_multi_use_dict[pos].1.as_slice().contains(&k) {
-                    cur_multi_use_dict[pos].1.push(k);
-                }
-            }
-            self.set_abstract_value_for_cur_instr(canonical_out_reg, ii);
+            self.rename_eliminated_move(ii)?;
         } else if prop_flags & pf::RENAMED != 0 {
-            let (is_store_addr, is_store_data, is_load, mem_addr_id) =
-                (prop_flags & pf::STORE_ADDR != 0, prop_flags & pf::STORE_DATA != 0, prop_flags & pf::LOAD != 0, self.prep.props[prop_id].mem_addr);
-            let mem_addr = self.prep.mem_addr(mem_addr_id).copied();
-            let instr_mem_width = self.prep.info[ii].mem_width;
-            if is_store_addr {
-                let key = self.get_store_buffer_key(mem_addr_id, mem_addr.as_ref());
-                let sbe_id = idx(self.rn.sbes.len());
-                let mut sbe = StoreBufferEntry {
-                    abstract_address: key,
-                    uops: SmallU32List::default(),
-                    address_ready_cycle: None,
-                    data_ready_cycle: None,
-                    written: UNSET,
-                    waiting_loads: 0,
-                    replaced: NONE,
-                    buffer_entry: NONE,
-                    width: instr_mem_width,
-                    renamable: true,
-                    folded: false,
-                    vector: self.prep.info[ii].has(inf::VEC_OP),
-                    seq: 0,
-                };
-                self.rn.cur_store_buffer_entry = sbe_id;
-                self.rn.addrs.sbe[key as usize] = sbe_id;
-                let search_behind =
-                    cfg.store_forward_partial_delay.is_some() || cfg.store_forward_hidden_stores || cfg.store_write_buffer.is_some();
-                if let (true, Some(m)) = (search_behind, &mem_addr) {
-                    self.for_stores_from(prop_id, mem_addr_id, m, 0, 1, |e, _| sbe.replaced = e);
-                    if cfg.store_write_buffer.is_some() {
-                        // (this store wrote all bytes of the narrower ones)
-                        while sbe.replaced != NONE && self.store_bytes(sbe.replaced) <= instr_mem_width.unwrap_or(0) / 8 {
-                            sbe.replaced = self.rn.sbes[sbe.replaced as usize].replaced;
-                        }
-                    }
-                }
-                if prop_flags & pf::TRACKED != 0 {
-                    self.track_store(prop_id, sbe_id);
-                }
-                if cfg.store_forward_overlap || prop_flags & pf::TRACKED != 0 {
-                    // (an address: `key is not None`)
-                    if let Some(k) = self.rn.addrs.values[key as usize] {
-                        self.rn.store_seq += 1;
-                        sbe.seq = self.rn.store_seq;
-                        if cfg.store_forward_overlap {
-                            self.rn.stores_by_base.insert(&k, sbe_id);
-                        }
-                    }
-                }
-                // recordStore
-                if self.rn.abs_val_gen.load_value_numbering {
-                    let info = &self.prep.info[ii];
-                    match (info.mov_store_width, info.in_reg0) {
-                        (Some(width), Some(in_reg0)) => {
-                            let v = self.rn.abs_val_gen.get_abstract_value_for_reg(in_reg0);
-                            self.rn.addrs.mem_value[key as usize] = Some((width, v));
-                        }
-                        _ => {
-                            self.rn.addrs.mem_value[key as usize] = None;
-                        }
-                    }
-                }
-                if let Some(widths) = cfg.mem_renaming_widths.as_ref().filter(|w| !w.is_empty()) {
-                    if !self.prep.info[ii].renamable_store_width.is_some_and(|w| widths.iter().any(|&x| x as i64 == w)) {
-                        sbe.renamable = false;
-                    }
-                }
-                if cfg.mem_renaming_not_from_vector && sbe.vector {
-                    sbe.renamable = false;
-                }
-                if cfg.mem_renaming_folded_only_mov {
-                    // (in_reg0: the register that a MOV or PUSH stores)
-                    let info = &self.prep.info[ii];
-                    sbe.folded = info.stores_plain && info.in_reg0.is_some_and(|k| self.rn.folded_width[k as usize].is_some());
-                }
-                if cfg.mem_renaming_folded_check {
-                    if let Some(width) = sbe.width.filter(|&w| w != 0) {
-                        let (s, n) = self.prep.info[ii].in_regs;
-                        if self.prep.in_reg_list[s as usize..(s + n) as usize].iter().any(|&k| self.rn.folded_width[k as usize].unwrap_or(0) > width) {
-                            sbe.renamable = false;
-                        }
-                    }
-                }
-                self.rn.sbes.push(sbe);
-            }
-            if is_store_addr || is_store_data {
-                let sbe = self.rn.cur_store_buffer_entry;
-                if sbe == NONE {
-                    // unreachable: the store-address uop of an instruction precedes its store-data uops and is never eliminated
-                    // (eliminable moves have one non-memory uop in the tables)
-                    return Err(crash("AttributeError: 'NoneType' object has no attribute 'uops'"));
-                }
-                self.uops[u as usize].store_buffer_entry = sbe;
-                self.rn.sbes[sbe as usize].uops.push(u);
-            }
-            // a load uop without an address (the port data of an instruction without a memory input operand has a load port, e.g.
-            // PCMPESTRI with register operands on SNB/IVB, OUT, INS) reads no store and gets no fast pointer chasing (fork fix; upstream:
-            // AttributeError)
-            if let (true, Some(mem_addr)) = (is_load, mem_addr) {
-                let base_entry = mem_addr.base.and_then(|k| self.rn.rename_dict[k as usize]);
-                let instr_of = |sim: &Sim, e: Option<RenameDictEntry>| -> Option<usize> {
-                    let uop = sim.ren_ops[e?.renamed_op as usize].uop;
-                    if uop == NONE {
-                        None
-                    } else {
-                        Some(sim.prep.props[sim.uops[uop as usize].prop as usize].instr as usize)
-                    }
-                };
-                let base_instr = instr_of(self, base_entry);
-                let index_entry = mem_addr.index.and_then(|k| self.rn.rename_dict[k as usize]);
-                let index_instr = instr_of(self, index_entry);
-                // latReducedDueToFastPtrChasing
-                let lat_reduced = cfg.fast_pointer_chasing
-                    && (0..2048).contains(&mem_addr.disp.unwrap_or(0))
-                    && !base_entry.is_some_and(|e| e.renamed_by_elim_32bit_move)
-                    && base_instr.is_some_and(|i| self.prep.info[i].has(inf::FAST_PTR_CHASING_SOURCE))
-                    && (mem_addr.index.is_none() || index_instr.is_some_and(|i| self.prep.info[i].has(inf::NO_UOPS)));
-                let (mut sbe, mut overlap_offset, renaming_allowed) = if prop_flags & pf::TRACKED == 0 {
-                    let (sbe, offset) = self.find_store_by_operands(mem_addr_id, &mem_addr);
-                    (sbe, offset, true)
-                } else {
-                    self.find_store(prop_id, mem_addr_id, &mem_addr)
-                };
-                let mut inner = if cfg.store_forward_fail_commit.is_some() || cfg.store_write_buffer.is_some() {
-                    self.find_store_inside(prop_id, mem_addr_id, &mem_addr, instr_mem_width)
-                } else {
-                    NONE
-                };
-                if cfg.store_forward_hidden_stores && cfg.store_forward_fail_commit.is_some() || cfg.store_write_buffer.is_some() {
-                    let bytes = instr_mem_width.unwrap_or(0) / 8;
-                    (sbe, overlap_offset, inner) = self.find_hidden_store(prop_id, mem_addr_id, &mem_addr, bytes, (sbe, overlap_offset, inner));
-                }
-                let uop = &mut self.uops[u as usize];
-                uop.lat_reduced_due_to_fast_ptr_chasing = lat_reduced;
-                uop.store_buffer_entry = sbe;
-                if inner != NONE && (sbe == NONE || inner > sbe) {
-                    // the youngest store does not have the first byte of the load
-                    uop.store_buffer_entry = inner;
-                    uop.forward_fails = true;
-                    uop.mem_renaming_blocked = true;
-                } else if sbe != NONE {
-                    let sb = &self.rn.sbes[sbe as usize];
-                    let load_width = instr_mem_width.unwrap_or(0);
-                    let store_width = sb.width.unwrap_or(0);
-                    if store_width != 0 && load_width > store_width - 8 * overlap_offset {
-                        uop.forward_fails = true;
-                        // storeForwardPartialDelay
-                        let min_width = if prop_flags & pf::PARTIAL_GPR != 0 { 8 } else { 32 };
-                        uop.partial_forward = cfg.store_forward_partial_delay.is_some()
-                            && cfg.store_forward_fail_commit.is_some()
-                            && prop_flags & (pf::PARTIAL_GPR | pf::PARTIAL_XMM) != 0
-                            && overlap_offset == 0
-                            && store_width >= min_width;
-                    } else if cfg.store_forward_wide_cross
-                        && cfg.store_forward_fail_commit.is_some()
-                        && store_width > 64
-                        && load_width != 0
-                    {
-                        // storeForwardWideCross
-                        let block = (load_width / 8).max(8);
-                        if overlap_offset / block != (overlap_offset + load_width / 8 - 1) / block {
-                            uop.forward_fails = true;
-                        }
-                    }
-                    if cfg.mem_renaming_widths.as_ref().is_some_and(|w| !w.is_empty()) {
-                        uop.mem_renaming_blocked = !sb.renamable || load_width > sb.width.unwrap_or(0) || overlap_offset > 0;
-                    }
-                    uop.mem_renaming_blocked |= !renaming_allowed || sb.folded && !(load_width == 64 && self.prep.info[ii].is_plain_mov);
-                    if prop_flags & pf::MEM_RENAMING != 0 && !uop.mem_renaming_blocked {
-                        self.uops[u as usize].renamed_from = self.stored_operand(sbe);
-                    }
-                    if self.uops[u as usize].partial_forward {
-                        let older = self.find_older_store(prop_id, mem_addr_id, &mem_addr, load_width / 8, sbe);
-                        self.uops[u as usize].older_store = older;
-                    }
-                }
-                if prop_flags & (pf::EARLY_FORWARD | pf::EARLY_FROM_GPR) != 0 && sbe != NONE && !self.uops[u as usize].forward_fails {
-                    // storeForwardEarly
-                    let appended = prop_flags & pf::TRACKED != 0 && self.rn.canonical.as_ref().is_some_and(|c| c.appended);
-                    let early = prop_flags & pf::EARLY_FORWARD != 0 || !self.rn.sbes[sbe as usize].vector;
-                    self.uops[u as usize].early_forward = early && !appended;
-                }
-                if self.uops[u as usize].forward_fails && cfg.store_write_buffer.is_some() {
-                    let stores = self.find_fail_stores(prop_id, mem_addr_id, &mem_addr, instr_mem_width.unwrap_or(0) / 8);
-                    self.uops[u as usize].older_store = stores;
-                }
-            }
-
-            let ren_in_start = idx(self.ren_lists.len());
-            let (in_start, n_in) = self.prep.props[prop_id].in_keys;
-            // foldedInputs: a register whose value was computed by the renamer, read by an instruction that gets it later
-            let late_register = self.prep.props[prop_id].fold_delay;
-            let folds = late_register || self.cfg.folded_flag_delay != 0;
-            let mut folded_in = 0u32;
-            for i in in_start..in_start + n_in {
-                let k = &self.prep.in_key_list[i as usize];
-                let (op, is_pseudo, key) = (k.op, k.is_pseudo, k.key);
-                let ren_op = if is_pseudo {
-                    let ren_op = self.rn.pseudo_ops[op as usize];
-                    if ren_op == NONE {
-                        // unreachable: a pseudo operand is written by an earlier uop of the same instruction; only move
-                        // elimination skips a write, and eliminable moves have a single uop (tables)
-                        return Err(crash("KeyError: curInstrPseudoOpDict"));
-                    }
-                    debug_assert_eq!(
-                        self.uops[self.ren_ops[ren_op as usize].uop as usize].instr_instance, self.uops[u as usize].instr_instance,
-                        "a pseudo operand of another instance"
-                    );
-                    ren_op
-                } else {
-                    // (width 0: the flags of such an instruction, see foldedFlagDelay)
-                    if folds && self.rn.folded_width[key as usize].is_some_and(|w| w == 0 || late_register) && i - in_start < 32 {
-                        folded_in |= 1 << (i - in_start);
-                    }
-                    self.rename_dict_setdefault(key).renamed_op
-                };
-                self.ren_lists.push(ren_op);
-            }
-            self.uops[u as usize].folded_in = folded_in;
-            let ren_out_start = idx(self.ren_lists.len());
-            // (at most 255 operands: checked in Prep::new)
-            self.uops[u as usize].ren = ren_in_start;
-            self.uops[u as usize].n_in = (ren_out_start - ren_in_start) as u16;
-            let (out_start, n_out) = self.prep.props[prop_id].out_keys;
-            for i in out_start..out_start + n_out {
-                let k = &self.prep.out_key_list[i as usize];
-                let (op, is_pseudo, key, is_reg, lat) = (k.op, k.is_pseudo, k.key, k.is_reg, k.lat);
-                let ren_op = self.new_renamed_operand(u, READY_UNSET, lat);
-                self.ren_lists.push(ren_op);
-                if is_pseudo {
-                    self.rn.pseudo_ops[op as usize] = ren_op;
-                } else {
-                    if self.prep.info[ii].old_dest_counts && self.prep.keys.info[key as usize].has_mm {
-                        self.uops[u as usize].old_dest = self.rn.rename_dict[key as usize].map_or(NONE, |e| e.renamed_op);
-                    }
-                    dict_set(&mut self.rn.cur_instr_rnd_rename_dict, key, RenameDictEntry { renamed_op: ren_op, renamed_by_elim_32bit_move: false });
-                    if is_reg {
-                        self.set_abstract_value_for_cur_instr(key, ii);
-                    }
-                }
-            }
-            self.uops[u as usize].n_out = (idx(self.ren_lists.len()) - ren_out_start) as u16;
+            self.rename_memory_access(u, prop_id, ii)?;
+            self.rename_inputs(u, prop_id)?;
+            self.rename_outputs(u, prop_id, ii);
         } else if self.prep.info[ii].swaps_names {
             self.swap_names(ii);
         } else {
-            // e.g., xor rax, rax
-            let (out_start, n_out) = self.prep.info[ii].out_regs;
-            for i in out_start..out_start + n_out {
-                let (out_key, out_size) = self.prep.out_reg_list[i as usize];
-                if let Some(folded_input_reg) = self.prep.info[ii].folded_input_reg {
-                    // e.g., add rax, 1 on Golden Cove: the result is available as soon as the input is
-                    let entry = self.rename_dict_setdefault(folded_input_reg);
-                    dict_set(
-                        &mut self.rn.cur_instr_rnd_rename_dict,
-                        out_key,
-                        RenameDictEntry { renamed_op: entry.renamed_op, renamed_by_elim_32bit_move: false },
-                    );
-                    dict_set(&mut self.rn.cur_instr_folded_width, out_key, out_size);
-                    for key in self.prep.info[ii].renamer_flags.into_iter().filter(|&k| k != KEY_NONE) {
-                        // foldedFlagDelay
-                        dict_set(
-                            &mut self.rn.cur_instr_rnd_rename_dict,
-                            key,
-                            RenameDictEntry { renamed_op: entry.renamed_op, renamed_by_elim_32bit_move: false },
-                        );
-                        dict_set(&mut self.rn.cur_instr_folded_width, key, 0);
-                    }
-                    // the register has a new value (e.g., add r9, 1 changes the address of [rax+r9*4])
-                    self.set_abstract_value_for_cur_instr(out_key, ii);
-                    continue;
-                }
-                let r = self.new_renamed_operand(u, -1, 1);
-                dict_set(&mut self.rn.cur_instr_rnd_rename_dict, out_key, RenameDictEntry { renamed_op: r, renamed_by_elim_32bit_move: false });
-            }
-            if self.prep.info[ii].folded_input_reg.is_none() {
-                for key in self.prep.info[ii].renamer_flags.into_iter().filter(|&k| k != KEY_NONE) {
-                    // idiomWritesFlags
-                    let r = self.new_renamed_operand(u, -1, 1);
-                    dict_set(&mut self.rn.cur_instr_rnd_rename_dict, key, RenameDictEntry { renamed_op: r, renamed_by_elim_32bit_move: false });
-                }
-            }
+            self.rename_without_execution(u, ii);
         }
 
         if prop_flags & pf::ENDS_INSTR != 0 {
-            let eliminated = self.uops[u as usize].eliminated;
-            // (nothing to discard if both dicts are empty)
-            let n_multi_use = self.rn.multi_use_gpr_dict.len() + self.rn.multi_use_simd_dict.len();
-            for i in 0..if n_multi_use == 0 { 0 } else { self.rn.cur_instr_rnd_rename_dict.len() } {
-                let (key, cur_entry) = self.rn.cur_instr_rnd_rename_dict[i];
-                if let Some(prev) = self.rn.rename_dict[key as usize] {
-                    let prev_ren_op = prev.renamed_op;
-                    if !eliminated || prev_ren_op != cur_entry.renamed_op {
-                        let key_info = &self.prep.keys.info[key as usize];
-                        if key_info.is_gpr && self.rn.multi_use_gpr_dict.iter().any(|e| e.0 == prev_ren_op) {
-                            // discard: a register whose value was computed by the renamer shares the renamed operand of its input
-                            // without being an alias created by move elimination
-                            let e = self.rn.multi_use_gpr_dict.iter_mut().find(|e| e.0 == prev_ren_op).unwrap();
-                            e.1.retain(|&k| k != key);
-                        } else if key != KEY_NONE && key_info.has_mm {
-                            if let Some(e) = self.rn.multi_use_simd_dict.iter_mut().find(|e| e.0 == prev_ren_op) {
-                                if !e.1.is_empty() {
-                                    match e.1.as_slice().iter().position(|&k| k == key) {
-                                        Some(p) => {
-                                            e.1.remove(p);
-                                        }
-                                        // unreachable: every SIMD register renamed to an operand in multiUseSIMDDict is in its
-                                        // set (eliminated moves add both registers; the tables have no eliminable GPR<->SIMD
-                                        // move)
-                                        None => return Err(crash("KeyError: multiUseSIMDDict")),
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            self.finish_renaming_instr(u, ii, prop_flags)?;
+        }
+        Ok(())
+    }
 
-            // foldedWidth and renameDict.update(curInstrRndRenameDict) (independent for each key: one loop)
-            let rn = &mut self.rn;
-            for &(key, entry) in &rn.cur_instr_rnd_rename_dict {
-                rn.folded_width[key as usize] = rn.cur_instr_folded_width.iter().find(|e| e.0 == key).map(|e| e.1);
-                rn.rename_dict[key as usize] = Some(entry);
+    /// The current instruction writes the register or flag `key`: its new name is `renamed_op`
+    #[inline(always)]
+    fn set_name(&mut self, key: Key, renamed_op: u32) {
+        dict_set(&mut self.rn.cur_instr_rnd_rename_dict, key, RenameDictEntry { renamed_op, renamed_by_elim_32bit_move: false });
+    }
+
+    /// An eliminated move: the output register gets the name of the input register, and both are noted as aliases of it
+    fn rename_eliminated_move(&mut self, ii: usize) -> Result<(), SimError> {
+        let info = &self.prep.info[ii];
+        let is_32bit_move = info.has(inf::OUT_REG0_IS_32);
+        // unreachable: mayBeEliminated requires one input register operand, which is kept for such instructions
+        let canonical_inp_reg = info.in_reg0.ok_or_else(|| crash("IndexError: list index out of range (inputRegOperands)"))?;
+        if info.out_regs.1 == 0 {
+            // unreachable: mayBeEliminated requires one output register operand
+            return Err(crash("IndexError: list index out of range (outputRegOperands)"));
+        }
+        let canonical_out_reg = self.prep.out_reg_list[info.out_regs.0 as usize].0;
+        let is_gpr = self.prep.keys.info[canonical_inp_reg as usize].is_gpr;
+
+        let entry = self.rename_dict_setdefault(canonical_inp_reg);
+        dict_set(
+            &mut self.rn.cur_instr_rnd_rename_dict,
+            canonical_out_reg,
+            RenameDictEntry { renamed_op: entry.renamed_op, renamed_by_elim_32bit_move: is_32bit_move },
+        );
+        if let Some(w) = self.rn.folded_width[canonical_inp_reg as usize] {
+            dict_set(&mut self.rn.cur_instr_folded_width, canonical_out_reg, w);
+        }
+        let cur_multi_use_dict = if is_gpr { &mut self.rn.multi_use_gpr_dict } else { &mut self.rn.multi_use_simd_dict };
+        let pos = match cur_multi_use_dict.iter().position(|e| e.0 == entry.renamed_op) {
+            Some(p) => p,
+            None => {
+                cur_multi_use_dict.push((entry.renamed_op, SmallKeys::default()));
+                cur_multi_use_dict.len() - 1
             }
-            rn.cur_instr_folded_width.clear();
-            self.rn.abs_val_gen.finish_cur_instr();
-            if prop_flags & pf::CANONICAL_EFFECT != 0 {
-                if let Some(canonical) = &mut self.rn.canonical {
-                    canonical.addresses.finish_instr(ii);
+        };
+        for k in [canonical_inp_reg, canonical_out_reg] {
+            if !cur_multi_use_dict[pos].1.as_slice().contains(&k) {
+                cur_multi_use_dict[pos].1.push(k);
+            }
+        }
+        self.set_abstract_value_for_cur_instr(canonical_out_reg, ii);
+        Ok(())
+    }
+
+    /// The memory side of a uop that is executed: a store address opens an entry of the store buffer, the uops of the store join it,
+    /// and a load finds the stores that it reads from. Nothing for the other uops.
+    #[inline(always)]
+    fn rename_memory_access(&mut self, u: u32, prop_id: usize, ii: usize) -> Result<(), SimError> {
+        let prop = &self.prep.props[prop_id];
+        let (is_store_addr, is_store_data, is_load) = (prop.has(pf::STORE_ADDR), prop.has(pf::STORE_DATA), prop.has(pf::LOAD));
+        if !(is_store_addr || is_store_data || is_load) {
+            return Ok(());
+        }
+        let mem_addr_id = prop.mem_addr;
+        let mem_addr = self.prep.mem_addr(mem_addr_id).copied();
+        if is_store_addr {
+            self.enter_store(prop_id, ii, mem_addr_id, mem_addr);
+        }
+        if is_store_addr || is_store_data {
+            let sbe = self.rn.cur_store_buffer_entry;
+            if sbe == NONE {
+                // unreachable: the store-address uop of an instruction precedes its store-data uops and is never eliminated
+                // (eliminable moves have one non-memory uop in the tables)
+                return Err(crash("AttributeError: 'NoneType' object has no attribute 'uops'"));
+            }
+            self.uops[u as usize].store_buffer_entry = sbe;
+            self.rn.sbes[sbe as usize].uops.push(u);
+        }
+        // a load uop without an address (the port data of an instruction without a memory input operand has a load port, e.g.
+        // PCMPESTRI with register operands on SNB/IVB, OUT, INS) reads no store and gets no fast pointer chasing (fork fix; upstream:
+        // AttributeError)
+        if let (true, Some(mem_addr)) = (is_load, mem_addr) {
+            self.rename_load(u, prop_id, ii, mem_addr_id, &mem_addr);
+        }
+        Ok(())
+    }
+
+    /// Makes the store-buffer entry of a store, which becomes the current one
+    #[inline]
+    fn enter_store(&mut self, prop_id: usize, ii: usize, mem_addr_id: u32, mem_addr: Option<MemAddrInfo>) {
+        let cfg = self.cfg;
+        let tracked = self.prep.props[prop_id].has(pf::TRACKED);
+        let width = self.prep.info[ii].mem_width;
+        let key = self.get_store_buffer_key(mem_addr_id, mem_addr.as_ref());
+        let sbe_id = idx(self.rn.sbes.len());
+        let mut sbe = StoreBufferEntry {
+            abstract_address: key,
+            uops: SmallU32List::default(),
+            address_ready_cycle: None,
+            data_ready_cycle: None,
+            written: UNSET,
+            waiting_loads: 0,
+            replaced: NONE,
+            buffer_entry: NONE,
+            width,
+            renamable: true,
+            folded: false,
+            vector: self.prep.info[ii].has(inf::VEC_OP),
+            seq: 0,
+        };
+        self.rn.cur_store_buffer_entry = sbe_id;
+        self.rn.addrs.sbe[key as usize] = sbe_id;
+        let search_behind = cfg.store_forward_partial_delay.is_some() || cfg.store_forward_hidden_stores || cfg.store_write_buffer.is_some();
+        if let (true, Some(m)) = (search_behind, &mem_addr) {
+            self.for_stores_from(prop_id, mem_addr_id, m, 0, 1, |e, _| sbe.replaced = e);
+            if cfg.store_write_buffer.is_some() {
+                // (this store wrote all bytes of the narrower ones)
+                while sbe.replaced != NONE && self.store_bytes(sbe.replaced) <= width.unwrap_or(0) / 8 {
+                    sbe.replaced = self.rn.sbes[sbe.replaced as usize].replaced;
                 }
             }
-            self.rn.cur_instr_rnd_rename_dict.clear();
+        }
+        if tracked {
+            self.track_store(prop_id, sbe_id);
+        }
+        if cfg.store_forward_overlap || tracked {
+            // (an address: `key is not None`)
+            if let Some(k) = self.rn.addrs.values[key as usize] {
+                self.rn.store_seq += 1;
+                sbe.seq = self.rn.store_seq;
+                if cfg.store_forward_overlap {
+                    self.rn.stores_by_base.insert(&k, sbe_id);
+                }
+            }
+        }
+        self.record_stored_value(key, ii);
+        self.set_memory_renaming_rules(&mut sbe, ii);
+        self.rn.sbes.push(sbe);
+    }
+
+    /// `recordStore` (`loadValueNumbering`): remembers which value is at the address `key`, if a move stored a register there
+    #[inline(always)]
+    fn record_stored_value(&mut self, key: u32, ii: usize) {
+        if !self.rn.abs_val_gen.load_value_numbering {
+            return;
+        }
+        let info = &self.prep.info[ii];
+        self.rn.addrs.mem_value[key as usize] = match (info.mov_store_width, info.in_reg0) {
+            (Some(width), Some(in_reg0)) => Some((width, self.rn.abs_val_gen.get_abstract_value_for_reg(in_reg0))),
+            _ => None,
+        };
+    }
+
+    /// Whether a later load can take the value of this store by renaming (`renamable`, `folded`): the conditions on the store
+    #[inline(always)]
+    fn set_memory_renaming_rules(&self, sbe: &mut StoreBufferEntry, ii: usize) {
+        let cfg = self.cfg;
+        let info = &self.prep.info[ii];
+        if let Some(widths) = cfg.mem_renaming_widths.as_ref().filter(|w| !w.is_empty()) {
+            if !info.renamable_store_width.is_some_and(|w| widths.iter().any(|&x| x as i64 == w)) {
+                sbe.renamable = false;
+            }
+        }
+        if cfg.mem_renaming_not_from_vector && sbe.vector {
+            sbe.renamable = false;
+        }
+        if cfg.mem_renaming_folded_only_mov {
+            // (in_reg0: the register that a MOV or PUSH stores)
+            sbe.folded = info.stores_plain && info.in_reg0.is_some_and(|k| self.rn.folded_width[k as usize].is_some());
+        }
+        if cfg.mem_renaming_folded_check {
+            if let Some(width) = sbe.width.filter(|&w| w != 0) {
+                let (s, n) = info.in_regs;
+                if self.prep.in_reg_list[s as usize..(s + n) as usize].iter().any(|&k| self.rn.folded_width[k as usize].unwrap_or(0) > width) {
+                    sbe.renamable = false;
+                }
+            }
+        }
+    }
+
+    /// A load uop: finds the store that its bytes come from, and whether and how that store forwards them
+    #[inline]
+    fn rename_load(&mut self, u: u32, prop_id: usize, ii: usize, mem_addr_id: u32, mem_addr: &MemAddrInfo) {
+        let cfg = self.cfg;
+        let prop_flags = self.prep.props[prop_id].flags;
+        let load_width = self.prep.info[ii].mem_width;
+        self.uops[u as usize].lat_reduced_due_to_fast_ptr_chasing = self.is_fast_pointer_chase(mem_addr);
+
+        // sbe: the store at the address of the load, or whose bytes begin `overlap_offset` bytes before it;
+        // inner: the youngest store that has some byte of the load, but not the first one
+        let (mut sbe, mut overlap_offset, renaming_allowed) = if prop_flags & pf::TRACKED == 0 {
+            let (sbe, offset) = self.find_store_by_operands(mem_addr_id, mem_addr);
+            (sbe, offset, true)
+        } else {
+            self.find_store(prop_id, mem_addr_id, mem_addr)
+        };
+        let mut inner = if cfg.store_forward_fail_commit.is_some() || cfg.store_write_buffer.is_some() {
+            self.find_store_inside(prop_id, mem_addr_id, mem_addr, load_width)
+        } else {
+            NONE
+        };
+        if cfg.store_forward_hidden_stores && cfg.store_forward_fail_commit.is_some() || cfg.store_write_buffer.is_some() {
+            let bytes = load_width.unwrap_or(0) / 8;
+            (sbe, overlap_offset, inner) = self.find_hidden_store(prop_id, mem_addr_id, mem_addr, bytes, (sbe, overlap_offset, inner));
+        }
+
+        let uop = &mut self.uops[u as usize];
+        uop.store_buffer_entry = sbe;
+        if inner != NONE && (sbe == NONE || inner > sbe) {
+            // the youngest store does not have the first byte of the load
+            uop.store_buffer_entry = inner;
+            uop.forward_fails = true;
+            uop.mem_renaming_blocked = true;
+        } else if sbe != NONE {
+            self.set_forwarding(u, prop_id, ii, sbe, overlap_offset, renaming_allowed);
+            if self.uops[u as usize].partial_forward {
+                let older = self.find_older_store(prop_id, mem_addr_id, mem_addr, load_width.unwrap_or(0) / 8, sbe);
+                self.uops[u as usize].older_store = older;
+            }
+        }
+        if prop_flags & (pf::EARLY_FORWARD | pf::EARLY_FROM_GPR) != 0 && sbe != NONE && !self.uops[u as usize].forward_fails {
+            // storeForwardEarly
+            let appended = prop_flags & pf::TRACKED != 0 && self.rn.canonical.as_ref().is_some_and(|c| c.appended);
+            let early = prop_flags & pf::EARLY_FORWARD != 0 || !self.rn.sbes[sbe as usize].vector;
+            self.uops[u as usize].early_forward = early && !appended;
+        }
+        if self.uops[u as usize].forward_fails && cfg.store_write_buffer.is_some() {
+            let stores = self.find_fail_stores(prop_id, mem_addr_id, mem_addr, load_width.unwrap_or(0) / 8);
+            self.uops[u as usize].older_store = stores;
+        }
+    }
+
+    /// `latReducedDueToFastPtrChasing`: the address of the load is a small displacement from a register that another load has just
+    /// written
+    #[inline]
+    fn is_fast_pointer_chase(&self, mem_addr: &MemAddrInfo) -> bool {
+        // the instruction that wrote a register last
+        let writer = |entry: Option<RenameDictEntry>| -> Option<usize> {
+            let uop = self.ren_ops[entry?.renamed_op as usize].uop;
+            (uop != NONE).then(|| self.prep.props[self.uops[uop as usize].prop as usize].instr as usize)
+        };
+        let name = |key: Option<Key>| key.and_then(|k| self.rn.rename_dict[k as usize]);
+        let base = name(mem_addr.base);
+        self.cfg.fast_pointer_chasing
+            && (0..2048).contains(&mem_addr.disp.unwrap_or(0))
+            && !base.is_some_and(|e| e.renamed_by_elim_32bit_move)
+            && writer(base).is_some_and(|i| self.prep.info[i].has(inf::FAST_PTR_CHASING_SOURCE))
+            && (mem_addr.index.is_none() || writer(name(mem_addr.index)).is_some_and(|i| self.prep.info[i].has(inf::NO_UOPS)))
+    }
+
+    /// How the store `sbe`, which has the first byte of the load `u`, forwards to it: not at all if it does not have all bytes
+    /// (`forward_fails`, or a part of them, `partial_forward`), by memory renaming (`renamed_from`), or normally.
+    /// `overlap_offset`: the bytes from the address of the store to that of the load
+    #[inline]
+    fn set_forwarding(&mut self, u: u32, prop_id: usize, ii: usize, sbe: u32, overlap_offset: i64, renaming_allowed: bool) {
+        let cfg = self.cfg;
+        let prop_flags = self.prep.props[prop_id].flags;
+        let sb = &self.rn.sbes[sbe as usize];
+        let uop = &mut self.uops[u as usize];
+        let load_width = self.prep.info[ii].mem_width.unwrap_or(0);
+        let store_width = sb.width.unwrap_or(0);
+        if store_width != 0 && load_width > store_width - 8 * overlap_offset {
+            uop.forward_fails = true;
+            // storeForwardPartialDelay
+            let min_width = if prop_flags & pf::PARTIAL_GPR != 0 { 8 } else { 32 };
+            uop.partial_forward = cfg.store_forward_partial_delay.is_some()
+                && cfg.store_forward_fail_commit.is_some()
+                && prop_flags & (pf::PARTIAL_GPR | pf::PARTIAL_XMM) != 0
+                && overlap_offset == 0
+                && store_width >= min_width;
+        } else if cfg.store_forward_wide_cross
+            && cfg.store_forward_fail_commit.is_some()
+            && store_width > 64
+            && load_width != 0
+        {
+            // storeForwardWideCross
+            let block = (load_width / 8).max(8);
+            if overlap_offset / block != (overlap_offset + load_width / 8 - 1) / block {
+                uop.forward_fails = true;
+            }
+        }
+        if cfg.mem_renaming_widths.as_ref().is_some_and(|w| !w.is_empty()) {
+            uop.mem_renaming_blocked = !sb.renamable || load_width > store_width || overlap_offset > 0;
+        }
+        uop.mem_renaming_blocked |= !renaming_allowed || sb.folded && !(load_width == 64 && self.prep.info[ii].is_plain_mov);
+        if prop_flags & pf::MEM_RENAMING != 0 && !uop.mem_renaming_blocked {
+            self.uops[u as usize].renamed_from = self.stored_operand(sbe);
+        }
+    }
+
+    /// Looks up the names of what the uop reads, and appends them to `ren_lists`
+    #[inline(always)]
+    fn rename_inputs(&mut self, u: u32, prop_id: usize) -> Result<(), SimError> {
+        let ren_in_start = idx(self.ren_lists.len());
+        let (in_start, n_in) = self.prep.props[prop_id].in_keys;
+        // foldedInputs: a register whose value was computed by the renamer, read by an instruction that gets it later
+        let late_register = self.prep.props[prop_id].fold_delay;
+        let folds = late_register || self.cfg.folded_flag_delay != 0;
+        let mut folded_in = 0u32;
+        for i in in_start..in_start + n_in {
+            let k = &self.prep.in_key_list[i as usize];
+            let (op, is_pseudo, key) = (k.op, k.is_pseudo, k.key);
+            let ren_op = if is_pseudo {
+                let ren_op = self.rn.pseudo_ops[op as usize];
+                if ren_op == NONE {
+                    // unreachable: a pseudo operand is written by an earlier uop of the same instruction; only move
+                    // elimination skips a write, and eliminable moves have a single uop (tables)
+                    return Err(crash("KeyError: curInstrPseudoOpDict"));
+                }
+                debug_assert_eq!(
+                    self.uops[self.ren_ops[ren_op as usize].uop as usize].instr_instance, self.uops[u as usize].instr_instance,
+                    "a pseudo operand of another instance"
+                );
+                ren_op
+            } else {
+                // (width 0: the flags of such an instruction, see foldedFlagDelay)
+                if folds && self.rn.folded_width[key as usize].is_some_and(|w| w == 0 || late_register) && i - in_start < 32 {
+                    folded_in |= 1 << (i - in_start);
+                }
+                self.rename_dict_setdefault(key).renamed_op
+            };
+            self.ren_lists.push(ren_op);
+        }
+        let n_in = (idx(self.ren_lists.len()) - ren_in_start) as u16; // (at most 65535 operands: checked in Prep::new)
+        let uop = &mut self.uops[u as usize];
+        uop.folded_in = folded_in;
+        uop.ren = ren_in_start;
+        uop.n_in = n_in;
+        Ok(())
+    }
+
+    /// Gives what the uop writes new names, and appends them to `ren_lists`, behind its inputs
+    #[inline(always)]
+    fn rename_outputs(&mut self, u: u32, prop_id: usize, ii: usize) {
+        let ren_out_start = idx(self.ren_lists.len());
+        let (out_start, n_out) = self.prep.props[prop_id].out_keys;
+        for i in out_start..out_start + n_out {
+            let k = &self.prep.out_key_list[i as usize];
+            let (op, is_pseudo, key, is_reg, lat) = (k.op, k.is_pseudo, k.key, k.is_reg, k.lat);
+            let ren_op = self.new_renamed_operand(u, READY_UNSET, lat);
+            self.ren_lists.push(ren_op);
+            if is_pseudo {
+                self.rn.pseudo_ops[op as usize] = ren_op;
+            } else {
+                if self.prep.info[ii].old_dest_counts && self.prep.keys.info[key as usize].has_mm {
+                    self.uops[u as usize].old_dest = self.rn.rename_dict[key as usize].map_or(NONE, |e| e.renamed_op);
+                }
+                self.set_name(key, ren_op);
+                if is_reg {
+                    self.set_abstract_value_for_cur_instr(key, ii);
+                }
+            }
+        }
+        self.uops[u as usize].n_out = (idx(self.ren_lists.len()) - ren_out_start) as u16;
+    }
+
+    /// An instruction that the renamer does by itself: a zeroing idiom (`xor eax, eax`), whose outputs are ready at once, or a small
+    /// constant that is added to a register (`add rax, 1` on Golden Cove), whose result is ready as soon as the input is
+    fn rename_without_execution(&mut self, u: u32, ii: usize) {
+        let info = &self.prep.info[ii];
+        let (out_start, n_out) = info.out_regs;
+        let folded_input_reg = info.folded_input_reg;
+        let flags = info.renamer_flags.into_iter().filter(|&k| k != KEY_NONE);
+        for i in out_start..out_start + n_out {
+            let (out_key, out_size) = self.prep.out_reg_list[i as usize];
+            if let Some(folded_input_reg) = folded_input_reg {
+                let entry = self.rename_dict_setdefault(folded_input_reg);
+                self.set_name(out_key, entry.renamed_op);
+                dict_set(&mut self.rn.cur_instr_folded_width, out_key, out_size);
+                for key in flags.clone() {
+                    // foldedFlagDelay
+                    self.set_name(key, entry.renamed_op);
+                    dict_set(&mut self.rn.cur_instr_folded_width, key, 0);
+                }
+                // the register has a new value (e.g., add r9, 1 changes the address of [rax+r9*4])
+                self.set_abstract_value_for_cur_instr(out_key, ii);
+            } else {
+                let r = self.new_renamed_operand(u, -1, 1);
+                self.set_name(out_key, r);
+            }
+        }
+        if folded_input_reg.is_none() {
+            for key in flags {
+                // idiomWritesFlags
+                let r = self.new_renamed_operand(u, -1, 1);
+                self.set_name(key, r);
+            }
+        }
+    }
+
+    /// Behind the last uop of an instruction: the names that it wrote become visible to the next one
+    #[inline(always)]
+    fn finish_renaming_instr(&mut self, u: u32, ii: usize, prop_flags: u32) -> Result<(), SimError> {
+        // (nothing to discard if both dicts are empty)
+        if !self.rn.multi_use_gpr_dict.is_empty() || !self.rn.multi_use_simd_dict.is_empty() {
+            self.discard_overwritten_aliases(self.uops[u as usize].eliminated)?;
+        }
+
+        // foldedWidth and renameDict.update(curInstrRndRenameDict) (independent for each key: one loop)
+        let rn = &mut self.rn;
+        for &(key, entry) in &rn.cur_instr_rnd_rename_dict {
+            rn.folded_width[key as usize] = rn.cur_instr_folded_width.iter().find(|e| e.0 == key).map(|e| e.1);
+            rn.rename_dict[key as usize] = Some(entry);
+        }
+        rn.cur_instr_folded_width.clear();
+        rn.abs_val_gen.finish_cur_instr();
+        if prop_flags & pf::CANONICAL_EFFECT != 0 {
+            if let Some(canonical) = &mut rn.canonical {
+                canonical.addresses.finish_instr(ii);
+            }
+        }
+        rn.cur_instr_rnd_rename_dict.clear();
+        Ok(())
+    }
+
+    /// The registers that the current instruction overwrites are no longer aliases of what they named (`multiUseGPRDict`,
+    /// `multiUseSIMDDict`). `eliminated`: the instruction is an eliminated move
+    fn discard_overwritten_aliases(&mut self, eliminated: bool) -> Result<(), SimError> {
+        let rn = &mut self.rn;
+        for &(key, cur_entry) in &rn.cur_instr_rnd_rename_dict {
+            let Some(prev) = rn.rename_dict[key as usize] else { continue };
+            let prev_ren_op = prev.renamed_op;
+            if eliminated && prev_ren_op == cur_entry.renamed_op {
+                continue;
+            }
+            let key_info = &self.prep.keys.info[key as usize];
+            let gpr_aliases = if key_info.is_gpr { rn.multi_use_gpr_dict.iter_mut().find(|e| e.0 == prev_ren_op) } else { None };
+            if let Some(e) = gpr_aliases {
+                // discard: a register whose value was computed by the renamer shares the renamed operand of its input
+                // without being an alias created by move elimination
+                e.1.retain(|&k| k != key);
+            } else if key != KEY_NONE && key_info.has_mm {
+                if let Some(e) = rn.multi_use_simd_dict.iter_mut().find(|e| e.0 == prev_ren_op && !e.1.is_empty()) {
+                    // unreachable error: every SIMD register renamed to an operand in multiUseSIMDDict is in its set (eliminated moves
+                    // add both registers; the tables have no eliminable GPR<->SIMD move)
+                    let p = e.1.as_slice().iter().position(|&k| k == key).ok_or_else(|| crash("KeyError: multiUseSIMDDict"))?;
+                    e.1.remove(p);
+                }
+            }
         }
         Ok(())
     }

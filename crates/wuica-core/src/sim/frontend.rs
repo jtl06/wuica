@@ -720,7 +720,8 @@ impl<'a> Sim<'a> {
         Ok(())
     }
 
-    /// `FrontEnd.cycle`
+    /// `FrontEnd.cycle`: one cycle of the whole pipeline. The back end goes first, so that a uop spends at least one cycle in each part;
+    /// then the front end puts new uops in the IDQ, if there is room, from the one place that it uses now.
     pub(crate) fn front_end_cycle(&mut self, clock: i64) -> Result<(), SimError> {
         let mut issue_uops = std::mem::take(&mut self.fe.issue_uops);
         issue_uops.clear();
@@ -742,189 +743,224 @@ impl<'a> Sim<'a> {
             return Ok(());
         }
 
-        if self.fe.uop_source.is_none() && cfg.op_cache_entry_ops != 0 && self.fe.microcode_busy_cycles != 0 {
-            self.fe.microcode_busy_cycles -= 1;
-        } else if self.fe.uop_source.is_none() && cfg.op_cache_entry_ops != 0 {
-            // one op cache entry per cycle; an instruction's macro-ops are not split between entries
-            if self.op_cache_misses_now() {
-                self.decode_op_cache_miss(clock);
-            } else if self.idq.len() as i64 + cfg.op_cache_entry_ops <= cfg.idq_width {
-                let mut n_ops = 0;
-                let mut n_fields = 0;
-                let mut entry_window: Option<i64> = None;
-                loop {
-                    if self.fe.op_cache_round.0 == self.fe.op_cache_round.1 {
-                        self.fe.op_cache_round = self.new_round();
+        match self.fe.uop_source {
+            None if cfg.op_cache_entry_ops != 0 => {
+                if self.fe.microcode_busy_cycles != 0 {
+                    self.fe.microcode_busy_cycles -= 1;
+                } else if self.op_cache_misses_now() {
+                    self.decode_op_cache_miss(clock);
+                } else if self.idq.len() as i64 + cfg.op_cache_entry_ops <= cfg.idq_width {
+                    self.deliver_op_cache_entry(clock);
+                }
+            }
+            None => self.deliver_without_front_end(clock),
+            Some(UopSource::Lsd) => {
+                if self.idq.is_empty() && (!cfg.lsd_line_delivery || clock >= self.fe.next_lsd_delivery) {
+                    self.deliver_from_lsd(clock);
+                }
+            }
+            Some(_) => self.deliver_from_dsb_or_decoders(clock)?,
+        }
+        Ok(())
+    }
+
+    /// AMD: delivers one entry of the op cache. An instruction's macro-ops are not split between entries.
+    #[inline]
+    fn deliver_op_cache_entry(&mut self, clock: i64) {
+        let cfg = self.cfg;
+        let mut n_ops = 0;
+        let mut n_fields = 0;
+        let mut entry_window: Option<i64> = None;
+        loop {
+            if self.fe.op_cache_round.0 == self.fe.op_cache_round.1 {
+                self.fe.op_cache_round = self.new_round();
+            }
+            let inst = self.fe.op_cache_round.0;
+            let ii = self.inst_instr(inst);
+            let dispatched_alone = self.prep.info[ii].microcode_dispatch.0 > 0;
+            let slots = if dispatched_alone {
+                1
+            } else {
+                self.insts[inst as usize].n_uops as i64 + self.prep.info[ii].has(inf::I64) as i64
+            };
+            let window = (self.inst_addr(inst) + self.inst_len(inst) - 1).div_euclid(64);
+            let fields = self.prep.info[ii].op_cache_fields;
+            if let Some(w) = entry_window {
+                if n_ops + slots > cfg.op_cache_entry_ops
+                    || window != w
+                    || (cfg.op_cache_entry_fields != 0 && n_fields + fields > self.op_cache_field_capacity(n_ops + slots))
+                {
+                    break;
+                }
+            } else {
+                entry_window = Some(window);
+            }
+            self.fe.op_cache_miss.count_hit(clock);
+            self.deliver_macro_ops(clock, inst);
+            n_ops += slots;
+            n_fields += fields;
+            let n_uops = self.insts[inst as usize].n_uops as i64;
+            if dispatched_alone {
+                break; // it ends the entry; the renamer keeps its cycles free (`microcodeDispatch`)
+            }
+            if cfg.microcode_ops != 0 && n_uops > cfg.microcode_ops {
+                // a microcoded instruction ends the entry; the microcode sequencer delivers its macro-ops
+                self.fe.microcode_busy_cycles = (n_uops + cfg.microcode_width - 1).div_euclid(cfg.microcode_width) - 1;
+                break;
+            }
+            if self.fe.op_cache_round.0 == self.fe.op_cache_round.1 || self.fe.op_cache_miss.hits == Some(0) {
+                break; // the entry ends at the end of the loop and where the front end switches to the decoders
+            }
+        }
+    }
+
+    /// `simpleFrontEnd`: every uop is there when the renamer needs it
+    fn deliver_without_front_end(&mut self, clock: i64) {
+        let cfg = self.cfg;
+        while (self.idq.len() as i64) < cfg.issue_width {
+            let (first, end) = self.next_cache_block();
+            for inst in first..end {
+                self.fe.all_generated_instr_instances.push(inst);
+                for lam in self.insts[inst as usize].uops() {
+                    let first = self.lams[lam as usize].first_uop;
+                    self.add_stack_sync_uop(clock, first);
+                    if cfg.is_amd {
+                        // the dispatch width is in macro-ops
+                        self.idq.push_back(lam);
+                        self.lams[lam as usize].added_to_idq = clock;
+                        continue;
                     }
-                    let inst = self.fe.op_cache_round.0;
-                    let ii = self.inst_instr(inst);
-                    let dispatched_alone = self.prep.info[ii].microcode_dispatch.0 > 0;
-                    let slots = if dispatched_alone {
-                        1
-                    } else {
-                        self.insts[inst as usize].n_uops as i64
-                            + if cfg.two_slot_op_cache { self.prep.info[ii].extra_issue_slots } else { 0 }
-                            + self.prep.info[ii].has(inf::I64) as i64
-                    };
-                    let window = (self.inst_addr(inst) + self.inst_len(inst) - 1).div_euclid(64);
-                    let fields = self.prep.info[ii].op_cache_fields;
-                    if let Some(w) = entry_window {
-                        if n_ops + slots > cfg.op_cache_entry_ops
-                            || window != w
-                            || (cfg.op_cache_entry_fields != 0 && n_fields + fields > self.op_cache_field_capacity(n_ops + slots))
-                        {
-                            break;
-                        }
-                    } else {
-                        entry_window = Some(window);
-                    }
-                    self.fe.op_cache_miss.count_hit(clock);
-                    self.deliver_macro_ops(clock, inst);
-                    n_ops += slots;
-                    n_fields += fields;
-                    let n_uops = self.insts[inst as usize].n_uops as i64;
-                    if dispatched_alone {
-                        break; // it ends the entry; the renamer keeps its cycles free (`microcodeDispatch`)
-                    }
-                    if cfg.microcode_ops != 0 && n_uops > cfg.microcode_ops {
-                        // a microcoded instruction ends the entry; the microcode sequencer delivers its macro-ops
-                        self.fe.microcode_busy_cycles = (n_uops + cfg.microcode_width - 1).div_euclid(cfg.microcode_width) - 1;
-                        break;
-                    }
-                    if self.fe.op_cache_round.0 == self.fe.op_cache_round.1 || self.fe.op_cache_miss.hits == Some(0) {
-                        break; // the entry ends at the end of the loop and where the front end switches to the decoders
+                    for uop in self.lams[lam as usize].unfused_uops() {
+                        let new_lam = self.wrap_uop(uop);
+                        self.idq.push_back(new_lam);
                     }
                 }
             }
-        } else if self.fe.uop_source.is_none() {
-            while (self.idq.len() as i64) < cfg.issue_width {
-                let (first, end) = self.next_cache_block();
-                for inst in first..end {
-                    self.fe.all_generated_instr_instances.push(inst);
-                    for lam in self.insts[inst as usize].uops() {
-                        let first = self.lams[lam as usize].first_uop;
-                        self.add_stack_sync_uop(clock, first);
-                        if cfg.is_amd {
-                            // the dispatch width is in macro-ops
-                            self.idq.push_back(lam);
-                            self.lams[lam as usize].added_to_idq = clock;
-                            continue;
-                        }
-                        for uop in self.lams[lam as usize].unfused_uops() {
-                            let new_lam = self.wrap_uop(uop);
-                            self.idq.push_back(new_lam);
-                        }
-                    }
-                }
-            }
-        } else if self.fe.uop_source == Some(UopSource::Lsd) {
-            let line_delivery = cfg.lsd_line_delivery;
-            if self.idq.is_empty() && (!line_delivery || clock >= self.fe.next_lsd_delivery) {
-                let mut round = std::mem::take(&mut self.fe.round_blocks);
-                let mut lines = std::mem::take(&mut self.fe.lsd_lines);
-                let mut n_lines = 0;
-                for _ in 0..self.fe.lsd_unroll_count {
-                    self.next_round_cache_blocks(&mut round);
-                    lines.clear();
-                    for &cache_block in &round {
-                        self.add_new_cache_block(cache_block);
-                        if line_delivery {
-                            // the 64-byte lines that the bytes of the loop body touch
-                            for inst in cache_block.0..cache_block.1 {
-                                let (a, len) = (self.inst_addr(inst), self.inst_len(inst));
-                                lines.extend(a.div_euclid(64)..=(a + len - 1).div_euclid(64));
-                            }
-                        }
-                    }
-                    if line_delivery {
-                        // len(set(lines))
-                        lines.sort_unstable();
-                        lines.dedup();
-                        n_lines += lines.len() as i64;
-                    }
-                }
+        }
+    }
+
+    /// The loop buffer (LSD): delivers the loop body, as many times as it is unrolled there
+    fn deliver_from_lsd(&mut self, clock: i64) {
+        let line_delivery = self.cfg.lsd_line_delivery;
+        let mut round = std::mem::take(&mut self.fe.round_blocks);
+        let mut lines = std::mem::take(&mut self.fe.lsd_lines);
+        let mut n_lines = 0;
+        for _ in 0..self.fe.lsd_unroll_count {
+            self.next_round_cache_blocks(&mut round);
+            lines.clear();
+            for &cache_block in &round {
+                self.add_new_cache_block(cache_block);
                 if line_delivery {
-                    self.fe.next_lsd_delivery = clock + n_lines;
+                    // the 64-byte lines that the bytes of the loop body touch
+                    for inst in cache_block.0..cache_block.1 {
+                        let (a, len) = (self.inst_addr(inst), self.inst_len(inst));
+                        lines.extend(a.div_euclid(64)..=(a + len - 1).div_euclid(64));
+                    }
+                }
+            }
+            if line_delivery {
+                // len(set(lines))
+                lines.sort_unstable();
+                lines.dedup();
+                n_lines += lines.len() as i64;
+            }
+        }
+        if line_delivery {
+            self.fe.next_lsd_delivery = clock + n_lines;
+        }
+        self.fe.round_blocks = round;
+        self.fe.lsd_lines = lines;
+    }
+
+    /// The uop cache (DSB), the decoders (MITE) and the microcode sequencer: queues the next cache blocks for them, and moves the uops
+    /// of this cycle to the IDQ
+    #[inline]
+    fn deliver_from_dsb_or_decoders(&mut self, clock: i64) -> Result<(), SimError> {
+        while self.fe.dsb_block_queue.len() < 2 && self.fe.b16_block_lens.len() < 4 {
+            if self.fe.unroll {
+                let cache_block = self.next_cache_block();
+                self.add_new_cache_block(cache_block);
+            } else {
+                let mut round = std::mem::take(&mut self.fe.round_blocks);
+                self.next_round_cache_blocks(&mut round);
+                for &cache_block in &round {
+                    self.add_new_cache_block(cache_block);
                 }
                 self.fe.round_blocks = round;
-                self.fe.lsd_lines = lines;
             }
-        } else {
-            // add new cache blocks
-            while self.fe.dsb_block_queue.len() < 2 && self.fe.b16_block_lens.len() < 4 {
-                if self.fe.unroll {
-                    let cache_block = self.next_cache_block();
-                    self.add_new_cache_block(cache_block);
-                } else {
-                    let mut round = std::mem::take(&mut self.fe.round_blocks);
-                    self.next_round_cache_blocks(&mut round);
-                    for &cache_block in &round {
-                        self.add_new_cache_block(cache_block);
-                    }
-                    self.fe.round_blocks = round;
-                }
-            }
-
-            // add new uops to IDQ
-            let mut new_uops = std::mem::take(&mut self.fe.new_uops);
-            new_uops.clear();
-            if self.ms_is_busy() {
-                self.ms_cycle(&mut new_uops);
-            } else if self.fe.uop_source == Some(UopSource::Mite) {
-                self.pre_decoder_cycle(clock);
-                let mut new_instr_i_uops = std::mem::take(&mut self.fe.instr_i_uops);
-                new_instr_i_uops.clear();
-                self.decoder_cycle(clock, &mut new_instr_i_uops)?;
-                new_uops.extend(new_instr_i_uops.iter().filter(|x| x.1 != NONE).map(|x| x.1));
-                if !self.fe.unroll {
-                    if let Some(&(cur_inst, _)) = new_instr_i_uops.last() {
-                        let info = &self.prep.info[self.inst_instr(cur_inst)];
-                        if info.has(inf::LAST_DECODED)
-                            && info.has(inf::BRANCH | inf::MACRO_FUSED_NEXT)
-                            && self.fe.addresses_in_dsb.contains(self.fe.alignment_offset)
-                        {
-                            self.fe.uop_source = Some(UopSource::Dsb);
-                        }
-                    }
-                }
-                self.fe.instr_i_uops = new_instr_i_uops;
-            } else if self.fe.uop_source == Some(UopSource::Dsb) {
-                let mut new_instr_i_uops = std::mem::take(&mut self.fe.instr_i_uops);
-                new_instr_i_uops.clear();
-                self.dsb_cycle(&mut new_instr_i_uops)?;
-                if let (Some(run), true) = (&mut self.fe.dsb_run, self.fe.ms_uop_queue.is_empty()) {
-                    run.cycles += 1;
-                    run.last_uops = new_instr_i_uops.iter().filter(|x| x.1 != NONE).count();
-                }
-                new_uops.extend(new_instr_i_uops.iter().filter(|x| x.1 != NONE).map(|x| x.1));
-                // the check uses the last entry read from the DSB in this cycle, not the last uop (fork fix: an entry of a microcoded
-                // instruction or of one without uops has no uop of its own, and a branch macro-fused with the previous instruction has
-                // no entry; upstream stays on the DSB, delivers a later block too early and fails once the DSB queue is empty)
-                let (cur_inst, complete) = self.fe.dsb_last_entry;
-                if cur_inst != NONE && complete {
-                    let ii = self.inst_instr(cur_inst);
-                    let next_addr = if self.prep.info[ii].has(inf::LAST_DECODED) {
-                        self.fe.alignment_offset
-                    } else if self.prep.info[ii].has(inf::MACRO_FUSED_NEXT) {
-                        self.inst_addr(cur_inst) + self.inst_len(cur_inst) + self.prep.info[ii + 1].len
-                    } else {
-                        self.inst_addr(cur_inst) + self.inst_len(cur_inst)
-                    };
-                    if !self.fe.addresses_in_dsb.contains(next_addr) {
-                        self.fe.uop_source = Some(UopSource::Mite);
-                    }
-                }
-                self.fe.instr_i_uops = new_instr_i_uops;
-            }
-
-            for &lam in &new_uops {
-                let first = self.lams[lam as usize].first_uop;
-                self.add_stack_sync_uop(clock, first);
-                self.idq.push_back(lam);
-                self.lams[lam as usize].added_to_idq = clock;
-            }
-            self.fe.new_uops = new_uops;
         }
+
+        let mut new_uops = std::mem::take(&mut self.fe.new_uops);
+        new_uops.clear();
+        if self.ms_is_busy() {
+            self.ms_cycle(&mut new_uops);
+        } else if self.fe.uop_source == Some(UopSource::Mite) {
+            self.decode(clock, &mut new_uops)?;
+        } else if self.fe.uop_source == Some(UopSource::Dsb) {
+            self.read_dsb(&mut new_uops)?;
+        }
+        for &lam in &new_uops {
+            let first = self.lams[lam as usize].first_uop;
+            self.add_stack_sync_uop(clock, first);
+            self.idq.push_back(lam);
+            self.lams[lam as usize].added_to_idq = clock;
+        }
+        self.fe.new_uops = new_uops;
+        Ok(())
+    }
+
+    /// One cycle of the predecoder and the decoders; at the end of the loop, back to the DSB if it holds the loop's start
+    #[inline]
+    fn decode(&mut self, clock: i64, new_uops: &mut Vec<u32>) -> Result<(), SimError> {
+        self.pre_decoder_cycle(clock);
+        let mut new_instr_i_uops = std::mem::take(&mut self.fe.instr_i_uops);
+        new_instr_i_uops.clear();
+        self.decoder_cycle(clock, &mut new_instr_i_uops)?;
+        new_uops.extend(new_instr_i_uops.iter().filter(|x| x.1 != NONE).map(|x| x.1));
+        if !self.fe.unroll {
+            if let Some(&(cur_inst, _)) = new_instr_i_uops.last() {
+                let info = &self.prep.info[self.inst_instr(cur_inst)];
+                if info.has(inf::LAST_DECODED)
+                    && info.has(inf::BRANCH | inf::MACRO_FUSED_NEXT)
+                    && self.fe.addresses_in_dsb.contains(self.fe.alignment_offset)
+                {
+                    self.fe.uop_source = Some(UopSource::Dsb);
+                }
+            }
+        }
+        self.fe.instr_i_uops = new_instr_i_uops;
+        Ok(())
+    }
+
+    /// One cycle of the DSB; if it does not hold the next instruction, the decoders are next
+    #[inline]
+    fn read_dsb(&mut self, new_uops: &mut Vec<u32>) -> Result<(), SimError> {
+        let mut new_instr_i_uops = std::mem::take(&mut self.fe.instr_i_uops);
+        new_instr_i_uops.clear();
+        self.dsb_cycle(&mut new_instr_i_uops)?;
+        if let (Some(run), true) = (&mut self.fe.dsb_run, self.fe.ms_uop_queue.is_empty()) {
+            run.cycles += 1;
+            run.last_uops = new_instr_i_uops.iter().filter(|x| x.1 != NONE).count();
+        }
+        new_uops.extend(new_instr_i_uops.iter().filter(|x| x.1 != NONE).map(|x| x.1));
+        // the check uses the last entry read from the DSB in this cycle, not the last uop (fork fix: an entry of a microcoded
+        // instruction or of one without uops has no uop of its own, and a branch macro-fused with the previous instruction has
+        // no entry; upstream stays on the DSB, delivers a later block too early and fails once the DSB queue is empty)
+        let (cur_inst, complete) = self.fe.dsb_last_entry;
+        if cur_inst != NONE && complete {
+            let ii = self.inst_instr(cur_inst);
+            let next_addr = if self.prep.info[ii].has(inf::LAST_DECODED) {
+                self.fe.alignment_offset
+            } else if self.prep.info[ii].has(inf::MACRO_FUSED_NEXT) {
+                self.inst_addr(cur_inst) + self.inst_len(cur_inst) + self.prep.info[ii + 1].len
+            } else {
+                self.inst_addr(cur_inst) + self.inst_len(cur_inst)
+            };
+            if !self.fe.addresses_in_dsb.contains(next_addr) {
+                self.fe.uop_source = Some(UopSource::Mite);
+            }
+        }
+        self.fe.instr_i_uops = new_instr_i_uops;
         Ok(())
     }
 

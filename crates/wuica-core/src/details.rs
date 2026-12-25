@@ -322,7 +322,7 @@ fn issue_summary(log: &IssueLog) -> Option<IssueSummary> {
 
 /// Whether the issue log's window is in the steady state: its cycles per iteration are the throughput (measured at retirement
 /// over the same rounds). Issue runs ahead of retirement until the reorder buffer or the scheduler is full; a simulation of
-/// minCycles often ends before (about a quarter of random blocks), and then the window is warm-up (docs/plans/qa-r2.md, D1).
+/// minCycles often ends before (about a quarter of random blocks), and then the window is warm-up.
 pub fn issue_log_is_steady(log: &IssueLog, tp: f64) -> bool {
     window_is_steady(log.last_cycle - log.first_cycle, log.last_round - log.first_round, tp)
 }
