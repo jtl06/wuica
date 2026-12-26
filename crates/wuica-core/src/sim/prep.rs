@@ -383,7 +383,7 @@ impl InstrInfo {
 pub(crate) struct Prep {
     /// `activityWindow`: what the uops of a window may cost, and the cost per cycle after that; None: no rationing
     pub allowance: Option<[(i64, i64); 2]>,
-    /// `activityWindow`: the activity of a cycle in which the core is not stopped
+    /// `accessWeights`: the activity of a cycle in which the core is not stopped
     pub activity_per_cycle: i64,
     /// `memOpsPerGroup`: the mask of the load ports (0 without that rule)
     pub mem_ops_mask: u32,

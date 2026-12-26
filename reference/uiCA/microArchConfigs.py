@@ -337,18 +337,16 @@ class MicroArchConfig:
       self.clusterBypassDelay = 0
       # if > 0: the power limiter of the core. The thread runs until its activity in a window of so many cycles is above activityTrigger (thousandths of the
       # sustained rate times the length of the window); then it stops (nothing is issued or dispatched) until the average since the start of the window
-      # is down to the sustained rate (activityRates: for code with YMM registers, without them, and with 256-bit operations that raise the power
-      # license). Activity: activityPerCycle for each cycle in which the thread is not stopped, and activityWeights for each dispatched uop (loads,
-      # store data, other uops; each for 256 bits, for other vector registers, and for general-purpose registers only). With accessWeights, these
-      # replace both: loads and store data by the number of bytes (up to 4, 8, 16, 32, 64; see getAccessWeight in uiCA.py), and a cycle in which the
-      # thread is not stopped; accessWeights[1] in code with a ZMM register, accessWeights[0] in other code.
+      # is down to the sustained rate (activityRates: without and with 256-bit operations that raise the power license). Activity: activityWeights for
+      # each dispatched uop (loads, store data, other uops; each for 256 bits, for other vector registers, and for general-purpose registers only). With
+      # accessWeights, these replace them: loads and store data by the number of bytes (up to 4, 8, 16, 32, 64; see getAccessWeight in uiCA.py), and a
+      # cycle in which the thread is not stopped; accessWeights[1] in code with a ZMM register, accessWeights[0] in other code.
       # activityUnits, if > 0: a second limit of the same kind: loads, store data and uops of the multiply-add unit (isFMAUnitUop in uiCA.py) that
       # the core sustains per 1000 cycles
       self.activityWindow = 0
-      self.activityRates = (0, 0, 0)
+      self.activityRates = (0, 0)
       self.activityTrigger = 0
       self.activityWeights = ((0, 0, 0), (0, 0, 0), (0, 0, 0))
-      self.activityPerCycle = 0
       self.accessWeights = ()
       self.activityUnits = 0
       # if > 0: at most this many unlaminated uops (entries of the instruction queue with several issue slots) are issued per cycle; the next one starts the
@@ -1042,14 +1040,17 @@ MicroArchConfigs['ADL-P'].foldedShiftPortCycles = 2
 # 'cmp byte ptr [rdi+r13], 1' or 'vpaddb xmm, xmm, [rdi+r13]' at regular and random positions, 58 of 62 within 3 %; counting slots: 54)
 MicroArchConfigs['ADL-P'].unlaminatedStartEntries = 3
 # The power limiter (perf, Core i7-12650H P-core, round 18): dense code runs at full speed and stops for 13 to 35 cycles about every 83 cycles, at any
-# clock frequency; the counters CORE_POWER.LICENSE_* show the license that sets the sustained rate. The trigger is the same for all three. The activity
-# is in thousandths of what the core sustains in a cycle of 256-bit code. 145 random loops made after the values were fixed, within 10 %: light
-# 256-bit code 44 -> 100, no 256-bit code 90 -> 94, raised license 74 -> 92 (before: vecMemBudget and vecStoreBudget, two fitted budgets, now removed)
+# clock frequency; the counters CORE_POWER.LICENSE_* show the license that sets the sustained rate. The activity is
+# in thousandths of what the core sustains in a cycle without a raised license. The weights are those of a linear fit to 1100 loops that stop (mean
+# error 1.5 %); a running cycle costs nothing (0.0 in the fit, over loops of 6 to 15 cycles), all 256-bit integer operations and
+# shuffles weigh the same, and code without 256-bit operations has the same rate. The stops begin at about 1.06 times the rate. 142 random loops made
+# after the weights were fitted that stop, mean error: 256-bit code 2.3 % as before, raised license (5 loops) 8.1 -> 2.3 %, no 256-bit code (10)
+# 7.9 -> 3.7 % (before: a third rate for code without YMM, and a cost of 327 per running cycle;
+# the trigger was picked with these loops)
 MicroArchConfigs['ADL-P'].activityWindow = 72
-MicroArchConfigs['ADL-P'].activityRates = (1000, 1053, 1338)
-MicroArchConfigs['ADL-P'].activityTrigger = 1155
-MicroArchConfigs['ADL-P'].activityWeights = ((256, 173, 173), (159, 159, 159), (209, 117, 33))
-MicroArchConfigs['ADL-P'].activityPerCycle = 327
+MicroArchConfigs['ADL-P'].activityRates = (1000, 1430)
+MicroArchConfigs['ADL-P'].activityTrigger = 1060
+MicroArchConfigs['ADL-P'].activityWeights = ((343, 225, 207), (234, 175, 160), (273, 160, 70))
 # Two taken loop branches per cycle, on ports 6 and 0 (perf, Core i7-12650H P-core: a loop of 3 fused uops 0.56 cycles per iteration, model without
 # this 1.00; one of 2 fused uops 0.50, model with this 0.67); the loop buffer holds 9 copies of a loop of up to 8 uops
 MicroArchConfigs['ADL-P'].secondTakenBranchPort = '0'
@@ -1160,7 +1161,7 @@ MicroArchConfigs['ICX'].wbNoLoopBranch = True
 # multiply-add unit per cycle. 39 random loops made after the values were fixed, within 2 %: 51 -> 97, within 5 %: 77 -> 100 (before: fmaUnitBudget and
 # accessBudget, two fitted accounts, now removed)
 MicroArchConfigs['ICX'].activityWindow = 128
-MicroArchConfigs['ICX'].activityRates = (1000, 1000, 1000)
+MicroArchConfigs['ICX'].activityRates = (1000, 1000)
 MicroArchConfigs['ICX'].activityTrigger = 1000
 MicroArchConfigs['ICX'].activityUnits = 4460
 MicroArchConfigs['ICX'].accessWeights = ((200, 200, 229, 314, 870, 0), (305, 341, 413, 550, 832, 101))

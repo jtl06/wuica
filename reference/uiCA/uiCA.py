@@ -1858,10 +1858,8 @@ RAISES_LICENSE_RE = re.compile(r'V(ADDP|SUBP|ADDSUBP|HADDP|HSUBP|MULP|DIVP|SQRTP
 
 def getActivityRate(instructions, uArchConfig):
    # MicroArchConfig.activityRates: the activity per cycle that the core sustains with this code
-   wide = [instr.instrStr for instr in instructions if 'YMM' in instr.instrStr]
-   if any(RAISES_LICENSE_RE.match(s) for s in wide):
-      return uArchConfig.activityRates[2]
-   return uArchConfig.activityRates[0 if wide else 1]
+   raised = any(('YMM' in instr.instrStr) and RAISES_LICENSE_RE.match(instr.instrStr) for instr in instructions)
+   return uArchConfig.activityRates[1 if raised else 0]
 
 def getActivity(prop, uArchConfig, codeUsesZMM):
    # MicroArchConfig.activityWindow: what the dispatch of a uop adds to the two activities of the window. A store counts once, with its data.
@@ -1962,7 +1960,7 @@ class Scheduler:
       self.activityRate = 0 # set in runSimulation
       self.activityStart = 0 # the cycle in which the window started
       self.activity = [0, 0] # of the window so far, for the two limits
-      self.activityPerCycle = uArchConfig.activityPerCycle # set in runSimulation if there are accessWeights
+      self.activityPerCycle = 0 # of a cycle in which the thread is not stopped; set in runSimulation if there are accessWeights
       self.stoppedUntil = 0
       self.resumed = [] # the cycles in which the thread went on after a stop
       self.activityOfUop = {} # properties of a uop -> getActivity

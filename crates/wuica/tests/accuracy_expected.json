@@ -9,7 +9,7 @@
       "within5": 1730,
       "within10": 1797,
       "within20": 1837,
-      "mape": 2.5978900108975593
+      "mape": 2.5976836969878816
     },
     "bhive5 ICX": {
       "loops": 1928,
@@ -48,10 +48,10 @@
     },
     "holdout7 ADL-P": {
       "loops": 1933,
-      "within5": 1731,
+      "within5": 1732,
       "within10": 1841,
       "within20": 1892,
-      "mape": 1.867673507584154
+      "mape": 1.8642772019399758
     },
     "holdout7 ICX": {
       "loops": 1879,
@@ -70,9 +70,9 @@
     "holdout8 ADL-P": {
       "loops": 1923,
       "within5": 1736,
-      "within10": 1829,
+      "within10": 1828,
       "within20": 1880,
-      "mape": 1.792469395009552
+      "mape": 1.7906826572792363
     },
     "holdout8 ICX": {
       "loops": 1867,

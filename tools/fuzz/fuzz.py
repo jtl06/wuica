@@ -35,7 +35,7 @@ MAX_TRACE = 4 << 20
 DEFAULT_TIMEOUT = 120
 # the parameters of model rounds 11, 15, 16 and 17 with their defaults (run --reach). Only the one parameter is reset: one that depends on
 # another counts as reached only where the other is set too (portRankEliminated needs portRankWindow;
-# storeForwardPartialDelay and storeForwardWideCross need storeForwardFailCommit; accessWeights, activityUnits and activityPerCycle need activityWindow).
+# storeForwardPartialDelay and storeForwardWideCross need storeForwardFailCommit; accessWeights and activityUnits need activityWindow).
 REACH_PARAMS = [('vecRegFileSize', None), ('vecRegFreeDelay', 0), ('storeForwardOverlap', False),
               ('vectorStoreForwardDelay', None), ('branchPorts', None), ('fusedALUBranchPorts', None),
               ('amdBranchFusionRules', False), ('moveElimBlockedSlots', []), ('lsdLineDelivery', False), ('schedulerQueues', []),

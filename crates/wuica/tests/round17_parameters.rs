@@ -44,7 +44,7 @@ const CASES: &[(&str, &str, &str, &str, &str, Change)] = &[
     ("ADL-P", "storeForwardPartialDelay", r#"14"#, r#"{"storeForwardFailCommit": [7, 14, 7]}"#, "0f92c0f30f6f060f92c048890648ffc975ee", Faster),
     ("ADL-P", "intDividerPort", r#""1""#, r#"{}"#, "49f7fa4d0fbdc1f20f5ed9f20f5ed948ffc975ec", Faster),
     // (4 loads and 4 other 256-bit uops: 1.33 cycles without the limiter, 2.46 measured)
-    ("ADL-P", "activityWindow", r#"72"#, r#"{"activityRates": [1000, 1053, 1338], "activityTrigger": 1155, "activityWeights": [[256, 173, 173], [159, 159, 159], [209, 117, 33]], "activityPerCycle": 327}"#, "c5fe6f27c44115d4c7c5fe6f6f60c44115d4cfc5fe6fb7c0000000c44115d4d7c5fe6fbf20010000c44115d4df0410ffcb75cd", Slower),
+    ("ADL-P", "activityWindow", r#"72"#, r#"{"activityRates": [1000, 1430], "activityTrigger": 1060, "activityWeights": [[343, 225, 207], [234, 175, 160], [273, 160, 70]]}"#, "c5fe6f27c44115d4c7c5fe6f6f60c44115d4cfc5fe6fb7c0000000c44115d4d7c5fe6fbf20010000c44115d4df0410ffcb75cd", Slower),
     ("ADL-P", "clusterBypassDelay", r#"1"#, r#"{}"#, "660f38dcc1f20f59c148ffc975f2", Slower),
     ("ADL-P", "unlaminatedPerCycle", r#"2"#, r#"{}"#, "48f7d0483b043e483b043e483b043e48ffc975ec", Slower),
     ("ZEN3", "storeCommitBlocksLoads", r#"true"#, r#"{}"#, "483114c148ffc975f7", Slower),
@@ -59,8 +59,8 @@ const CASES: &[(&str, &str, &str, &str, &str, Change)] = &[
     ("ADL-P", "dsbTakenBranchEndsCycle", r#"true"#, r#"{}"#, "c1c007410f38ccd5c1c00748ffc975f0", Slower),
     ("ADL-P", "microcodeExtraCycles", r#"[["AESKEYGENASSIST", 12, 12]]"#, r#"{}"#, "660f3adfca0148ffc975f5", Slower),
     ("ICX", "adcMemLateCarry", r#"true"#, r#"{}"#, "c462797915dedc0b0003fa440fb63948c1ff020f6f1648c1ff024c1944fe084c1944fe0848ffc975d7", Slower),
-    ("ICX", "activityUnits", r#"4460"#, r#"{"activityWindow": 128, "activityRates": [1000, 1000, 1000], "activityTrigger": 1000}"#, "c5eb587608c5eb587608420f131ccf48ffc975ec", Slower),
-    ("ICX", "accessWeights", r#"[[200, 200, 229, 314, 870, 0], [305, 341, 413, 550, 832, 101]]"#, r#"{"activityWindow": 128, "activityRates": [1000, 1000, 1000], "activityTrigger": 1000}"#, "c5fd7f4e2062f1ff486f6c470148ffc975ee", Slower),
+    ("ICX", "activityUnits", r#"4460"#, r#"{"activityWindow": 128, "activityRates": [1000, 1000], "activityTrigger": 1000}"#, "c5eb587608c5eb587608420f131ccf48ffc975ec", Slower),
+    ("ICX", "accessWeights", r#"[[200, 200, 229, 314, 870, 0], [305, 341, 413, 550, 832, 101]]"#, r#"{"activityWindow": 128, "activityRates": [1000, 1000], "activityTrigger": 1000}"#, "c5fd7f4e2062f1ff486f6c470148ffc975ee", Slower),
     // round 18: the 64-byte lines of the code (five long NOPs; six of 9 and five of 14 bytes)
     ("ZEN3", "opCacheLinesAhead", r#"8"#, r#"{}"#, "66666666662e0f1f84000000000066666666662e0f1f84000000000066666666662e0f1f84000000000066666666662e0f1f84000000000066666666662e0f1f84000000000048ffc975b5", Slower),
     ("ZEN3", "linesPerGroup", r#"2"#, r#"{}"#, "660f1f840000000000660f1f840000000000660f1f840000000000660f1f840000000000660f1f840000000000660f1f84000000000066666666662e0f1f84000000000066666666662e0f1f84000000000066666666662e0f1f84000000000066666666662e0f1f84000000000066666666662e0f1f84000000000048ffc90f857bffffff", Slower),

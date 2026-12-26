@@ -9,7 +9,7 @@ detailed results (port usage per instruction, bottlenecks, cycle-by-cycle events
 ## Reference
 
 The reference ("oracle") is the Python uiCA of the fork [jtl06/uiCA](https://github.com/jtl06/uiCA). The commit whose model and
-data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (`a9cfbcf`, branch
+data wuica ships is written in one place, the `uica_commit` line of `ci/data-asset.txt` (`e06d99f`, branch
 `power-limiter`). `wuica --version -json` and `GET /api/version` report this commit. `docs/PORTING.md`,
 "The reference", says how to read it and how to run it.
 
@@ -19,7 +19,8 @@ ZEN3, ADL-P and ICX change in most parts of the pipeline, ADL-E in one parameter
 `improve-r17`, commit `934dd19`. The Rust and the Python were written separately from the same rules
 (`docs/PORTING.md`, "Model rounds"); what the round is worth is in `docs/ACCURACY.md`, "Round 17".
 Round 18 (commit `d56f259`) replaced the fitted accounts of ADL-P and ICX and the entry rule of ZEN3's op cache; the tables below
-show the model as it is now. After it, 42 parameters were taken out again ("Fewer rules" below).
+show the model as it is now. After it, 41 parameters were taken out again ("Fewer rules" below).
+[RULES.md](RULES.md) lists every rule of the four models with its evidence and what it is worth.
 
 Every new parameter is off by default, and `config.rs` has the exact rule of each one. "Fit" marks numbers or rules that reproduce
 measurements without a known cause; the others were read from probe loops. A dash: off, or as before.
@@ -73,8 +74,8 @@ measurements without a known cause; the others were read from probe loops. A das
 
 | Parameter | ADL-P | ICX | Meaning |
 |---|---|---|---|
-| `activityWindow`, `activityRates`, `activityTrigger` | 72, (1000, 1053, 1338), 1155 | 128, 1000, 1000 | the power limiter (below): the length of a window, the activity per cycle that the core sustains, and what stops it |
-| `activityWeights`, `activityPerCycle` | 3 x 3, 327 | - | the activity of a uop by its kind and width, and of a running cycle |
+| `activityWindow`, `activityRates`, `activityTrigger` | 72, (1000, 1430), 1060 | 128, 1000, 1000 | the power limiter (below): the length of a window, the activity per cycle that the core sustains without and with a raised power license, and what stops it |
+| `activityWeights` | 3 x 3 | - | the activity of a uop by its kind (load, store, other) and width |
 | `accessWeights` | - | 2 x 6 | the same by the bytes of a load or store; other uops cost nothing; the second list for code with ZMM registers |
 | `activityUnits` | - | 4460 | a second limit: loads, stores and uops of the multiply-add unit per 1000 cycles |
 
@@ -178,7 +179,13 @@ runs at full speed until the activity of its window reaches the trigger; then no
 since the start of the window is down to the sustained rate, and the next window begins. With two limits, the later end counts. It
 was seen with the counters of both CPUs, cycle by cycle, and replaces four accounts that round 17 had fitted to throughputs
 (`vecMemBudget`, `vecStoreBudget`, `accessBudget`, `fmaUnitBudget`). The page names it for an idle port (`web/js/trace-idle.js`).
-Throughputs are measured over whole windows.
+Throughputs are measured over whole windows. The weights of ADL-P are a linear fit to 1100 loops that stop; what else was measured:
+
+- A cycle in which the core runs costs nothing by itself, and all 256-bit integer operations and shuffles weigh the same.
+- A load that crosses a cache line counts about twice. Loads that compete for one cache bank count up to 1.4 times. The model has
+  neither: both need the alignment of the data, and the second one, tried, changed no loop of the development set.
+- Work without dependencies runs ahead of a slow chain until the reorder buffer is full. In code that stops, this takes 1000 to 2000
+  cycles, so a short simulation can be up to 10 % slow (`-minCycles 3000`).
 
 **The lines of the code on ZEN3** (`EntryUse` and `CodeLines` in `sim/op_cache.rs`, `add_code_lines` in `sim/renamer.rs`; round 18).
 An op-cache entry is filled across the 64-byte lines of the code. The front end generates the address of one line per cycle, up to

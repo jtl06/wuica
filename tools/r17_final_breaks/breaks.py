@@ -167,7 +167,7 @@ BREAKS = {
  'K10-later-end': (SCHED_DISPATCH, 'end(0).max(end(1))', 'end(0).or(end(1))', 'the end of the first limit counts, not the later one'),
  'K11-access-zmm': (PREP_COSTS, 'cfg.access_weights.get(wide_code as usize)', 'cfg.access_weights.get(0 * wide_code as usize)', 'accessWeights: code with 512-bit registers has the weights of the others'),
  'K12-access-reg': (PREP_COSTS, 'Some(m) if p.is_load_uop => reg.max(m),', '', 'accessWeights: a broadcast has the weight of what it reads'),
- 'K13-running-cycle': (PREP_BUILD, 'map_or(config.activity_per_cycle, |w| w[5])', 'map_or(config.activity_per_cycle, |w| 0 * w[5])', 'accessWeights: a running cycle costs nothing'),
+ 'K13-running-cycle': (PREP_BUILD, 'map_or(0, |w| w[5])', 'map_or(0, |w| 0 * w[5])', 'accessWeights: a running cycle costs nothing'),
  # rules without a parameter
  'N1-xchg': (PREP_INSTR, 's.starts_with("XCHG (") && instr.uops == 0', 'false && instr.uops == 0', 'XCHG of eliminated registers does not swap the names'),
  'N3-call': (MODEL, 'if self.is_call() {\n            Some(64)', 'if false {\n            Some(64)', 'a CALL stores as many bits as its string says'),

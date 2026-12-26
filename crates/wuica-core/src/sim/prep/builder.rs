@@ -224,13 +224,12 @@ impl<'a> Builder<'a> {
         prep.max_gpr_in = prep.props.iter().map(|p| prep.n_gpr_in(p)).max().unwrap_or(0);
         if config.activity_window != 0 {
             let any = |f: &dyn Fn(&str) -> bool| self.list.instrs.iter().any(|i| f(&i.instr_str));
-            let level = if any(&raises_license) { 2 } else if any(&|s| has(s, "YMM")) { 0 } else { 1 };
-            let rate = config.activity_rates[level];
+            let rate = config.activity_rates[any(&raises_license) as usize];
             let limit = |rate: i64| (rate * config.activity_trigger * config.activity_window / 1000, rate);
             // (only if a uop of the code counts)
             if prep.props.iter().any(|p| p.window_cost != [0, 0]) {
                 prep.allowance = Some([limit(rate), limit(config.activity_units)]);
-                prep.activity_per_cycle = config.access_weights.get(wide_code as usize).map_or(config.activity_per_cycle, |w| w[5]);
+                prep.activity_per_cycle = config.access_weights.get(wide_code as usize).map_or(0, |w| w[5]);
             }
         }
         prep.any_microcode_dispatch = prep.info.iter().any(|i| i.microcode_dispatch.0 > 0);

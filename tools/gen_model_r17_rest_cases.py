@@ -269,7 +269,7 @@ blocks({
    'g_div': 'vdivps ymm12, ymm12, ymm13; ' + yo(5) + '; ' + ld(3) + '; ' + al(2), 'g_wide_loadop': '; '.join('vpaddd ymm%d, ymm%d, [rsi+r12+%d]' % (i, i, 32 * i) for i in range(9)) + '; ' + al(5) + '; ' + st(1),
 })
 BOTH = [b for b in CODE if b.startswith('g_')]
-LIMITER = lambda n: {'activityWindow': 72, 'activityRates': [n, n + 50, n + 300], 'activityTrigger': 1155, 'activityWeights': [[256, 173, 173], [159, 159, 159], [209, 117, 33]], 'activityPerCycle': 327}
+LIMITER = lambda n: {'activityWindow': 72, 'activityRates': [n, n + 430], 'activityTrigger': 1060, 'activityWeights': [[343, 225, 207], [234, 175, 160], [273, 160, 70]]}
 CASES += [('both', 'ADL-P', READS(6), READS(0), b, {}) for b in ('g_ops_alu', 'g_scalar', 'g_ymem')]
 CASES += [('both', 'ADL-P', READS(6), {**READS(6), 'activityWindow': 0}, b, {}) for b in ('g_ops_yloads', 'g_ops_ystores')]
 BOUNDARY += [('both-%d' % n, 'ADL-P', READS(n), b, {}) for b in BOTH for n in (4, 5, 6, 7, 8, 10)]

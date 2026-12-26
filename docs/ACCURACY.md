@@ -44,16 +44,16 @@ window of 500 cycles, the development rows of wuica at wuica's default of 1,000 
 | development | ZEN3 | wuica | 961 | 88.7% |
 | | | llvm-mca 22, `znver3` | 961 | 44.8% |
 
-The development rows of wuica are of the current model (round 18 and "Fewer rules" below).
+The development rows of wuica are of the current model (round 18 and the two sections after it below).
 
 **The third set** has 1,895 loops of 149 other libraries, measured on the same machines in December 2026 and split in the same way
 ([PORTING.md](PORTING.md#the-third-set-of-real-loops)). Its held-out half was scored on December 23, 2026, after the models of
-round 17 were frozen. Round 18 and "Fewer rules" (below) changed the models afterwards; they were not scored on these loops, so
+round 17 were frozen. Round 18, "Fewer rules" and the new weights of ADL-P's limiter (below) changed the models afterwards; they were not scored on these loops, so
 the held-out column is that of round 17, and the development column that of the current model. All at the default window of 1,000 cycles.
 
 | Model | Development loops | Within 10 % | Held-out loops | Within 10 % |
 |---|---:|---:|---:|---:|
-| ADL-P | 719 | 97.1% | 768 | 95.4% |
+| ADL-P | 719 | 97.3% | 768 | 95.4% |
 | ICX | 825 | 95.8% | 912 | 94.5% |
 | ZEN3 | 791 | 87.7% | 816 | 85.7% |
 
@@ -158,6 +158,22 @@ are printed loop by loop but not gated. A second test does the same for the deve
 1,000 cycles, with `real_loops_expected.json`. The gate takes about 2 s (22,905 predictions on all cores of the development
 Mac).
 
+## The power limiter of ADL-P, measured again
+
+After "Fewer rules", the weights of ADL-P's limiter were measured again: 1,130 loops that stop, of every kind of uop and width, and a
+linear fit (mean error 1.4 %). A running cycle turned out to cost nothing, and code without 256-bit operations to have the same rate as
+the rest, so the parameter `activityPerCycle` and one of the three rates are gone.
+
+| Random loops that stop, made after the fit (3,000 cycles) | Count | Mean error before | after |
+|---|---:|---:|---:|
+| 256-bit code | 127 | 2.3% | 2.2% |
+| with a raised power license | 5 | 8.1% | 2.3% |
+| 128-bit and scalar code | 10 | 7.9% | 3.7% |
+
+The trigger, 1.06, was picked with these loops. On the 719 development loops of the third set, 97.3 % are within 10 % (97.1 %
+before; average of the libraries); 10 loops get better by more than a point and 6 worse. Without the limiter it is 95.7 %. No
+held-out loop was scored.
+
 ## Fewer rules
 
 After round 18, 41 parameters of the four models were taken out and 157 are left ([DESIGN.md](DESIGN.md#model-round-17) lists them
@@ -230,8 +246,8 @@ decided: one rule of ICX (`portRankEliminated`) is in although it costs 0.7 poin
   entries, not one pool.
 - **ZEN3 and both Intel CPUs: a load that cannot be forwarded waits for the store to reach the cache**, not for a fixed time.
   Stores get there in program order after they retire; on ZEN3 through a write buffer that merges neighbors.
-- **ADL-P: what the renamer does by itself has narrow limits.** Additions cost no execution only for constants from -1024 to
-  1023, and some instructions get such a value one or two cycles late. A stored value reaches a later load at rename only under
+- **ADL-P: what the renamer does by itself has narrow limits** (partly taken out again, see "Fewer rules").
+  Additions cost no execution only for constants from -1024 to 1023, and some instructions get such a value one or two cycles late. A stored value reaches a later load at rename only under
   narrow conditions (no index, not from a vector register, not into ADC, CMOVcc and the like).
 - **ADL-P and ICX: a uop's port depends on its place among the like uops of the last few slots**, and moves that are eliminated
   count. Load and store buffers are limits of their own (192 and 112, 128 and 72 entries).
@@ -245,8 +261,8 @@ decided: one rule of ICX (`portRankEliminated`) is in although it costs 0.7 poin
 **What is a fit.** These numbers reproduce measurements, but no cause is known, so they can fail on code unlike the probes: ADL-P's limit of 16
 overtakes at a write-back conflict; ZEN3's register file (156 entries and a delay of 6, only as a pair), the rule by which
 waiting FP uops leave their queue, and the ALU slots lost to widening multiplies and vector-to-integer moves; ICX's delay of
-freed registers and its rule for the loop branch. One rule of ICX is a guess about the code in front of the loop: that a source
-of PUNPCK* or PSADBW which the loop never writes was zeroed there.
+freed registers and its rule for the loop branch. A guess of ICX about
+sources of PUNPCK* and PSADBW that the loop never writes was taken out again ("Fewer rules").
 
 **Fresh random loops.** Made after the rules, from pieces of real loops, from loops as a compiler made them and from single
 instructions; the model of the time predicted them before they were measured. The table is at 1,000 cycles, with the

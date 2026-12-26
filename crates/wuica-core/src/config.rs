@@ -215,7 +215,7 @@ pub struct UArchConfig {
     pub split_load_cycles: i64,
     /// if != 0: the uops dispatched in one cycle read at most this many general-purpose registers from the register file; ports are
     /// served in the order ALU, load, store data, store address, and one whose oldest ready uop does not fit stays idle in this cycle
-    /// (`gprReadPorts`). With `vecMemBudget`, the ports are served in the order of the budget. On a port of `wbConflictPorts`, too, the
+    /// (`gprReadPorts`). On a port of `wbConflictPorts`, too, the
     /// registers of the oldest ready uop count, whichever uop is dispatched
     #[serde(rename = "gprReadPorts", default)]
     pub gpr_read_ports: i64,
@@ -504,7 +504,7 @@ pub struct UArchConfig {
     /// queue that are issued in a cycle; otherwise it starts the next issue group (`unlaminatedStartEntries`)
     #[serde(rename = "unlaminatedStartEntries", default)]
     pub unlaminated_start_entries: i64,
-    /// `activityWindow`: replaces `activityWeights` and `activityPerCycle`: the activity of loads and stores of up to 4, 8, 16, 32 and 64
+    /// `activityWindow`: replaces `activityWeights`: the activity of loads and stores of up to 4, 8, 16, 32 and 64
     /// bytes (a load counts by the vector register that its instruction uses) and of a cycle in which the core is not stopped; in code with
     /// 512-bit registers the second list (`accessWeights`)
     #[serde(rename = "accessWeights", default)]
@@ -513,10 +513,10 @@ pub struct UArchConfig {
     /// then it stops (nothing is issued or dispatched) until the average since the start of the window is down to `activityRates`. (`activityWindow`)
     #[serde(rename = "activityWindow", default)]
     pub activity_window: i64,
-    /// `activityWindow`: the activity per cycle that the core sustains, for code with 256-bit operations, without them, and with operations that
-    /// raise the power license (`activityRates`)
+    /// `activityWindow`: the activity per cycle that the core sustains, for code without and with 256-bit operations that raise the power
+    /// license (`activityRates`)
     #[serde(rename = "activityRates", default)]
-    pub activity_rates: [i64; 3],
+    pub activity_rates: [i64; 2],
     /// `activityWindow`: the activity that stops the core, in thousandths of the sustained one (`activityTrigger`)
     #[serde(rename = "activityTrigger", default)]
     pub activity_trigger: i64,
@@ -524,9 +524,6 @@ pub struct UArchConfig {
     /// (`activityWeights`)
     #[serde(rename = "activityWeights", default)]
     pub activity_weights: [[i64; 3]; 3],
-    /// `activityWindow`: the activity of a cycle in which the core is not stopped (`activityPerCycle`)
-    #[serde(rename = "activityPerCycle", default)]
-    pub activity_per_cycle: i64,
     /// `activityWindow`: a second limit: the loads, stores and uops of the multiply-add unit that the core sustains in 1000 cycles; 0: none
     /// (`activityUnits`)
     #[serde(rename = "activityUnits", default)]
