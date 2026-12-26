@@ -587,7 +587,7 @@ the native binary and compares throughput, report text and `-json` output field 
   instead of 3 (204 cases differ, minimized to `sub ax, 0xae` on TGL), and the DSB rule for 16-byte blocks with LCP and
   macro-fusible instructions at 3 instead of 2 (2 cases, minimized to 6 such instructions and a `jp` on ICL).
 - Results for the finished model of round 17: 80,000 cases on each of ZEN3, ADL-P, ADL-E and ICX gave one finding (on ICX, repaired),
-  and 240,000 more on ICX and ADL-P none. Release 0.3.1: 100,000 cases over all CPUs, none. A fault that one case in 80,000 shows can
+  and 240,000 more on ICX and ADL-P none. Releases 0.3.1 and 0.4.0: 100,000 cases each over all CPUs, none. A fault that one case in 80,000 shows can
   still be there. The blocks are too small for ZEN3's op cache; to reach its rules, give both sides a copy of the data with a
   small one.
 

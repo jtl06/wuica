@@ -3,6 +3,21 @@
 What changed for a user of the page, the npm package and the API. The model's history is in
 [docs/ACCURACY.md](docs/ACCURACY.md); the commits have the rest.
 
+## 0.4.0
+
+- **Dense vector loops on `ADL-P` and `ICX` are predicted by what the hardware does.** These cores run such code at full speed, then
+  stop for some cycles, again and again, so that the average activity stays under a limit. wuica now models these stops in place of
+  four fitted limits on loads, stores and vector operations, and the trace says at an idle port that the power limiter has stopped
+  the core. Few real loops get there: an `axpy` with AVX on `ADL-P` is one, 2.90 cycles (measured 2.92), 2.33 without the limiter.
+- **`ZEN3` knows the 64-byte lines of the code.** The front end takes one new line per cycle, and a dispatch group has instructions
+  of at most two lines, so the alignment of a loop matters more often. With the removals below, about half of the predictions on
+  `ZEN3` change, most of them by less than 2 %.
+- **The four models of this project are simpler:** 42 parameters are gone that no measurement supports or that hardly help. A few
+  loops are predicted worse for it ([list](docs/ACCURACY.md#fewer-rules)). [docs/RULES.md](docs/RULES.md) is new: every rule of
+  these models, how it is known, and what it is worth.
+- Of the real loops that the models were developed with, 87.7 % (`ZEN3`, 86.8 % before), 97.3 % (`ADL-P`, 97.5 %) and 95.8 % (`ICX`,
+  95.6 %) are within 10 % of the measurement. The other 12 models do not change.
+
 ## 0.3.1
 
 No prediction changes: this version is only faster.
